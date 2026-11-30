@@ -75,6 +75,10 @@ async function mount() {
     Intl,
     Date,
     fetch: (...args) => fetch(...args),
+    navigator: { clipboard: { writeText: (...args) => navigator.clipboard.writeText(...args) } },
+    getSelection: () => window.getSelection(),
+    setTimeout,
+    clearTimeout,
     require: (name) => {
       if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
       return dependencies[name];
@@ -92,7 +96,15 @@ it('shows who is held, why, and what clearing would release', async () => {
   const root = await mount();
   expect(root.querySelector('.hold-user a').getAttribute('href')).toBe('/profile/7');
   const text = root.querySelector('.hold').textContent;
-  for (const part of ['Example Developer', 'dev@example.com', 'October 2026', 'late Google purchase', '1,234.50', 'Paid (#55)', '4,000']) {
+  for (const part of [
+    'Example Developer',
+    'dev@example.com',
+    'October 2026',
+    'may be paid twice',
+    '1,234.50',
+    'Already paid (payout #55)',
+    '4,000',
+  ]) {
     expect(text).toContain(part);
   }
   expect(root.querySelector('.hold-warning')).toBeNull();
@@ -110,11 +122,20 @@ it('shows the orders that raised a Google purchase review, or where to find them
             pluginId: 'example.plugin',
             pluginName: 'Example Plugin',
             createdAt: '2025-08-14 10:32:05',
+            amount: 199,
+            currency: 'INR',
             code: hold.codes[0],
           },
         ],
       },
-      { ...hold, userId: 8 },
+      {
+        ...hold,
+        userId: 8,
+        paidPlugins: [
+          { id: 'a.plugin', name: 'A Plugin', price: 299 },
+          { id: 'b.plugin', name: 'B Plugin', price: 99 },
+        ],
+      },
       { ...hold, userId: 9, orders: [{ id: 42, orderId: null, pluginId: 'deleted.plugin', pluginName: null, createdAt: null, code: hold.codes[0] }] },
     ],
     invalidMarkers: [],
@@ -122,11 +143,154 @@ it('shows the orders that raised a Google purchase review, or where to find them
   const root = await mount();
   const [recorded, legacy, deleted] = root.querySelectorAll('.hold');
   const parts = [...recorded.querySelectorAll('.hold-orders li > *')].map((node) => node.textContent.trim());
-  expect(parts).toEqual(['Order #41', 'GPA.1234-5678', 'Example Plugin', 'Placed 2025-08-14 10:32 UTC']);
+  expect(parts).toEqual(['Order #41', 'GPA.1234-5678', 'Example Plugin', 'Placed 2025-08-14 10:32 UTC', '₹199.00']);
+  expect(recorded.querySelector('.stake-risk dd').textContent).toBe('₹199.00');
   expect(legacy.querySelector('.hold-orders')).toBeNull();
   const deletedParts = [...deleted.querySelectorAll('.hold-orders li > *')].map((node) => node.textContent.trim());
   expect(deletedParts).toEqual(['Order #42', 'deleted.plugin', 'Original date unknown']);
-  expect(legacy.querySelector('.hold-orders-missing').textContent).toContain('requires earnings review for user 8');
+  expect(legacy.querySelector('.log-search code').textContent).toBe('requires earnings review for user 8, 2026-10');
+  expect(legacy.querySelector('.stake-risk dd').textContent).toBe('₹99.00 to ₹299.00');
+  expect(legacy.querySelector('.stake-risk .stake-note').textContent).toContain('A Plugin (₹299.00)');
+  expect(deleted.querySelector('.stake-risk dd').textContent).toBe('Unknown');
+});
+
+it('totals each blocked developer once and never shows a missing balance as zero', async () => {
+  listing = {
+    holds: [hold, { ...hold, month: 8 }, { ...hold, userId: 8, unpaidBalance: 500.25 }],
+    invalidMarkers: [],
+  };
+  let root = await mount();
+  expect(root.querySelector('.holds-summary').textContent).toBe(
+    '2 developers will not be paid until their holds are cleared: ₹4,500.25 of unpaid earnings is blocked (3 held months).',
+  );
+  listing = { holds: [hold, { ...hold, userId: 8, unpaidBalance: undefined }], invalidMarkers: [] };
+  root = await mount();
+  expect(root.querySelector('.holds-summary').textContent).toContain('at least ₹4,000.00');
+  expect(root.querySelector('.stake-blocked dd').textContent).toBe('₹4,000.00');
+  expect(root.querySelectorAll('.hold')[1].querySelector('.stake-blocked dd').textContent).toBe('Unknown');
+  listing = { holds: [{ ...hold, unpaidBalance: 'abc' }], invalidMarkers: [] };
+  root = await mount();
+  expect(root.querySelector('.holds-summary').textContent).toContain('an unknown amount');
+});
+
+it('names the month a completed order now counts in, and does not treat a zero amount as a price', async () => {
+  const order = { id: 41, orderId: 'GPA.1', pluginId: 'p', pluginName: 'P', createdAt: '2025-08-14 10:32:05', code: hold.codes[0] };
+  listing = {
+    holds: [
+      { ...hold, orders: [{ ...order, amount: 4.99, currency: 'USD', completedAt: '2026-11-03 08:00:00' }] },
+      { ...hold, userId: 8, orders: [{ ...order, amount: 0, currency: 'INR', completedAt: null, state: 'pending' }] },
+      {
+        ...hold,
+        userId: 9,
+        orders: [
+          { ...order, amount: 99, currency: 'INR' },
+          { ...order, id: 43, amount: null },
+          { ...order, id: 44, amount: 50, currency: 'inr', state: 'pending' },
+          { ...order, id: 45, amount: 5, currency: 'USD' },
+        ],
+      },
+      { ...hold, userId: 10, orders: [{ ...order, state: 'canceled' }] },
+      { ...hold, userId: 11, orders: [{ ...order, completedAt: '2026-10-20 08:00:00' }] },
+      { ...hold, userId: 12, orders: [{ ...order, state: 'unknown' }] },
+    ],
+    invalidMarkers: [],
+  };
+  const root = await mount();
+  const [usd, unpriced, partly, canceled, sameMonth, unknown] = root.querySelectorAll('.hold');
+  expect(usd.querySelector('.stake-risk dd').textContent).toBe('$4.99');
+  expect(usd.querySelector('.google-review').textContent).toContain('It completed later and now counts in November 2026');
+  expect(usd.querySelector('.hold-steps').textContent).toContain('Once their November 2026 earnings are saved, subtract');
+  expect(usd.querySelector('.hold-steps').textContent).toContain('Clear the hold only after that correction is saved');
+  expect(usd.querySelector('.stake-risk .stake-note').textContent).toContain("Google's payout after its fee");
+  expect(usd.querySelector('.hold-orders').textContent).toContain('Completed 2026-11-03 08:00 UTC');
+  expect(unpriced.querySelector('.stake-risk dd').textContent).toBe('Unknown');
+  expect(unpriced.querySelector('.stake-risk .stake-note').textContent).toContain('No amount is recorded');
+  expect(unpriced.querySelector('.hold-orders').textContent).not.toContain('₹0.00');
+  expect(unpriced.querySelector('.google-review').textContent).toContain('It is still pending.');
+  expect(partly.querySelector('.stake-risk dd').textContent).toBe('₹149.00 + $5.00');
+  expect(partly.querySelector('.stake-risk .stake-note').textContent).toContain('3 of 4 orders');
+  expect(partly.querySelector('.google-review').textContent).toContain('4 Google Play sales from October 2026 were');
+  expect(partly.querySelector('h4').textContent).toBe('Orders to check');
+  expect(canceled.querySelector('.google-review').textContent).toContain('later canceled or refunded');
+  expect(canceled.querySelector('.hold-steps').textContent).not.toContain('may be paid again');
+  expect(canceled.querySelector('.hold-steps').textContent).toContain('only if the refund was not deducted already');
+  expect(canceled.querySelector('.order-state').textContent).toBe('Canceled or refunded');
+  expect(canceled.querySelector('.hold-steps li:last-child').textContent.trim()).toBe('Clear the hold.');
+  expect(unpriced.querySelector('.hold-steps').textContent).toContain('Clear the hold only after that correction is saved');
+  expect(unpriced.querySelector('.hold-steps').textContent).toContain('will be counted again on completion');
+  expect(partly.querySelector('.google-review').textContent).toContain('different situations');
+  expect(sameMonth.querySelector('.google-review').textContent).toContain('completed within October 2026');
+  expect(sameMonth.querySelector('.hold-steps').textContent).toContain('their unpaid earnings');
+  expect(unknown.querySelector('.google-review').textContent).toContain('When it completed is not recorded');
+  expect(unknown.querySelector('.order-state').textContent).toBe('State unknown');
+});
+
+it('gives orders in different situations one rule each, and plural text for several orders in one', async () => {
+  const order = { orderId: 'GPA.1', pluginId: 'p', createdAt: '2025-08-14 10:32:05', code: hold.codes[0], state: 'purchased' };
+  const later = { ...order, id: 1, completedAt: '2026-11-03 08:00:00' };
+  const same = { ...order, id: 2, completedAt: '2026-10-20 08:00:00' };
+  listing = {
+    holds: [
+      { ...hold, orders: [later, same] },
+      { ...hold, userId: 8, orders: [same, { ...order, id: 3, state: 'canceled' }, { ...order, id: 4, state: 'missing' }] },
+      { ...hold, userId: 9, orders: [later, { ...later, id: 5 }] },
+      {
+        ...hold,
+        userId: 10,
+        orders: [
+          { ...order, id: 6 },
+          { ...order, id: 7, state: 'unknown' },
+        ],
+      },
+      { ...hold, userId: 11, orders: [{ ...order, id: 8, state: 'pending' }] },
+    ],
+    invalidMarkers: [],
+  };
+  const root = await mount();
+  const [laterSame, sameCanceled, twoLater, twoOther, pending] = [...root.querySelectorAll('.hold')].map((card) => ({
+    intro: card.querySelector('.google-review > span').textContent,
+    steps: card.querySelector('.hold-steps').textContent,
+    labels: [...card.querySelectorAll('.order-state')].map((node) => node.textContent),
+  }));
+  expect(laterSame.intro).toContain('different situations');
+  expect(laterSame.steps).toContain('An order that completed in a later month will be paid again');
+  expect(laterSame.steps).toContain('An order that completed within October 2026 was counted twice: subtract');
+  expect(laterSame.steps).not.toContain('A pending order');
+  expect(root.querySelectorAll('.hold')[0].querySelectorAll('.hold-rules > li')).toHaveLength(2);
+  expect(root.querySelectorAll('.hold')[1].querySelectorAll('.hold-rules > li')).toHaveLength(3);
+  expect(root.querySelectorAll('.hold')[2].querySelector('.hold-rules')).toBeNull();
+  expect(sameCanceled.steps).toContain('counted twice');
+  expect(sameCanceled.steps).toContain('only if the refund was not deducted already');
+  expect(sameCanceled.steps).toContain('An order whose completion is not recorded');
+  expect(sameCanceled.steps).not.toContain('completed in a later month');
+  expect(sameCanceled.labels).toEqual(['Canceled or refunded', 'Order record missing']);
+  expect(twoLater.intro).toContain('2 Google Play sales from October 2026 were still pending');
+  expect(twoLater.intro).toContain('They completed later and now count in November 2026');
+  expect(twoLater.steps).toContain('they were paid in October 2026 and will be paid again');
+  expect(twoOther.intro).toContain('When they completed is not recorded');
+  expect(twoOther.labels).toEqual(['State unknown']);
+  expect(pending.labels).toEqual(['Still pending']);
+});
+
+it('announces a successful copy in the status element only', async () => {
+  const writeText = vi.fn().mockResolvedValue();
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const root = await mount();
+  root.querySelector('.copy-log').click();
+  await vi.waitFor(() => expect(root.querySelector('.copy-status').textContent).toBe('Copied'));
+  expect(writeText).toHaveBeenCalledWith('requires earnings review for user 7, 2026-10');
+  expect(root.querySelector('.copy-status').getAttribute('role')).toBe('status');
+  expect(root.querySelector('.log-search').getAttribute('aria-live')).toBeNull();
+});
+
+it('selects the log search text when the clipboard is unavailable', async () => {
+  vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+  const root = await mount();
+  const button = root.querySelector('.copy-log');
+  button.click();
+  await vi.waitFor(() => expect(root.querySelector('.copy-status').textContent).toBe('Text selected, copy it manually'));
+  expect(button.textContent.trim()).toBe('Copy');
+  expect(window.getSelection().toString()).toBe('requires earnings review for user 7, 2026-10');
 });
 
 it('clears exactly the reviewed snapshot and zero-based month after confirmation, then reloads', async () => {
@@ -165,8 +329,8 @@ it('warns that a month without saved earnings would be missing from the payout',
 it('shows every row of a month that was saved more than once', async () => {
   listing = { holds: [{ ...hold, codes: ['INVALID_GOOGLE_REPORT'], saved: [unpaidRow(10.5), ...hold.saved] }], invalidMarkers: [] };
   const root = await mount();
-  const text = root.querySelector('.hold-facts').textContent;
-  for (const part of ['10.50', '1,234.50', 'Not paid / Paid (#55)']) expect(text).toContain(part);
+  const text = root.querySelector('.hold-stakes').textContent;
+  for (const part of ['10.50', '1,234.50', 'Not paid yet / Already paid (payout #55)']) expect(text).toContain(part);
   expect(root.querySelector('.hold-warning').textContent).toContain('saved 2 times');
   root.querySelector('.clear-hold').click();
   await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
@@ -257,7 +421,7 @@ it('reports a hold that changed after it was listed and shows the new state', as
   cleared = { ok: false, status: 409, json: async () => ({ error: 'Earnings holds changed. Reload and review them before clearing.' }) };
   listing = { holds: [{ ...hold, codes: [...hold.codes, 'MISSING_RAZORPAY_INR'] }], invalidMarkers: [] };
   root.querySelector('.clear-hold').click();
-  await vi.waitFor(() => expect(root.querySelectorAll('.hold-reasons li')).toHaveLength(2));
+  await vi.waitFor(() => expect(root.querySelectorAll('.hold-reasons > li')).toHaveLength(2));
   expect(alert).toHaveBeenCalledWith('ERROR', expect.stringContaining('holds changed'));
 });
 
@@ -288,8 +452,16 @@ it('adds the developer, saved earnings and payout to each hold without touching 
   db.exec(`
     CREATE TABLE user (id INTEGER PRIMARY KEY, name TEXT, email TEXT);
     CREATE TABLE payment (id INTEGER PRIMARY KEY, status INTEGER);
-    CREATE TABLE plugin (id TEXT, name TEXT);
-    INSERT INTO plugin VALUES ('example.plugin', 'Example Plugin'), ('other.plugin', 'Other Plugin');
+    CREATE TABLE plugin (id TEXT, name TEXT, price REAL, user_id INTEGER);
+    INSERT INTO plugin VALUES ('example.plugin', 'Example Plugin', 199, 7), ('other.plugin', 'Other Plugin', 0, 7), ('third.plugin', 'Third Plugin', 49, 8);
+    CREATE TABLE purchase_order (id INTEGER PRIMARY KEY, amount INTEGER, currency TEXT, state INTEGER, created_at TEXT);
+    INSERT INTO purchase_order VALUES
+      (1, 199, 'INR', 0, '2026-11-03 08:00:00'),
+      (2, 5, 'USD', 0, '2025-08-14 10:32:05'),
+      (3, 0, 'INR', 2, '2026-11-03 08:00:00'),
+      (4, 10, 'INR', 0, '2025-08-14T10:32:05.000Z'),
+      (6, 10, 'INR', NULL, '2026-11-03 08:00:00'),
+      (7, 10, 'INR', ' ', '2026-11-03 08:00:00');
     CREATE TABLE user_earnings (id INTEGER PRIMARY KEY, user_id INTEGER, year INTEGER, month INTEGER, amount REAL, payment_id INTEGER);
     INSERT INTO user VALUES (7, 'Example Developer', 'dev@example.com');
     INSERT INTO payment VALUES (55, 1);
@@ -308,6 +480,7 @@ it('adds the developer, saved earnings and payout to each hold without touching 
       if (name === './downloadHistory') return { isComplete: (_year, month) => month === 10, keptEarnings };
       if (name === '../entities/entity') return { execSql: async (sql, values) => db.prepare(sql).all(...values) };
       if (name === '../entities/payment') return { STATUS_NONE: 0, STATUS_PAID: 1, STATUS_INITIATED: 2 };
+      if (name === '../entities/purchaseOrder') return { STATE_PURCHASED: 0, STATE_CANCELED: 1, STATE_PENDING: 2 };
       return {};
     },
   });
@@ -344,6 +517,35 @@ it('adds the developer, saved earnings and payout to each hold without touching 
   const order = (id, pluginId) => ({ id, orderId: `GPA.${id}`, pluginId, createdAt: '2025-08-14 10:32:05', code: 'A' });
   const [withOrders] = await details([base({ orders: [order(1, 'example.plugin'), order(2, 'missing.plugin'), order(3, null)] })]);
   expect(withOrders.orders.map(({ pluginName }) => pluginName)).toEqual(['Example Plugin', null, null]);
+  expect(withOrders.orders.map(({ amount, currency }) => [amount, currency])).toEqual([
+    [199, 'INR'],
+    [5, 'USD'],
+    [null, null],
+  ]);
+  // Only a purchased order with a new date has completed; order 3 is still pending.
+  expect(withOrders.orders.map(({ completedAt }) => completedAt)).toEqual(['2026-11-03 08:00:00', null, null]);
+  expect(withOrders.orders.map(({ state }) => state)).toEqual(['purchased', 'purchased', 'pending']);
+  // The same instant written as ISO with milliseconds has not moved.
+  const [iso] = await details([base({ orders: [order(4, null), order(5, null)] })]);
+  expect(iso.orders.map(({ completedAt, state }) => [completedAt, state])).toEqual([
+    [null, 'purchased'],
+    [null, 'missing'],
+  ]);
+  // No completion without the date saved with the hold, and no purchased state from an empty column.
+  const [noBaseline] = await details([base({ orders: [{ ...order(1, null), createdAt: null }, order(6, null), order(7, null)] })]);
+  expect(noBaseline.orders.map(({ completedAt, state }) => [completedAt, state])).toEqual([
+    [null, 'purchased'],
+    [null, 'unknown'],
+    [null, 'unknown'],
+  ]);
+  expect(withOrders.paidPlugins).toBeUndefined();
+  const google = 'GOOGLE_PURCHASE_REVIEW_REQUIRED';
+  const [unknown, other] = await details([base({ codes: [google] }), base({ userId: 8, codes: [google] })]);
+  expect(unknown.paidPlugins).toEqual([{ id: 'example.plugin', name: 'Example Plugin', price: 199 }]);
+  expect(other.paidPlugins).toEqual([{ id: 'third.plugin', name: 'Third Plugin', price: 49 }]);
+  // Orders of another reason do not identify the Google sale.
+  const [otherReason] = await details([base({ codes: [google, 'B'], orders: [{ ...order(1, 'example.plugin'), code: 'B' }] })]);
+  expect(otherReason.paidPlugins).toHaveLength(1);
   expect(await details([])).toHaveLength(0);
   db.close();
 });

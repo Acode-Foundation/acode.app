@@ -5,10 +5,10 @@ import createRefreshButton from 'components/refreshButton';
 import { formatExactNumber } from 'lib/formatNumber';
 
 // Recalculating the month clears `recalculable` reasons, so clearing them by hand is a last resort.
+const GOOGLE_REVIEW = 'GOOGLE_PURCHASE_REVIEW_REQUIRED';
 const REASONS = {
-  GOOGLE_PURCHASE_REVIEW_REQUIRED: {
-    title: 'A late Google purchase may be counted twice',
-    action: 'Check whether the pending order was already included in this month. Correct the saved amount if it was, then clear the hold.',
+  [GOOGLE_REVIEW]: {
+    title: 'A Google Play sale may be paid twice',
   },
   INVALID_GOOGLE_REPORT: {
     title: 'The Google earnings report has invalid entries',
@@ -27,7 +27,7 @@ const REASONS = {
   },
 };
 
-const PAYOUT_LABELS = { none: 'Not paid', paid: 'Paid', initiated: 'Initiated', unknown: 'Unknown' };
+const PAYOUT_LABELS = { none: 'In a payout not yet sent', paid: 'Already paid', initiated: 'Payout started', unknown: 'Payout status unknown' };
 
 export default function EarningsHolds({ signal }) {
   let requestController;
@@ -71,9 +71,16 @@ export default function EarningsHolds({ signal }) {
   }
 
   function render({ holds, invalidMarkers }) {
-    const developers = new Set(holds.map((hold) => hold.userId)).size;
+    // Every hold of a developer reports the same unpaid balance.
+    const blocked = new Map(holds.map((hold) => [hold.userId, balance(hold.unpaidBalance)]));
+    const known = [...blocked.values()].filter((amount) => amount != null);
+    const total = known.reduce((sum, amount) => sum + amount, 0);
+    // Never let a missing balance read as nothing blocked.
+    let amount = money(total);
+    if (!known.length) amount = 'an unknown amount';
+    else if (known.length < blocked.size) amount = `at least ${amount}`;
     summary.textContent = holds.length
-      ? `${count(holds.length, 'month')} held for ${count(developers, 'developer')}. A held developer is not paid for any month until all of their holds are cleared.`
+      ? `${count(blocked.size, 'developer')} will not be paid until their holds are cleared: ${amount} of unpaid earnings is blocked (${count(holds.length, 'held month')}).`
       : 'No earnings are on hold.';
     if (!holds.length && invalidMarkers.length) summary.textContent = 'No valid holds, but damaged records are blocking payouts.';
 
@@ -96,6 +103,8 @@ export default function EarningsHolds({ signal }) {
 
   function Hold(hold) {
     const { userId, user, codes, saved, unpaidBalance } = hold;
+    const google = codes.includes(GOOGLE_REVIEW);
+    const googleOrders = (hold.orders || []).filter((order) => order.code === GOOGLE_REVIEW);
     const warning = savedWarning(hold);
     const downloads = downloadsWarning(hold);
     const button = (
@@ -117,26 +126,37 @@ export default function EarningsHolds({ signal }) {
             <a href={`/profile/${userId}`}>{user?.name || `User ${userId}`}</a>
             <span>{user?.email || 'Account not found'}</span>
           </div>
-          <strong className='hold-period'>{period(hold)}</strong>
+          <span className='hold-period'>
+            Held month <strong>{period(hold)}</strong>
+          </span>
         </div>
 
-        <ul className='hold-reasons'>
-          {codes.map((code) => (
-            <li>
-              <strong>{REASONS[code]?.title || code}</strong>
-              <span>{REASONS[code]?.action || 'Review the earnings of this month before clearing the hold.'}</span>
-              {code === 'GOOGLE_PURCHASE_REVIEW_REQUIRED' && (
-                <HeldOrders userId={userId} orders={(hold.orders || []).filter((order) => order.code === code)} />
-              )}
-            </li>
-          ))}
-        </ul>
-
-        <dl className='hold-facts'>
-          <Fact label='Earnings this month' value={saved.length ? saved.map(({ amount }) => money(amount)).join(' / ') : 'Not saved'} />
-          <Fact label='Payout of this month' value={saved.length ? saved.map(payoutLabel).join(' / ') : 'Not paid'} />
-          <Fact label='Unpaid balance' value={money(unpaidBalance)} />
+        <dl className='hold-stakes'>
+          <div className='stake-blocked'>
+            <dt>Payouts blocked</dt>
+            <dd>{balance(unpaidBalance) == null ? 'Unknown' : money(unpaidBalance)}</dd>
+            <dd className='stake-note'>All unpaid earnings of this developer, until every hold is cleared</dd>
+          </div>
+          {google && <AtRisk orders={googleOrders} paidPlugins={hold.paidPlugins} />}
+          <div>
+            <dt>{period(hold)} earnings</dt>
+            <dd>{saved.length ? saved.map(({ amount }) => money(amount)).join(' / ') : 'Not saved'}</dd>
+            <dd className='stake-note'>{saved.length ? saved.map(payoutLabel).join(' / ') : 'Not paid yet'}</dd>
+          </div>
         </dl>
+
+        <ul className='hold-reasons'>
+          {codes.map((code) =>
+            code === GOOGLE_REVIEW ? (
+              <GoogleReview hold={hold} orders={googleOrders} />
+            ) : (
+              <li>
+                <strong>{REASONS[code]?.title || code}</strong>
+                <span>{REASONS[code]?.action || 'Review the earnings of this month before clearing the hold.'}</span>
+              </li>
+            ),
+          )}
+        </ul>
 
         {warning && <p className='hold-warning'>{warning}</p>}
         {downloads && <p className='hold-warning'>{downloads}</p>}
@@ -211,39 +231,268 @@ async function send(hold, action, method, body) {
   return json;
 }
 
-function HeldOrders({ userId, orders }) {
-  if (!orders.length) {
-    return (
-      <span className='hold-orders-missing'>
-        The order was not recorded with this hold. Search the server log for "requires earnings review for user {String(userId)}".
-      </span>
-    );
-  }
+const ORDER_LABELS = { pending: 'Still pending', canceled: 'Canceled or refunded', missing: 'Order record missing', unknown: 'State unknown' };
+
+// The order was pending when its month was calculated and completed later, which moved it into the month it completed in.
+function GoogleReview({ hold, orders }) {
+  const month = period(hold);
+  const gpa = orders.some((order) => order.orderId);
+  const many = orders.length > 1;
+  const review = reviewText(month, orders);
   return (
-    <ul className='hold-orders'>
-      {orders.map((order) => (
+    <li className='google-review'>
+      <strong>{REASONS[GOOGLE_REVIEW].title}</strong>
+      <span>{review.intro}</span>
+
+      <h4>{many ? 'Orders to check' : 'Order to check'}</h4>
+      {orders.length ? (
+        <ul className='hold-orders'>
+          {orders.map((order) => (
+            <li>
+              <strong>Order #{String(order.id)}</strong>
+              {order.orderId && <code>{order.orderId}</code>}
+              {(order.pluginName || order.pluginId) && <span>{order.pluginName || order.pluginId}</span>}
+              <span>{order.createdAt ? `Placed ${String(order.createdAt).slice(0, 16)} UTC` : 'Original date unknown'}</span>
+              {order.completedAt && <span>Completed {String(order.completedAt).slice(0, 16)} UTC</span>}
+              {ORDER_LABELS[order.state] && <span className={`order-state order-${order.state}`}>{ORDER_LABELS[order.state]}</span>}
+              {hasSalePrice(order) && <span>{saleAmount(order)}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className='hold-orders-missing'>
+          <span>This hold is older than order tracking, so the order was not saved with it. Find it in the server log by searching for:</span>
+          <LogSearch text={`requires earnings review for user ${hold.userId}, ${hold.year}-${hold.month + 1}`} />
+          <span>The matching line reads "Google purchase N requires…", where N is the purchase_order ID.</span>
+        </div>
+      )}
+
+      <h4>How to resolve</h4>
+      <ol className='hold-steps'>
         <li>
-          <strong>Order #{String(order.id)}</strong>
-          {order.orderId && <code>{order.orderId}</code>}
-          {(order.pluginName || order.pluginId) && <span>{order.pluginName || order.pluginId}</span>}
-          <span>{order.createdAt ? `Placed ${String(order.createdAt).slice(0, 16)} UTC` : 'Original date unknown'}</span>
+          Look for {many ? 'each order' : 'the order'}
+          {gpa ? ` (${many ? 'their' : 'its'} GPA ID)` : ''} in the Google Play earnings report of {month}.
         </li>
-      ))}
-    </ul>
+        <li>
+          <b>Listed there:</b> {review.listed}
+          {review.rules && (
+            <ul className='hold-rules'>
+              {review.rules.map((rule) => (
+                <li>{rule}</li>
+              ))}
+            </ul>
+          )}
+        </li>
+        <li>
+          <b>Not listed:</b> nothing was counted twice, so nothing needs to change.
+        </li>
+        <li>{review.clear}</li>
+      </ol>
+    </li>
   );
 }
 
-function Fact({ label, value }) {
+function AtRisk({ orders, paidPlugins }) {
+  let value;
+  let note;
+  if (orders.length) {
+    const priced = orders.filter(hasSalePrice);
+    value = priced.length ? totalByCurrency(priced) : 'Unknown';
+    // purchase_order.amount is the estimate until Google's report replaces it with the payout after Google's fee.
+    if (!priced.length) note = 'No amount is recorded. Check the order in Google Play.';
+    else if (priced.length < orders.length)
+      note = `Recorded amount of ${priced.length} of ${count(orders.length, 'order')}; the rest have none recorded.`;
+    else
+      note = `Recorded amount of ${orders.length === 1 ? 'the order' : count(orders.length, 'order')}: its price, or Google's payout after its fee once reported. The developer's share is less.`;
+  } else if (paidPlugins?.length) {
+    const prices = paidPlugins.map(({ price }) => price);
+    const [low, high] = [Math.min(...prices), Math.max(...prices)];
+    value = low === high ? money(low) : `${money(low)} to ${money(high)}`;
+    note = `One sale of ${paidPlugins.map(({ name, price }) => `${name} (${money(price)})`).join(', ')}, at today's prices. The developer's share is less.`;
+  } else {
+    value = 'One sale';
+    note = 'The order is unknown and the developer has no paid plugins now.';
+  }
   return (
-    <div>
-      <dt>{label}</dt>
+    <div className='stake-risk'>
+      <dt>May be paid twice</dt>
       <dd>{value}</dd>
+      <dd className='stake-note'>{note}</dd>
     </div>
   );
 }
 
+function LogSearch({ text }) {
+  const button = (
+    <button type='button' className='copy-log' onclick={copy}>
+      Copy
+    </button>
+  );
+  const code = <code>{text}</code>;
+  // Only this element is announced, not the search text beside it.
+  const status = <span className='copy-status' role='status' />;
+  let timer;
+  return (
+    <span className='log-search'>
+      {code}
+      {button}
+      {status}
+    </span>
+  );
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      status.textContent = 'Copied';
+    } catch {
+      // Without clipboard access, select the text so it can be copied by hand.
+      getSelection()?.selectAllChildren(code);
+      status.textContent = 'Text selected, copy it manually';
+    }
+    // A newer copy keeps its status for the full time.
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      status.textContent = '';
+    }, 3000);
+  }
+}
+
+const OUTCOME_ORDER = ['later', 'same', 'pending', 'canceled', 'other'];
+
+/**
+ * What happened to the held orders since their month was calculated, and what to do if the month counted them.
+ * Orders in different situations list one rule per situation, worded like the text for that situation alone.
+ */
+function reviewText(month, orders) {
+  const text = reviewSteps(month, orders);
+  // The monthly run saves a month and starts its payout in one pass, held back only by a hold that still exists.
+  const deferred = orders.some((order) => ['later', 'pending'].includes(outcome(order, month)));
+  return {
+    ...text,
+    clear: deferred
+      ? 'Clear the hold only after that correction is saved. The monthly run pays the developer as soon as no hold is left, so clearing it earlier lets the duplicate be paid.'
+      : 'Clear the hold.',
+  };
+}
+
+function reviewSteps(month, orders) {
+  const many = orders.length > 1;
+  const it = many ? 'they' : 'it';
+  const It = many ? 'They' : 'It';
+  const was = many ? 'were' : 'was';
+  const them = many ? 'them' : 'it';
+  const pending = `${many ? `${orders.length} Google Play sales` : 'A Google Play sale'} from ${month} ${was} still pending when that month was calculated.`;
+  const share = "the developer's share";
+  const outcomes = OUTCOME_ORDER.filter((name) => orders.some((order) => outcome(order, month) === name));
+  const later = [...new Set(orders.map(({ completedAt }) => completionMonth(completedAt)).filter((name) => name && name !== month))].join(' and ');
+  const rules = {
+    later: `An order that completed in a later month will be paid again: once that month's earnings are saved, subtract ${share} from them.`,
+    same: `An order that completed within ${month} was counted twice: subtract ${share} once from their unpaid earnings.`,
+    pending: `A pending order will be counted again when it completes: once that month's earnings are saved, subtract ${share} from them.`,
+    canceled: `A canceled or refunded order will not be paid again: subtract ${share} from their unpaid earnings only if the refund was not deducted already.`,
+    other: `An order whose completion is not recorded: check it in Google Play, and subtract ${share} from their unpaid earnings if it was paid twice.`,
+  };
+
+  if (!orders.length) {
+    // An older hold without its orders: nothing is known about what happened since.
+    return {
+      intro: `${pending} A sale that completes later counts in the month it completes, so ${month} may have counted it already.`,
+      listed: `it was paid in ${month} and may be paid again. Subtract ${share} from their unpaid earnings in user_earnings.`,
+    };
+  }
+  if (outcomes.length > 1) {
+    return {
+      intro: `${pending} They are now in different situations, so check each order below.`,
+      listed: 'handle each order by its situation:',
+      rules: outcomes.map((name) => rules[name]),
+    };
+  }
+  switch (outcomes[0]) {
+    case 'later':
+      return {
+        intro: `${pending} ${It} completed later and now count${many ? '' : 's'} in ${later}, but ${month} may have counted ${them} already.`,
+        listed: `${it} ${was} paid in ${month} and will be paid again. Once their ${later} earnings are saved, subtract ${share} from them in user_earnings.`,
+      };
+    case 'same':
+      return {
+        intro: `${pending} ${It} completed within ${month}, which may have counted ${them} twice.`,
+        listed: `${it} ${was} counted twice in ${month}. Subtract ${share} once from their unpaid earnings in user_earnings.`,
+      };
+    case 'pending':
+      return {
+        intro: `${pending} ${many ? 'They are' : 'It is'} still pending. ${month} may have counted ${them} already, and completing would count ${them} again.`,
+        listed: `${it} ${was} paid in ${month} and will be counted again on completion. Once ${it} complete${many ? '' : 's'} and that month's earnings are saved, subtract ${share} from them.`,
+      };
+    case 'canceled':
+      return {
+        intro: `${pending} ${many ? 'They were' : 'It was'} later canceled or refunded, but ${month} may have paid for ${them}.`,
+        listed: `${it} ${was} paid in ${month} but will not be paid again. Confirm the refund in Google Play, and subtract ${share} from their unpaid earnings only if the refund was not deducted already.`,
+      };
+    default:
+      return {
+        intro: `${pending} When ${it} completed is not recorded, so ${month} may have counted ${them} already. Check ${them} in Google Play.`,
+        listed: `${it} ${was} paid in ${month} and may be paid again. Subtract ${share} from their unpaid earnings in user_earnings.`,
+      };
+  }
+}
+
+function outcome({ state, completedAt }, month) {
+  if (state === 'pending' || state === 'canceled') return state;
+  // Only a purchased order can have completed; older responses send no state at all.
+  if (state !== undefined && state !== 'purchased') return 'other';
+  const completed = completionMonth(completedAt);
+  if (!completed) return 'other';
+  return completed === month ? 'same' : 'later';
+}
+
+/** The server sends only positive amounts; an older response may still carry 0 for a refunded order. */
+function hasSalePrice({ amount }) {
+  return Number(amount) > 0;
+}
+
+/** Sums of each currency: amounts in different currencies cannot be added up. */
+function totalByCurrency(orders) {
+  const totals = new Map();
+  for (const order of orders) {
+    const currency = currencyOf(order);
+    totals.set(currency, (totals.get(currency) || 0) + Number(order.amount));
+  }
+  return [...totals].map(([currency, amount]) => saleAmount({ amount, currency })).join(' + ');
+}
+
+function currencyOf({ currency }) {
+  return typeof currency === 'string' && currency.trim() ? currency.trim().toUpperCase() : 'INR';
+}
+
+const CURRENCY_FORMATS = new Map();
+
+function saleAmount(order) {
+  const currency = currencyOf(order);
+  const amount = Number(order.amount);
+  if (currency === 'INR') return money(amount);
+  if (!CURRENCY_FORMATS.has(currency)) {
+    try {
+      CURRENCY_FORMATS.set(currency, new Intl.NumberFormat('en', { style: 'currency', currency }));
+    } catch {
+      // An unknown code from the store is still worth showing.
+      CURRENCY_FORMATS.set(currency, null);
+    }
+  }
+  return CURRENCY_FORMATS.get(currency)?.format(amount) ?? `${amount} ${currency}`;
+}
+
+function completionMonth(timestamp) {
+  const match = /^(\d{4})-(\d{2})/.exec(timestamp || '');
+  return match ? period({ year: Number(match[1]), month: Number(match[2]) - 1 }) : null;
+}
+
+/** The balance, or null when the server did not report a usable one. */
+function balance(value) {
+  return value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+}
+
 function payoutLabel({ payout }) {
-  return payout ? `${PAYOUT_LABELS[payout.status]} (#${payout.id})` : 'Not paid';
+  return payout ? `${PAYOUT_LABELS[payout.status]} (payout #${payout.id})` : 'Not paid yet';
 }
 
 function savedWarning(hold) {
@@ -265,8 +514,10 @@ function downloadsWarning(hold) {
   return `The download records of ${period(hold)} are missing, so it can no longer be recalculated. ${action} before clearing the hold.`;
 }
 
+const MONTH_FORMAT = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
 function period({ year, month }) {
-  return new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month, 1)));
+  return MONTH_FORMAT.format(new Date(Date.UTC(year, month, 1)));
 }
 
 function money(amount) {
