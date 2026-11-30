@@ -199,10 +199,12 @@ it('names the month a completed order now counts in, and does not treat a zero a
   const [usd, unpriced, partly, canceled, sameMonth, unknown] = root.querySelectorAll('.hold');
   expect(usd.querySelector('.stake-risk dd').textContent).toBe('$4.99');
   expect(usd.querySelector('.google-review').textContent).toContain('It completed later and now counts in November 2026');
-  expect(usd.querySelector('.hold-steps').textContent).toContain('November 2026 earnings, once calculated,');
+  expect(usd.querySelector('.hold-steps').textContent).toContain('Once their November 2026 earnings are saved, subtract');
+  expect(usd.querySelector('.hold-steps').textContent).toContain('Clear the hold only after that correction is saved');
+  expect(usd.querySelector('.stake-risk .stake-note').textContent).toContain("Google's payout after its fee");
   expect(usd.querySelector('.hold-orders').textContent).toContain('Completed 2026-11-03 08:00 UTC');
   expect(unpriced.querySelector('.stake-risk dd').textContent).toBe('Unknown');
-  expect(unpriced.querySelector('.stake-risk .stake-note').textContent).toContain('No sale price is recorded');
+  expect(unpriced.querySelector('.stake-risk .stake-note').textContent).toContain('No amount is recorded');
   expect(unpriced.querySelector('.hold-orders').textContent).not.toContain('₹0.00');
   expect(unpriced.querySelector('.google-review').textContent).toContain('It is still pending.');
   expect(partly.querySelector('.stake-risk dd').textContent).toBe('₹149.00 + $5.00');
@@ -213,6 +215,8 @@ it('names the month a completed order now counts in, and does not treat a zero a
   expect(canceled.querySelector('.hold-steps').textContent).not.toContain('may be paid again');
   expect(canceled.querySelector('.hold-steps').textContent).toContain('only if the refund was not deducted already');
   expect(canceled.querySelector('.order-state').textContent).toBe('Canceled or refunded');
+  expect(canceled.querySelector('.hold-steps li:last-child').textContent.trim()).toBe('Clear the hold.');
+  expect(unpriced.querySelector('.hold-steps').textContent).toContain('Clear the hold only after that correction is saved');
   expect(unpriced.querySelector('.hold-steps').textContent).toContain('will be counted again on completion');
   expect(partly.querySelector('.google-review').textContent).toContain('different situations');
   expect(sameMonth.querySelector('.google-review').textContent).toContain('completed within October 2026');

@@ -286,7 +286,7 @@ function GoogleReview({ hold, orders }) {
         <li>
           <b>Not listed:</b> nothing was counted twice, so nothing needs to change.
         </li>
-        <li>Clear the hold.</li>
+        <li>{review.clear}</li>
       </ol>
     </li>
   );
@@ -298,9 +298,12 @@ function AtRisk({ orders, paidPlugins }) {
   if (orders.length) {
     const priced = orders.filter(hasSalePrice);
     value = priced.length ? totalByCurrency(priced) : 'Unknown';
-    if (!priced.length) note = 'No sale price is recorded. Check the order in Google Play.';
-    else if (priced.length < orders.length) note = `Sale price of ${priced.length} of ${count(orders.length, 'order')}; the rest have none recorded.`;
-    else note = `Sale price of ${orders.length === 1 ? 'the order' : count(orders.length, 'order')}. The developer's share is less.`;
+    // purchase_order.amount is the estimate until Google's report replaces it with the payout after Google's fee.
+    if (!priced.length) note = 'No amount is recorded. Check the order in Google Play.';
+    else if (priced.length < orders.length)
+      note = `Recorded amount of ${priced.length} of ${count(orders.length, 'order')}; the rest have none recorded.`;
+    else
+      note = `Recorded amount of ${orders.length === 1 ? 'the order' : count(orders.length, 'order')}: its price, or Google's payout after its fee once reported. The developer's share is less.`;
   } else if (paidPlugins?.length) {
     const prices = paidPlugins.map(({ price }) => price);
     const [low, high] = [Math.min(...prices), Math.max(...prices)];
@@ -361,6 +364,18 @@ const OUTCOME_ORDER = ['later', 'same', 'pending', 'canceled', 'other'];
  * Orders in different situations list one rule per situation, worded like the text for that situation alone.
  */
 function reviewText(month, orders) {
+  const text = reviewSteps(month, orders);
+  // The monthly run saves a month and starts its payout in one pass, held back only by a hold that still exists.
+  const deferred = orders.some((order) => ['later', 'pending'].includes(outcome(order, month)));
+  return {
+    ...text,
+    clear: deferred
+      ? 'Clear the hold only after that correction is saved. The monthly run pays the developer as soon as no hold is left, so clearing it earlier lets the duplicate be paid.'
+      : 'Clear the hold.',
+  };
+}
+
+function reviewSteps(month, orders) {
   const many = orders.length > 1;
   const it = many ? 'they' : 'it';
   const It = many ? 'They' : 'It';
@@ -371,9 +386,9 @@ function reviewText(month, orders) {
   const outcomes = OUTCOME_ORDER.filter((name) => orders.some((order) => outcome(order, month) === name));
   const later = [...new Set(orders.map(({ completedAt }) => completionMonth(completedAt)).filter((name) => name && name !== month))].join(' and ');
   const rules = {
-    later: `An order that completed in a later month will be paid again: subtract ${share} from that month's earnings, once calculated.`,
+    later: `An order that completed in a later month will be paid again: once that month's earnings are saved, subtract ${share} from them.`,
     same: `An order that completed within ${month} was counted twice: subtract ${share} once from their unpaid earnings.`,
-    pending: `A pending order will be counted again when it completes: subtract ${share} from that month once it does.`,
+    pending: `A pending order will be counted again when it completes: once that month's earnings are saved, subtract ${share} from them.`,
     canceled: `A canceled or refunded order will not be paid again: subtract ${share} from their unpaid earnings only if the refund was not deducted already.`,
     other: `An order whose completion is not recorded: check it in Google Play, and subtract ${share} from their unpaid earnings if it was paid twice.`,
   };
@@ -396,7 +411,7 @@ function reviewText(month, orders) {
     case 'later':
       return {
         intro: `${pending} ${It} completed later and now count${many ? '' : 's'} in ${later}, but ${month} may have counted ${them} already.`,
-        listed: `${it} ${was} paid in ${month} and will be paid again. Subtract ${share} from their ${later} earnings, once calculated, in user_earnings.`,
+        listed: `${it} ${was} paid in ${month} and will be paid again. Once their ${later} earnings are saved, subtract ${share} from them in user_earnings.`,
       };
     case 'same':
       return {
@@ -406,7 +421,7 @@ function reviewText(month, orders) {
     case 'pending':
       return {
         intro: `${pending} ${many ? 'They are' : 'It is'} still pending. ${month} may have counted ${them} already, and completing would count ${them} again.`,
-        listed: `${it} ${was} paid in ${month} and will be counted again on completion. Once ${it} complete${many ? '' : 's'}, subtract ${share} from the earnings of that month.`,
+        listed: `${it} ${was} paid in ${month} and will be counted again on completion. Once ${it} complete${many ? '' : 's'} and that month's earnings are saved, subtract ${share} from them.`,
       };
     case 'canceled':
       return {

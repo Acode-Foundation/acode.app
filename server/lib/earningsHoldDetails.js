@@ -91,7 +91,8 @@ module.exports = async function earningsHoldDetails(holds) {
         return {
           ...order,
           pluginName: pluginNames.get(String(order.pluginId)) ?? null,
-          // A zero amount is a refunded or not yet priced order, not a sale price.
+          // The estimate until Google's report replaces it with the payout after Google's fee.
+          // A zero amount is a refunded or not yet priced order, not an amount to show.
           amount: amount > 0 ? amount : null,
           currency: amount > 0 ? sale.currency || 'INR' : null,
           completedAt: completedAt(order, sale),
