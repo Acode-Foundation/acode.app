@@ -105,6 +105,7 @@ export default function EarningsHolds({ signal }) {
     const { userId, user, codes, saved, unpaidBalance } = hold;
     const google = codes.includes(GOOGLE_REVIEW);
     const googleOrders = (hold.orders || []).filter((order) => order.code === GOOGLE_REVIEW);
+    const likely = googleOrders.some((order) => order.matched);
     const warning = savedWarning(hold);
     const downloads = downloadsWarning(hold);
     const button = (
@@ -137,7 +138,7 @@ export default function EarningsHolds({ signal }) {
             <dd>{balance(unpaidBalance) == null ? 'Unknown' : money(unpaidBalance)}</dd>
             <dd className='stake-note'>All unpaid earnings of this developer, until every hold is cleared</dd>
           </div>
-          {google && <AtRisk orders={googleOrders} paidPlugins={hold.paidPlugins} />}
+          {google && <AtRisk orders={googleOrders} paidPlugins={hold.paidPlugins} likely={likely} />}
           <div>
             <dt>{period(hold)} earnings</dt>
             <dd>{saved.length ? saved.map(({ amount }) => money(amount)).join(' / ') : 'Not saved'}</dd>
@@ -148,7 +149,7 @@ export default function EarningsHolds({ signal }) {
         <ul className='hold-reasons'>
           {codes.map((code) =>
             code === GOOGLE_REVIEW ? (
-              <GoogleReview hold={hold} orders={googleOrders} />
+              <GoogleReview hold={hold} orders={googleOrders} likely={likely} />
             ) : (
               <li>
                 <strong>{REASONS[code]?.title || code}</strong>
@@ -234,17 +235,20 @@ async function send(hold, action, method, body) {
 const ORDER_LABELS = { pending: 'Still pending', canceled: 'Canceled or refunded', missing: 'Order record missing', unknown: 'State unknown' };
 
 // The order was pending when its month was calculated and completed later, which moved it into the month it completed in.
-function GoogleReview({ hold, orders }) {
+function GoogleReview({ hold, orders, likely }) {
   const month = period(hold);
   const gpa = orders.some((order) => order.orderId);
   const many = orders.length > 1;
   const review = reviewText(month, orders);
+  const search = `requires earnings review for user ${hold.userId}, ${hold.year}-${hold.month + 1}`;
+  let heading = 'Find the order';
+  if (orders.length) heading = `${likely ? 'Likely order' : 'Order'}${many ? 's' : ''} to check`;
   return (
     <li className='google-review'>
       <strong>{REASONS[GOOGLE_REVIEW].title}</strong>
       <span>{review.intro}</span>
 
-      <h4>{many ? 'Orders to check' : 'Order to check'}</h4>
+      <h4>{heading}</h4>
       {orders.length ? (
         <ul className='hold-orders'>
           {orders.map((order) => (
@@ -252,19 +256,36 @@ function GoogleReview({ hold, orders }) {
               <strong>Order #{String(order.id)}</strong>
               {order.orderId && <code>{order.orderId}</code>}
               {(order.pluginName || order.pluginId) && <span>{order.pluginName || order.pluginId}</span>}
-              <span>{order.createdAt ? `Placed ${String(order.createdAt).slice(0, 16)} UTC` : 'Original date unknown'}</span>
+              <span>{placed(order, month)}</span>
               {order.completedAt && <span>Completed {String(order.completedAt).slice(0, 16)} UTC</span>}
               {ORDER_LABELS[order.state] && <span className={`order-state order-${order.state}`}>{ORDER_LABELS[order.state]}</span>}
               {hasSalePrice(order) && <span>{saleAmount(order)}</span>}
             </li>
           ))}
         </ul>
-      ) : (
+      ) : null}
+      {likely && (
         <div className='hold-orders-missing'>
-          <span>This hold is older than order tracking, so the order was not saved with it. Find it in the server log by searching for:</span>
-          <LogSearch text={`requires earnings review for user ${hold.userId}, ${hold.year}-${hold.month + 1}`} />
-          <span>The matching line reads "Google purchase N requires…", where N is the purchase_order ID.</span>
+          <span>
+            {`This hold has no saved order, so ${many ? 'these orders were' : 'this order was'} found by time around when the hold was placed. To confirm, search the server log for this text:`}
+          </span>
+          <LogSearch text={search} />
+          <span>The line it finds reads "Google purchase 1234 requires…": that number is the order ID.</span>
         </div>
+      )}
+      {!orders.length && (
+        <div className='hold-orders-missing'>
+          <span>The order ID is unknown because this hold has no saved order. Search the server log for this text:</span>
+          <LogSearch text={search} />
+          <span>The line it finds reads "Google purchase 1234 requires…": that number is the order ID (purchase_order.id).</span>
+        </div>
+      )}
+      {likely && (
+        <p className='hold-warning likely-warning'>
+          {many
+            ? 'These orders are likely time matches, not confirmed orders. Confirm the order IDs in the server log before changing earnings.'
+            : 'This order is a likely time match, not a confirmed order. Confirm the order ID in the server log before changing earnings.'}
+        </p>
       )}
 
       <h4>How to resolve</h4>
@@ -292,7 +313,13 @@ function GoogleReview({ hold, orders }) {
   );
 }
 
-function AtRisk({ orders, paidPlugins }) {
+function placed(order, month) {
+  if (order.createdAt) return `Placed ${String(order.createdAt).slice(0, 16)} UTC`;
+  // The hold's month is when a likely matched order was placed.
+  return order.matched ? `Likely placed in ${month}` : 'Original date unknown';
+}
+
+function AtRisk({ orders, paidPlugins, likely }) {
   let value;
   let note;
   if (orders.length) {
@@ -304,6 +331,8 @@ function AtRisk({ orders, paidPlugins }) {
       note = `Recorded amount of ${priced.length} of ${count(orders.length, 'order')}; the rest have none recorded.`;
     else
       note = `Recorded amount of ${orders.length === 1 ? 'the order' : count(orders.length, 'order')}: its price, or Google's payout after its fee once reported. The developer's share is less.`;
+    if (likely)
+      note = `Likely match: confirm ${orders.length > 1 ? 'the order IDs' : 'the order ID'} in the server log before using this amount. ${note}`;
   } else if (paidPlugins?.length) {
     const prices = paidPlugins.map(({ price }) => price);
     const [low, high] = [Math.min(...prices), Math.max(...prices)];
@@ -325,7 +354,7 @@ function AtRisk({ orders, paidPlugins }) {
 function LogSearch({ text }) {
   const button = (
     <button type='button' className='copy-log' onclick={copy}>
-      Copy
+      Copy search text
     </button>
   );
   const code = <code>{text}</code>;

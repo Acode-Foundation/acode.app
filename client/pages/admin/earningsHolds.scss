@@ -203,6 +203,7 @@
       }
 
       button {
+        flex: 0 0 auto;
         height: 28px;
         margin: 0;
         padding: 0 10px;
@@ -211,6 +212,7 @@
         background: transparent;
         color: var(--page-text);
         font-size: 0.8rem;
+        white-space: nowrap;
       }
 
       .copy-status {
