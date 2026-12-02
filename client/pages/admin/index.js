@@ -533,17 +533,23 @@ function Plugins({ signal }) {
           <thead>
             <tr>
               <th>
-                <input className='search-input' type='search' placeholder='Search by name...' oninput={onSearchInput} />
+                <Input type='search' name='plugin-search' label='Plugin' placeholder='Search by name' autocomplete='off' oninput={onSearchInput} />
               </th>
               <th>Author</th>
               <th>
-                <select className='status-filter' onchange={onStatusFilter}>
-                  <option value=''>All except deleted</option>
-                  <option value='0'>Pending</option>
-                  <option value='1'>Approved</option>
-                  <option value='2'>Rejected</option>
-                  <option value='3'>Deleted</option>
-                </select>
+                <Input
+                  type='select'
+                  name='plugin-status'
+                  label='Status'
+                  options={[
+                    { value: '', label: 'All except deleted' },
+                    { value: '0', label: 'Pending' },
+                    { value: '1', label: 'Approved' },
+                    { value: '2', label: 'Rejected' },
+                    { value: '3', label: 'Deleted' },
+                  ]}
+                  onchange={onStatusFilter}
+                />
               </th>
               <th>Editor</th>
               <th>Date</th>
@@ -1144,9 +1150,8 @@ function AppSettings() {
   return (
     <div className='app-settings'>
       <div className='setting-row'>
-        <label htmlFor='admin-pro-price'>Acode Pro price (INR)</label>
         <div className='setting-input'>
-          <input id='admin-pro-price' ref={priceRef} type='number' min='1' step='1' placeholder='370' />
+          <Input id='admin-pro-price' inputRef={priceRef} type='number' min={1} step={1} label='Acode Pro price (INR)' placeholder='370' />
           <button type='button' onclick={() => onSave('acode_pro_price')}>
             Save
           </button>
@@ -1154,9 +1159,16 @@ function AppSettings() {
         </div>
       </div>
       <div className='setting-row'>
-        <label htmlFor='admin-payment-threshold'>Payment threshold (INR)</label>
         <div className='setting-input'>
-          <input id='admin-payment-threshold' ref={thresholdRef} type='number' min='1' step='1' placeholder='15000' />
+          <Input
+            id='admin-payment-threshold'
+            inputRef={thresholdRef}
+            type='number'
+            min={1}
+            step={1}
+            label='Payment threshold (INR)'
+            placeholder='15000'
+          />
           <button type='button' onclick={() => onSave('payment_threshold')}>
             Save
           </button>
@@ -1405,13 +1417,18 @@ function EmailUsers() {
     <div className='email-users'>
       <div className='email-form'>
         <div className='form-group'>
-          <label>Recipients</label>
-          <select onchange={onFilterChange}>
-            <option value='all'>All Users</option>
-            <option value='with_plugins'>Users with Plugins</option>
-            <option value='with_paid_plugins'>Users with Paid Plugins</option>
-            <option value='with_payment'>Users who Received Payment</option>
-          </select>
+          <Input
+            type='select'
+            label='Recipients'
+            options={[
+              { value: 'all', label: 'All Users' },
+              { value: 'with_plugins', label: 'Users with Plugins' },
+              { value: 'with_paid_plugins', label: 'Users with Paid Plugins' },
+              { value: 'with_payment', label: 'Users who Received Payment' },
+            ]}
+            value='all'
+            onchange={onFilterChange}
+          />
           <small>{recipientCount} recipient(s) will receive this email</small>
         </div>
         <Input
@@ -1421,15 +1438,14 @@ function EmailUsers() {
             subject = e.target.value;
           }}
         />
-        <div className='form-group'>
-          <label>Message</label>
-          <textarea
-            placeholder='Email message...'
-            oninput={(e) => {
-              message = e.target.value;
-            }}
-          />
-        </div>
+        <Input
+          type='textarea'
+          label='Message'
+          placeholder='Email message...'
+          oninput={(e) => {
+            message = e.target.value;
+          }}
+        />
         <button ref={sendBtn} type='button' onclick={onSend} className='send-btn'>
           Send Email
         </button>
@@ -1449,7 +1465,7 @@ function Payments() {
   const limit = 10;
   let abortController;
   let debounceTimer;
-  let searchQuery = '';
+  const search = { name: '', email: '' };
   let statusFilter = 'all';
 
   const paymentMethod = Ref();
@@ -1460,7 +1476,7 @@ function Payments() {
   );
 
   const onSearchInput = (e) => {
-    searchQuery = e.target.value;
+    search[e.target.name === 'payment-email' ? 'email' : 'name'] = e.target.value.trim();
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => fetchPayments(1), 400);
   };
@@ -1484,9 +1500,8 @@ function Payments() {
     if (statusFilter !== 'all') {
       url += `&status=${encodeURIComponent(statusFilter)}`;
     }
-    if (searchQuery) {
-      url += `&search=${encodeURIComponent(searchQuery)}`;
-    }
+    if (search.name) url += `&name=${encodeURIComponent(search.name)}`;
+    if (search.email) url += `&email=${encodeURIComponent(search.email)}`;
 
     try {
       const res = await fetch(url, { signal: abortController.signal });
@@ -1683,27 +1698,32 @@ function Payments() {
 
   return (
     <div className='admin-payments'>
-      <div className='payments-toolbar'>
-        <div className='search-box'>
-          <span className='icon search' />
-          <input className='search-input' type='search' placeholder='Search by name or email...' oninput={onSearchInput} />
-        </div>
-      </div>
       <div className='table-container'>
         <table className='info payments-table'>
           <thead>
             <tr>
               <th>ID</th>
-              <th>User</th>
-              <th>Email</th>
+              <th>
+                <Input type='search' name='payment-name' label='User' placeholder='Search by name' autocomplete='off' oninput={onSearchInput} />
+              </th>
+              <th>
+                <Input type='search' name='payment-email' label='Email' placeholder='Search by email' autocomplete='off' oninput={onSearchInput} />
+              </th>
               <th>Amount</th>
               <th>
-                <select className='status-filter' onchange={onStatusFilter}>
-                  <option value='all'>All Status</option>
-                  <option value='paid'>Paid</option>
-                  <option value='initiated'>Initiated</option>
-                  <option value='none'>None</option>
-                </select>
+                <Input
+                  type='select'
+                  name='payment-status'
+                  label='Status'
+                  options={[
+                    { value: 'all', label: 'All' },
+                    { value: 'paid', label: 'Paid' },
+                    { value: 'initiated', label: 'Initiated' },
+                    { value: 'none', label: 'None' },
+                  ]}
+                  value='all'
+                  onchange={onStatusFilter}
+                />
               </th>
               <th>Date</th>
             </tr>
@@ -1839,14 +1859,20 @@ function Modes() {
     const regex = modeItem.regex || modeItem.mode || '';
     const row = (
       <div className='mode-form-row'>
-        <input type='text' placeholder='Extension regex (e.g. ^(csv|tsv)$)' value={regex} className='mode-regex' />
-        <input
-          ref={inputRef}
-          type='text'
-          placeholder='Search & add plugin IDs...'
-          value={Array.isArray(modeItem.pluginIds) ? modeItem.pluginIds.join(', ') : ''}
-          className='mode-plugins'
-        />
+        <div className='mode-regex'>
+          <Input type='text' name='mode-regex' label='Extension regex' placeholder='e.g. ^(csv|tsv)$' value={regex} autocomplete='off' />
+        </div>
+        <div className='mode-plugins'>
+          <Input
+            inputRef={inputRef}
+            type='text'
+            name='mode-plugins'
+            label='Plugin IDs'
+            placeholder='Search & add plugin IDs'
+            value={Array.isArray(modeItem.pluginIds) ? modeItem.pluginIds.join(', ') : ''}
+            autocomplete='off'
+          />
+        </div>
         <button
           type='button'
           className='icon delete mode-delete'
@@ -1890,8 +1916,8 @@ function Modes() {
     const rows = listRef.el.querySelectorAll('.mode-form-row');
     const modes = [];
     for (const row of rows) {
-      const regex = row.querySelector('.mode-regex').value.trim();
-      const pluginIdsRaw = row.querySelector('.mode-plugins').value.trim();
+      const regex = row.querySelector('[name="mode-regex"]').value.trim();
+      const pluginIdsRaw = row.querySelector('[name="mode-plugins"]').value.trim();
       if (!regex) {
         alert('ERROR', 'Extension regex is required for each entry');
         return;

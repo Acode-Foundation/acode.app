@@ -103,6 +103,18 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
           label='Change logs'
           placeholder="What's new in this update."
         />
+        <Input
+          type='select'
+          name='supported_editor'
+          id='editor_type'
+          label='Editor type'
+          options={[
+            { value: 'cm', label: 'CodeMirror' },
+            { value: 'all', label: 'Both' },
+            ...(plugin?.supported_editor === 'ace' ? [{ value: 'ace', label: 'Ace' }] : []),
+          ]}
+          value={plugin?.supported_editor || 'cm'}
+        />
         <span className='error'>{errorText}</span>
         <span className='success'>{successText}</span>
 
@@ -111,24 +123,6 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
             <tr>
               <th>ID</th>
               <td>{pluginId}</td>
-            </tr>
-            <tr>
-              <th>Editor Type</th>
-              <td>
-                <select name='supported_editor' id='editor_type' value={plugin?.supported_editor || 'cm'}>
-                  <option value='cm' selected={plugin?.supported_editor === 'cm' || !plugin}>
-                    CodeMirror
-                  </option>
-                  <option value='all' selected={plugin?.supported_editor === 'all'}>
-                    Both
-                  </option>
-                  {plugin?.supported_editor === 'ace' && (
-                    <option value='ace' selected>
-                      Ace
-                    </option>
-                  )}
-                </select>
-              </td>
             </tr>
             <tr>
               <th>Name</th>

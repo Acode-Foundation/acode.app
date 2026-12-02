@@ -37,6 +37,7 @@ beforeEach(() => {
     INSERT INTO download (created_at) VALUES ('2025-12-01 00:00:11');
     CREATE TABLE plugin (id INTEGER PRIMARY KEY, user_id INTEGER);
     CREATE TABLE purchase_order (id INTEGER PRIMARY KEY, plugin_id INTEGER, provider TEXT, state TEXT, created_at DATETIME);
+    CREATE TABLE plugin_transfer (id INTEGER PRIMARY KEY, plugin_id TEXT, from_user_id INTEGER, to_user_id INTEGER, created_at TEXT);
     INSERT INTO user VALUES (7, 'Example Developer');
     INSERT INTO plugin VALUES (70, 7), (80, 8);`);
   // Every finished month of this year has a Google order, so its reports are needed.
@@ -65,6 +66,7 @@ beforeEach(() => {
     './downloadGr': downloadReport,
     './downloadHistory': downloadHistory,
     './earningsReview': reviews,
+    './pluginOwnership': load('lib/pluginOwnership.js', { './db': db, '../entities/pluginTransfer': {} }),
     '../entities/purchaseOrder': { PROVIDER_RAZORPAY: 'razorpay', STATE_PURCHASED: 0 },
     './updateEarnings': { isRunning: () => running },
   });

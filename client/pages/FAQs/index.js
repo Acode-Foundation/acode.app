@@ -347,16 +347,15 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
         <AjaxForm ref={form} onerror={onerror} onloadend={onloadend} action='/api/faqs' method={method}>
           {isUpdate ? <input name='old_q' type='hidden' value={oldQ || ''} /> : null}
           <div className='faq-options'>
-            <label className='faq-field'>
-              Category
-              <select name='category' className='faq-select'>
-                {editable.map((cat) => (
-                  <option value={cat.id} selected={cat.id === oldCategory}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className='faq-field'>
+              <Input
+                type='select'
+                name='category'
+                label='Category'
+                options={editable.map((cat) => ({ value: cat.id, label: cat.name }))}
+                value={editable.some((cat) => cat.id === oldCategory) ? oldCategory : editable[0]?.id}
+              />
+            </div>
             <fieldset className='faq-platform-field'>
               <legend>Platform</legend>
               <div className='faq-platform-toggle'>

@@ -93,6 +93,7 @@ function profile() {
     'lib/Router': { loadUrl: vi.fn() },
     './dashboard': vi.fn(),
     './pluginManager': vi.fn(),
+    './transferRequests': vi.fn(),
   });
 }
 

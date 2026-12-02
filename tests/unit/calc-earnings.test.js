@@ -6,6 +6,7 @@ const moment = require('moment');
 const calcEarningsPath = require.resolve('../../server/lib/calcEarnings');
 const dependencyPaths = {
   earningsReview: require.resolve('../../server/lib/earningsReview'),
+  pluginOwnership: require.resolve('../../server/lib/pluginOwnership'),
   plugin: require.resolve('../../server/entities/plugin'),
   download: require.resolve('../../server/entities/download'),
   userEarnings: require.resolve('../../server/entities/userEarnings'),
@@ -65,6 +66,7 @@ function loadCalcEarnings(razorpayRows) {
   };
 
   mockModule(dependencyPaths.earningsReview, { assertClear: async () => {} });
+  mockModule(dependencyPaths.pluginOwnership, { periods: (_userId, ids) => ({ whole: ids, partial: [] }) });
   mockModule(dependencyPaths.plugin, {
     ID: 'id',
     USER_ID: 'user_id',

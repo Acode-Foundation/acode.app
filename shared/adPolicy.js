@@ -1,6 +1,6 @@
 // Account flows also omit the site's own promotional banners and upgrade button.
 function isAccountRoute(pathname) {
-  return /^\/(?:login|register|logout|change-password|api-keys|(?:profile|user)\/edit|add-payment-method(?:\/[^/]*)?|oauth(?:\/.*)?)\/?$/i.test(
+  return /^\/(?:login|register|logout|change-password|api-keys|transfer-plugin|(?:profile|user)\/edit|add-payment-method(?:\/[^/]*)?|oauth(?:\/.*)?)\/?$/i.test(
     pathname,
   );
 }

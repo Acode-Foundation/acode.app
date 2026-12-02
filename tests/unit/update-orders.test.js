@@ -79,6 +79,7 @@ beforeEach(() => {
       androidpublisher: () => ({ purchases: { products: { get: googleGet } } }),
     });
   calcEarnings = load('lib/calcEarnings.js', {
+    './pluginOwnership': { periods: (_userId, ids) => ({ whole: ids, partial: [] }) },
     './earningsReview': {},
     moment,
     '../entities/purchaseOrder': order,

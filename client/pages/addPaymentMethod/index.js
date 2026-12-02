@@ -354,17 +354,16 @@ function Field({ id, name, label, type = 'text', placeholder, hint, optional, wi
   if (isSuggested) hint = 'Selected from your location';
   const text = optional ? `${label} (optional)` : label;
   const field = choices ? (
-    <div className='custom-input select'>
-      <label>
-        <select ref={controlRef} id={id} attr-name={name} onchange={onedit}>
-          {placeholder && <option value=''>{placeholder}</option>}
-          {choices.map(([value, choice]) => (
-            <option value={value}>{choice}</option>
-          ))}
-        </select>
-        <span className='label'>{text}</span>
-      </label>
-    </div>
+    <Input
+      inputRef={controlRef}
+      id={id}
+      name={name}
+      type='select'
+      label={text}
+      placeholder={placeholder}
+      options={choices.map(([value, choice]) => ({ value, label: choice }))}
+      onchange={onedit}
+    />
   ) : (
     <Input
       inputRef={controlRef}

@@ -60,9 +60,10 @@ export default async function Login({ redirect }) {
         <div className='glass-layer-1' />
         <div className='glass-layer-2' />
         <div className='glass-layer-3' />
-        <h1>
-          <span className='icon login' /> Sign in to Acode
-        </h1>
+        <div className='card-head'>
+          <h1>Sign in to Acode</h1>
+          <p>Manage your plugins, purchases, and earnings.</p>
+        </div>
         <Input type='email' name='email' label='Email' placeholder='e.g. john@gmail.com' />
         <Input type='password' name='password' label='Password' placeholder='Password' autocomplete='current-password' />
 
@@ -81,11 +82,10 @@ export default async function Login({ redirect }) {
             <OAuthButton provider='apple' redirectUrl={oauthRedirect} />
           </div>
         </div>
-        <div style={{ margin: 'auto' }}>
+        <div className='form-footer'>
           <a className='link' href={withRedirect('/register', redirect)}>
-            Create Account
+            Create account
           </a>
-          &nbsp;|&nbsp;
           <a className='link' href={withRedirect('/change-password?mode=reset', redirect)}>
             Forgot password?
           </a>

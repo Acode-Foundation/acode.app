@@ -17,6 +17,7 @@ let review;
 let method;
 let paypalEnabled;
 let sendEmail;
+let getUsersWithPlugin;
 
 beforeEach(() => {
   configuredThreshold = 1000;
@@ -24,6 +25,7 @@ beforeEach(() => {
   paypalEnabled = false;
   sendEmail = vi.fn().mockResolvedValue();
   users = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  getUsersWithPlugin = vi.fn(async () => users);
   calcEarnings = {
     indexReport: vi.fn(() => new Map()),
     total: vi.fn(async (_year, _month, user) => {
@@ -56,7 +58,7 @@ beforeEach(() => {
     './earningsReview': review,
     'node:crypto': { randomInt: () => 123 },
     moment,
-    '../entities/plugin': { getUsersWithPlugin: async () => users },
+    '../entities/plugin': { getUsersWithPlugin },
     '../entities/payment': payment,
     './downloadGr': async () => [],
     './calcEarnings': calcEarnings,
@@ -93,6 +95,12 @@ it('holds only the affected developer and reports holds to the cron wrapper afte
   expect(earnings.update).not.toHaveBeenCalled();
   expect(payment.initiate).not.toHaveBeenCalled();
   expect(exit).not.toHaveBeenCalled();
+});
+
+it('includes developers who transferred a plugin away during the month', async () => {
+  users = [];
+  await updateEarnings(2026, 9);
+  expect(getUsersWithPlugin).toHaveBeenCalledWith('2026-10-01');
 });
 
 it('reports unexpected failures of every developer without killing the server', async () => {

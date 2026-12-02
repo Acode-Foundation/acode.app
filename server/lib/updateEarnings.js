@@ -82,7 +82,8 @@ async function updateEarnings(year, month) {
 
     // Mark before any row is written: rows saved from here on exclude pending orders.
     await earningsReview.markPendingExcluded(moment.utc().format('YYYY-MM-DD HH:mm:ss'));
-    const users = await Plugin.getUsersWithPlugin();
+    // Includes developers who transferred their plugins away, so their share before the move is paid.
+    const users = await Plugin.getUsersWithPlugin(moment({ year, month }).format('YYYY-MM-DD'));
     const indexedReport = calcEarnings.indexReport(report);
     const heldUsers = [];
     const holdReasons = [];

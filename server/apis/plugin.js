@@ -10,6 +10,9 @@ const User = require('../entities/user');
 const Order = require('../entities/purchaseOrder');
 const Download = require('../entities/download');
 const PluginScan = require('../entities/pluginScan');
+const PluginTransfer = require('../entities/pluginTransfer');
+const PluginTransferRequest = require('../entities/pluginTransferRequest');
+const PluginTransferRefusal = require('../entities/pluginTransferRefusal');
 const ApiKey = require('../entities/apiKey');
 const badWords = require('../badWords.json');
 const { getLoggedInUser, getWebLoggedInUser, getPluginSKU, detectUserCurrency, formatAmount } = require('../lib/helpers');
@@ -21,10 +24,13 @@ const { convertPrice } = require('../lib/exchangeRates');
 const { googlePurchaseAmount, googlePurchaseCompletion } = require('../lib/googlePurchase');
 const checkGooglePurchaseAccounting = require('../lib/checkGooglePurchaseAccounting');
 const { isModeKeywordSafe, validateModeRegex } = require('../lib/modeRegex');
-const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter } = require('../lib/rateLimits');
+const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter, pluginTransferLimiter } = require('../lib/rateLimits');
 const { LICENSES, normalizeLicense } = require('../lib/pluginLicense');
 const { pluginSearchWhere, pluginSearchRank, isPluginStatusFilter } = require('../lib/pluginSearch');
 const db = require('../lib/db');
+const earningsReview = require('../lib/earningsReview');
+const updateEarnings = require('../lib/updateEarnings');
+const pluginOwnership = require('../lib/pluginOwnership');
 const { safeRepositoryUrl } = require('../../shared/repositoryUrl');
 const {
   scanUpload,
@@ -372,22 +378,41 @@ router.get('/orders/:pluginId/:year/:month', async (req, res) => {
       return;
     }
 
-    if (plugin.user_id !== loggedInUser.id && !loggedInUser.isAdmin) {
-      res.status(403).send({ error: 'Forbidden' });
-      return;
-    }
-
     const yearMonth = {
       month: Number.parseInt(month, 10),
       year: Number.parseInt(year, 10),
     };
     const monthStart = moment(yearMonth).startOf('month').format('YYYY-MM-DD');
     const nextMonthStart = moment(yearMonth).startOf('month').add(1, 'month').format('YYYY-MM-DD');
-    const orders = await Order.get(Order.minColumns, [
-      [Order.PLUGIN_ID, pluginId],
-      [Order.CREATED_AT, monthStart, '>='],
-      [Order.CREATED_AT, nextMonthStart, '<'],
-    ]);
+
+    // Like earnings, orders belong to whoever owned the plugin when they were placed, so after a transfer
+    // each owner sees only their own part of the month.
+    let windows = [[monthStart, nextMonthStart]];
+    if (!loggedInUser.isAdmin) {
+      const { whole, partial } = pluginOwnership.periods(
+        loggedInUser.id,
+        plugin.user_id === loggedInUser.id ? [plugin.id] : [],
+        monthStart,
+        nextMonthStart,
+      );
+      const isThis = (id) => String(id) === String(plugin.id);
+      if (!whole.some(isThis)) windows = partial.filter(({ pluginId: id }) => isThis(id)).map(({ from, to }) => [from, to]);
+    }
+    if (!windows.length) {
+      res.status(403).send({ error: 'Forbidden' });
+      return;
+    }
+
+    const orders = [];
+    for (const [from, to] of windows) {
+      orders.push(
+        ...(await Order.get(Order.minColumns, [
+          [Order.PLUGIN_ID, plugin.id],
+          [Order.CREATED_AT, from, '>='],
+          [Order.CREATED_AT, to, '<'],
+        ])),
+      );
+    }
     res.send(orders);
   } catch (error) {
     res.status(500).send({ error: error.message });
@@ -463,6 +488,41 @@ router.get('/home/list', async (req, res) => {
     res.send({ count, plugins });
   } catch (error) {
     res.status(500).send({ error: error.message });
+  }
+});
+
+// Transfer requests waiting for the signed-in user: ones to answer, and ones they sent.
+// Before the plugin route, which would otherwise take this path as a plugin id.
+router.get('/transfer-requests', async (req, res) => {
+  try {
+    const user = await getWebLoggedInUser(req);
+    res.set('Cache-Control', 'private, no-store');
+    if (!user) {
+      res.status(401).send({ error: 'Unauthorized' });
+      return;
+    }
+    // Only requests that can still be accepted: the plugin exists and the sender still owns it with an active account.
+    const active = `r.status = '${PluginTransferRequest.STATUS_PENDING}' AND r.expires_at > datetime('now')
+      AND p.status != ${Plugin.STATUS_DELETED} AND p.user_id = r.from_user_id
+      AND EXISTS (SELECT 1 FROM user sender WHERE sender.id = r.from_user_id AND sender.role != 'deleted')`;
+    const incoming = db
+      .prepare(
+        `SELECT r.id, r.plugin_id, r.plugin_name, r.created_at, r.expires_at, u.name AS from_name
+         FROM plugin_transfer_request r JOIN user u ON u.id = r.from_user_id JOIN plugin p ON p.id = r.plugin_id
+         WHERE r.to_user_id = ? AND ${active} ORDER BY r.id DESC`,
+      )
+      .all(user.id);
+    const outgoing = db
+      .prepare(
+        `SELECT r.id, r.plugin_id, r.plugin_name, r.created_at, r.expires_at, u.name AS to_name, u.email AS to_email
+         FROM plugin_transfer_request r JOIN user u ON u.id = r.to_user_id JOIN plugin p ON p.id = r.plugin_id
+         WHERE r.from_user_id = ? AND ${active} ORDER BY r.id DESC`,
+      )
+      .all(user.id);
+    res.send({ incoming, outgoing });
+  } catch (error) {
+    console.error('Error listing plugin transfer requests:', error);
+    res.status(500).send({ error: 'Unable to load transfer requests.' });
   }
 });
 
@@ -1440,6 +1500,328 @@ router.patch('/:id/supported-editor', async (req, res) => {
   }
 });
 
+// Asks another account to take over a plugin. Nothing moves until the new owner accepts the request,
+// so a mistyped address or a stolen session cannot hand a plugin to someone who never asked for it.
+router.post('/:id/transfer', pluginTransferLimiter, async (req, res) => {
+  try {
+    const user = await getWebLoggedInUser(req);
+    if (!user) {
+      res.status(401).send({ error: 'Unauthorized' });
+      return;
+    }
+
+    const { id } = req.params;
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    if (req.body?.agreed !== true) {
+      res.status(400).send({ error: 'You must accept the transfer agreement.' });
+      return;
+    }
+    if (!email) {
+      res.status(400).send({ error: 'Enter the email address of the new owner.' });
+      return;
+    }
+
+    const plugin = db.prepare('SELECT id, name, user_id, status FROM plugin WHERE id = ?').get(id);
+    if (!plugin || plugin.user_id !== user.id || plugin.status === Plugin.STATUS_DELETED) {
+      res.status(404).send({ error: 'Plugin not found' });
+      return;
+    }
+
+    // Every check that doesn't depend on the address comes before looking it up. Otherwise a blocked plugin
+    // would answer differently for registered and unknown addresses without sending or counting anything.
+    if (hasWaitingUpdate(plugin.id)) {
+      res.status(409).send({ error: WAITING_UPDATE_ERROR });
+      return;
+    }
+    // Holds are per developer, so moving the plugin would let the new owner's months skip the review.
+    if ((await earningsReview.list(user.id)).length) {
+      res.status(409).send({ error: HELD_EARNINGS_ERROR });
+      return;
+    }
+
+    // A request reveals that the address has an account and emails it, so both are capped.
+    const sentToday = db
+      .prepare(`SELECT COUNT(*) AS count FROM plugin_transfer_request WHERE from_user_id = ? AND created_at > datetime('now', '-1 day')`)
+      .get(user.id).count;
+    if (sentToday >= PluginTransferRequest.DAILY_LIMIT) {
+      res.status(429).send({ error: `You can send up to ${PluginTransferRequest.DAILY_LIMIT} transfer requests in 24 hours. Try again later.` });
+      return;
+    }
+    if (activePendingRequest(plugin.id)) {
+      res.status(409).send({ error: PENDING_REQUEST_ERROR });
+      return;
+    }
+    // Refused addresses are capped too, so the form can't be used to test emails one after another.
+    const blockedUntil = PluginTransferRefusal.blockedUntil(user.id);
+    if (blockedUntil) {
+      const hours = Math.max(1, Math.ceil((Date.parse(`${blockedUntil.replace(' ', 'T')}Z`) - Date.now()) / 3600000));
+      res.status(429).send({
+        error: `Too many transfer requests to addresses that can't receive one. Check the new owner's email and try again in ${hours === 1 ? 'about an hour' : `about ${hours} hours`}.`,
+      });
+      return;
+    }
+
+    // One message for every unusable address, so the form never reveals whether an email has an account.
+    const recipient = db.prepare(`SELECT id, name, email FROM user WHERE lower(email) = lower(?) AND role != 'deleted'`).get(email);
+    if (!recipient || recipient.id === user.id) {
+      PluginTransferRefusal.record(user.id);
+      res.status(400).send({ error: 'This plugin cannot be transferred to that email address. Use the email of another active Acode account.' });
+      return;
+    }
+    const declined = db
+      .prepare(
+        `SELECT 1 FROM plugin_transfer_request
+         WHERE from_user_id = ? AND to_user_id = ? AND status = ? AND responded_at > datetime('now', ?) LIMIT 1`,
+      )
+      .get(user.id, recipient.id, PluginTransferRequest.STATUS_DECLINED, PluginTransferRequest.DECLINE_COOLDOWN);
+    if (declined) {
+      res.status(429).send({ error: 'This account recently declined a transfer from you. Try again later.' });
+      return;
+    }
+
+    const outcome = db.transaction(() => {
+      // An unanswered request that ran out frees the plugin for a new one.
+      db.prepare(
+        `UPDATE plugin_transfer_request SET status = ?, responded_at = current_timestamp
+         WHERE plugin_id = ? AND status = ? AND expires_at <= datetime('now')`,
+      ).run(PluginTransferRequest.STATUS_EXPIRED, plugin.id, PluginTransferRequest.STATUS_PENDING);
+      const pending = db
+        .prepare('SELECT 1 FROM plugin_transfer_request WHERE plugin_id = ? AND status = ?')
+        .get(plugin.id, PluginTransferRequest.STATUS_PENDING);
+      if (pending) return { error: 'pending' };
+      const owned = db.prepare('SELECT 1 FROM plugin WHERE id = ? AND user_id = ? AND status != ?').get(plugin.id, user.id, Plugin.STATUS_DELETED);
+      if (!owned) return { error: 'changed' };
+      const result = db
+        .prepare(
+          `INSERT INTO plugin_transfer_request (plugin_id, plugin_name, from_user_id, to_user_id, agreement_version, status, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, datetime('now', ?))`,
+        )
+        .run(
+          plugin.id,
+          plugin.name,
+          user.id,
+          recipient.id,
+          PluginTransfer.AGREEMENT_VERSION_CURRENT,
+          PluginTransferRequest.STATUS_PENDING,
+          PluginTransferRequest.EXPIRES_IN,
+        );
+      return { requestId: Number(result.lastInsertRowid) };
+    })();
+    if (outcome.error === 'pending') {
+      res.status(409).send({ error: PENDING_REQUEST_ERROR });
+      return;
+    }
+    if (outcome.error) {
+      res.status(409).send({ error: 'Plugin ownership changed. Reload and try again.' });
+      return;
+    }
+
+    res.send({ message: 'Transfer request sent', requestId: outcome.requestId });
+
+    const link = pluginEmailLink(plugin);
+    const days = PluginTransferRequest.EXPIRES_IN_DAYS;
+    sendTransferEmails([
+      [
+        user,
+        'Plugin transfer request sent',
+        `You asked to transfer ownership of your ${link} plugin to ${escapeHtml(recipient.name || recipient.email)}.
+<p>Nothing changes until they accept the request, which they can do for the next ${days} days. Until then you still own the plugin, and you can cancel the request from <a href='${SITE_URL}/profile'>your profile</a>.</p>`,
+      ],
+      [
+        recipient,
+        'Accept a plugin transfer',
+        `${escapeHtml(user.name || user.email)} wants to transfer ownership of the ${link} plugin to your Acode account.
+<p><a href='${SITE_URL}/profile?transfer=${outcome.requestId}'><strong>Review and accept the transfer</strong></a></p>
+<p>The request expires in ${days} days. If you don't know the sender or don't want the plugin, decline it or ignore this email. Nothing changes unless you accept.</p>`,
+      ],
+    ]);
+  } catch (error) {
+    console.error('Error requesting plugin transfer:', error);
+    if (!res.headersSent) res.status(500).send({ error: 'Unable to send the transfer request.' });
+  }
+});
+
+router.post('/transfer-requests/:requestId/:action', pluginTransferLimiter, async (req, res) => {
+  try {
+    const user = await getWebLoggedInUser(req);
+    if (!user) {
+      res.status(401).send({ error: 'Unauthorized' });
+      return;
+    }
+
+    const { action } = req.params;
+    const requestId = positiveInt(req.params.requestId);
+    if (!['accept', 'decline', 'cancel'].includes(action) || !requestId) {
+      res.status(404).send({ error: 'Not found' });
+      return;
+    }
+
+    // The new owner answers a request; the owner who sent it can only withdraw it.
+    const request = activeTransferRequest(requestId);
+    const allowed = request && (action === 'cancel' ? request.from_user_id === user.id : request.to_user_id === user.id);
+    if (!allowed) {
+      res.status(404).send({ error: 'This transfer request was not found or is no longer waiting.' });
+      return;
+    }
+
+    const parties = transferParties(request);
+    let link = pluginEmailLink({ id: request.plugin_id, name: request.plugin_name });
+
+    if (action !== 'accept') {
+      const status = action === 'cancel' ? PluginTransferRequest.STATUS_CANCELLED : PluginTransferRequest.STATUS_DECLINED;
+      const result = db
+        .prepare('UPDATE plugin_transfer_request SET status = ?, responded_at = current_timestamp WHERE id = ? AND status = ?')
+        .run(status, request.id, PluginTransferRequest.STATUS_PENDING);
+      if (result.changes !== 1) {
+        res.status(409).send({ error: 'This transfer request was already answered. Reload and try again.' });
+        return;
+      }
+      res.send({ message: action === 'cancel' ? 'Transfer request cancelled' : 'Transfer request declined' });
+      if (action === 'cancel') {
+        sendTransferEmails([
+          [parties.to, 'Plugin transfer cancelled', `${escapeHtml(parties.fromName)} cancelled the request to transfer the ${link} plugin to you.`],
+        ]);
+      } else {
+        sendTransferEmails([
+          [parties.from, 'Plugin transfer declined', `${escapeHtml(parties.toName)} declined the transfer of your ${link} plugin. You still own it.`],
+        ]);
+      }
+      return;
+    }
+
+    // In the plugin's queue, so a publish or review of the old owner's upload cannot run alongside it.
+    const outcome = await withPluginLock(request.plugin_id, async () => {
+      // An update the old owner uploaded would otherwise go live under the new owner.
+      if (hasWaitingUpdate(request.plugin_id)) return 'waiting';
+      if ((await earningsReview.list(request.from_user_id)).length) return 'held';
+      // Checked with nothing awaited before the transaction, so the run can't start in between. A run reads
+      // ownership per developer, and a move in the middle of it could pay a share twice or not at all.
+      if (updateEarnings.isRunning()) return 'earnings-run';
+
+      return db.transaction(() => {
+        if (!activeTransferRequest(request.id)) return 'answered';
+        // Conditional on the sender still owning it, and the record is written in the same transaction,
+        // so history never misses a move and a plugin can never move twice.
+        const moved = db
+          .prepare(
+            `UPDATE plugin SET user_id = ? WHERE id = ? AND user_id = ? AND status != ?
+               AND EXISTS (SELECT 1 FROM user WHERE id = ? AND role != 'deleted')`,
+          )
+          .run(request.to_user_id, request.plugin_id, request.from_user_id, Plugin.STATUS_DELETED, request.from_user_id);
+        if (moved.changes !== 1) {
+          db.prepare('UPDATE plugin_transfer_request SET status = ?, responded_at = current_timestamp WHERE id = ?').run(
+            PluginTransferRequest.STATUS_CANCELLED,
+            request.id,
+          );
+          return 'invalid';
+        }
+        // The name at the moment it moved, which may differ from when the request was sent.
+        const { name } = db.prepare('SELECT name FROM plugin WHERE id = ?').get(request.plugin_id);
+        // The completion emails name it as it is now, too.
+        link = pluginEmailLink({ id: request.plugin_id, name });
+        db.prepare('INSERT INTO plugin_transfer (plugin_id, plugin_name, from_user_id, to_user_id, agreement_version) VALUES (?, ?, ?, ?, ?)').run(
+          request.plugin_id,
+          name,
+          request.from_user_id,
+          request.to_user_id,
+          request.agreement_version,
+        );
+        db.prepare('UPDATE plugin_transfer_request SET status = ?, responded_at = current_timestamp WHERE id = ?').run(
+          PluginTransferRequest.STATUS_ACCEPTED,
+          request.id,
+        );
+        return 'done';
+      })();
+    });
+
+    if (outcome === 'waiting') {
+      res.status(409).send({ error: 'This plugin has an update waiting for review. Accept the transfer after the update is reviewed.' });
+      return;
+    }
+    if (outcome === 'held') {
+      res.status(409).send({ error: 'The current owner has earnings under review. Accept the transfer after the review is complete.' });
+      return;
+    }
+    if (outcome === 'earnings-run') {
+      res.status(409).send({ error: 'Monthly earnings are being calculated. Try again in a few minutes.' });
+      return;
+    }
+    if (outcome === 'answered') {
+      res.status(409).send({ error: 'This transfer request was already answered. Reload and try again.' });
+      return;
+    }
+    if (outcome !== 'done') {
+      res.status(409).send({ error: 'This transfer can no longer be completed, because the plugin was deleted or changed owner.' });
+      return;
+    }
+
+    res.send({ message: 'Plugin transferred successfully', pluginId: request.plugin_id });
+    sendTransferEmails([
+      [
+        parties.from,
+        'Plugin transfer complete',
+        `${escapeHtml(parties.toName)} accepted the transfer. Your ${link} plugin now belongs to them, and you no longer own or manage it. This transfer is permanent.`,
+      ],
+      [
+        parties.to,
+        'Plugin transfer complete',
+        `You are now the owner of the ${link} plugin, transferred to you by ${escapeHtml(parties.fromName)}. You can manage it from <a href='${SITE_URL}/profile'>your profile</a>.`,
+      ],
+    ]);
+  } catch (error) {
+    console.error('Error answering plugin transfer request:', error);
+    if (!res.headersSent) res.status(500).send({ error: 'Unable to update the transfer request.' });
+  }
+});
+
+const PENDING_REQUEST_ERROR = 'This plugin already has a transfer request waiting. Cancel it from your profile to send a new one.';
+const HELD_EARNINGS_ERROR = 'Your earnings are under review. Send the transfer after the review is complete.';
+const WAITING_UPDATE_ERROR = 'This plugin has an update waiting for review. Transfer it after the update is reviewed.';
+const SITE_URL = 'https://acode.app';
+
+function hasWaitingUpdate(pluginId) {
+  return Boolean(
+    db
+      .prepare('SELECT 1 FROM plugin_scan WHERE plugin_id = ? AND status IN (?, ?, ?) LIMIT 1')
+      .get(pluginId, PluginScan.STATUS_PENDING, PluginScan.STATUS_APPROVING, PluginScan.STATUS_PUBLISHING),
+  );
+}
+
+/** Whether the plugin has a request that is still waiting for an answer and has not expired. */
+function activePendingRequest(pluginId) {
+  return Boolean(
+    db
+      .prepare(`SELECT 1 FROM plugin_transfer_request WHERE plugin_id = ? AND status = ? AND expires_at > datetime('now') LIMIT 1`)
+      .get(pluginId, PluginTransferRequest.STATUS_PENDING),
+  );
+}
+
+/** A request that is still waiting for an answer and has not expired. */
+function activeTransferRequest(requestId) {
+  return db
+    .prepare(`SELECT * FROM plugin_transfer_request WHERE id = ? AND status = ? AND expires_at > datetime('now')`)
+    .get(requestId, PluginTransferRequest.STATUS_PENDING);
+}
+
+function transferParties(request) {
+  const select = db.prepare('SELECT id, name, email FROM user WHERE id = ?');
+  const from = select.get(request.from_user_id);
+  const to = select.get(request.to_user_id);
+  return { from, to, fromName: from?.name || from?.email || 'The owner', toName: to?.name || to?.email || 'The new owner' };
+}
+
+function pluginEmailLink(plugin) {
+  return `<a href='${SITE_URL}/plugin/${encodeURIComponent(plugin.id)}'><strong>${escapeHtml(plugin.name || plugin.id)}</strong></a>`;
+}
+
+/**
+ * Sends after the response, so a mail failure never undoes or hides a finished change.
+ * @param {Array<[{email: string, name: string} | undefined, string, string]>} messages recipient, subject, HTML
+ */
+function sendTransferEmails(messages) {
+  Promise.allSettled(messages.filter(([to]) => to?.email).map(([to, subject, html]) => sendEmail(to.email, to.name, subject, html))).catch(() => {});
+}
+
 router.delete('/:id', pluginAdminLimiter, async (req, res) => {
   try {
     const { id } = req.params;
@@ -1463,6 +1845,12 @@ router.delete('/:id', pluginAdminLimiter, async (req, res) => {
       await withPluginLock(pluginId, async () => {
         await Plugin.deletePermanently([Plugin.ID, pluginId]);
         await PluginScan.delete([PluginScan.PLUGIN_ID, pluginId]);
+        // A waiting request must not carry over to a different plugin later published under the same id.
+        db.prepare('UPDATE plugin_transfer_request SET status = ?, responded_at = current_timestamp WHERE plugin_id = ? AND status = ?').run(
+          PluginTransferRequest.STATUS_CANCELLED,
+          pluginId,
+          PluginTransferRequest.STATUS_PENDING,
+        );
         try {
           await discardAllStaged(pluginId);
           fs.unlinkSync(livePath(pluginId));

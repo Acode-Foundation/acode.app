@@ -170,7 +170,16 @@ class Plugin extends Entity {
     return super.delete(where, operator);
   }
 
-  getUsersWithPlugin() {
+  /**
+   * Developers the monthly earnings run calculates and pays: current owners, owners who transferred a plugin
+   * away since `since` (they earned until it moved), and anyone with earnings not paid yet, who may own no
+   * plugin any more.
+   * @param {string} [since] 'YYYY-MM-DD', the first day of the month being run; the start of last month if left out
+   */
+  getUsersWithPlugin(since = null) {
+    // Their constructors create the tables this query reads.
+    require('./pluginTransfer');
+    require('./userEarnings');
     const sql = `select 
     u.*, 
     p.id as payment_method_id, 
@@ -181,11 +190,15 @@ class Plugin extends Entity {
     p.bank_ifsc_code,
     p.bank_swift_code
     from (
-      select * from user where id in (select user_id from ${this.table} group by user_id)
+      select * from user where id in (
+        select user_id from ${this.table}
+        union select from_user_id from plugin_transfer where created_at >= coalesce(?, date('now', 'start of month', '-1 month'))
+        union select user_id from user_earnings where payment_id is null and amount > 0
+      )
     ) u
     left join payment_method p on u.id = p.user_id and p.is_default = true and p.is_deleted = 0`;
 
-    return Entity.execSql(sql, [], this);
+    return Entity.execSql(sql, [since], this);
   }
 
   // Badge requests need only the public counters, without author/comment joins.

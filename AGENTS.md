@@ -15,7 +15,7 @@
 ## File Structure
 ```
 /                           # Project root
-├── llm.txt                 # This file
+├── AGENTS.md               # This file (agent/contributor guide)
 ├── package.json            # Scripts & dependencies
 ├── webpack.config.js       # Webpack 5 config (entries: main.js, assets.js)
 ├── biome.json              # Linter/formatter config
@@ -65,6 +65,7 @@ All routes defined in client/main.js using custom Router from client/lib/Router.
 - `/profile/:userId?` → user profile
 - `/user/:userId?` → redirects to /profile/:userId?
 - `/change-password` → change password
+- `/transfer-plugin` → request a plugin ownership transfer (agreement, typed code, two confirmations); linked from the plugin toolbar on your own `/profile`. The new owner accepts or declines from the "Plugin transfers" card on their `/profile` (the email links to `/profile?transfer=<requestId>`); the sender can cancel there.
 - `/publish` → publish plugin
 - `/earnings` → earnings
 - `/payments` → payment history
@@ -84,7 +85,7 @@ All routes defined in client/main.js using custom Router from client/lib/Router.
 All under /api prefix:
 - /api/user — user CRUD, profile, earnings, payment methods
 - /api/login — auth (login/logout/session)
-- /api/plugin(s) — plugin CRUD, download, search, count
+- /api/plugin(s) — plugin CRUD, download, search, count, ownership transfer (`POST /api/plugin/:id/transfer` sends a request; `GET /api/plugin/transfer-requests`; `POST /api/plugin/transfer-requests/:requestId/accept|decline|cancel`)
 - /api/password — password reset/change
 - /api/otp — OTP verification
 - /api/comments — plugin comments
@@ -96,7 +97,11 @@ All under /api prefix:
 Other routes: /oauth/* (OAuth callbacks), /schema/:type/v:version.json (JSON schemas), /plugin/:id (server-rendered plugin page), /plugin-icon/:id (plugin icon PNG)
 
 ## Database Tables (SQLite)
-user, plugin, comment, login, otp, payment, payment_method, purchase_order, download, sponsor, user_earnings, app_config
+user, plugin, plugin_scan, plugin_transfer, plugin_transfer_request, plugin_transfer_refusal, comment, login, otp, payment, payment_method, purchase_order, download, sponsor, user_earnings, app_config
+
+`plugin_transfer` is an append-only history of ownership transfers, written in the same transaction as the `plugin.user_id` change. Never update or delete its rows.
+Transfers are two-step: `plugin_transfer_request` holds the owner's request (at most one `pending` per plugin, expires after 7 days; the daily `cleanDb` cron marks expired ones, but readers must still check `expires_at`). An owner may send 5 requests a day, and can't ask an account that declined again for 7 days. Every check that doesn't depend on the recipient (waiting update, earnings holds, daily cap, a pending request) runs before the recipient's email is looked up, and an unusable address always gets the same 400. Those refusals are stored in `plugin_transfer_refusal` and capped at 10 per owner in 24 hours (the daily `cleanDb` cron deletes older rows), so the form can't be used to find out which emails have accounts. Ownership moves only when the recipient accepts, inside the plugin lock (`withPluginLock`); the request is refused, and acceptance waits, while the plugin has an update pending, approving or publishing. Both also wait while the sender has earnings under review (`earningsReview` holds are per developer), and acceptance waits while the monthly earnings run is going (`updateEarnings.isRunning()`). Both accounts are emailed at each step (request sent, accept link, complete, declined, cancelled).
+Earnings follow the owner at the time of each sale or download: `server/lib/pluginOwnership.js` splits a month at transfers, and `calcEarnings` and `recalculateEarnings` use it instead of the current `plugin.user_id`. The monthly run (`Plugin.getUsersWithPlugin(monthStart)`) also covers developers who transferred a plugin away during the month and anyone with unpaid `user_earnings`, so a developer with no plugins left is still calculated and paid. A plugin's order history (`/api/plugin/orders/:pluginId/:year/:month`) is split the same way: each owner sees only the orders from when they owned it. A hard delete cancels the plugin's pending transfer request.
 All entities extend Entity base class (server/entities/entity.js) for generic SQL CRUD operations.
 
 ## Key Features
@@ -130,7 +135,20 @@ PORT, HOST, NODE_ENV, SALT, admin credentials, email SMTP, Razorpay keys (PG_KEY
 - DOM references: html-tag-js/ref
 - Biome linting: no unused vars, no forEach, single quotes, semicolons always
 - Each page in its own folder (client/pages/<name>/ with index.js + style.scss)
+
+## UI Components (use these instead of raw elements)
+- **Form fields → `Input`** (`client/components/input`): Acode's custom input with a floating label. Use it for text, email, password, tel, url, textarea, select, file, checkbox and radio fields instead of a bare `<input>`.
+  - Props: `label`, `name`, `type`, `value`, `placeholder`, `required`, `maxlength`, `autocomplete`, `inputmode`, `oninput`, `onchange`, `onkeydown`.
+  - `ref` points at the wrapper (`.custom-input`); `inputRef` points at the inner `<input>`/`<textarea>`. Set anything not covered by props (e.g. `readOnly`, `onpaste`, `onclick`) on `inputRef.el`, using `inputRef.onref` if it must run on render.
+  - Dropdown: `type='select'` with `options={[{ value, label }]}`; `placeholder` adds an empty first option so nothing is preselected (see `client/pages/transferPlugin`). There is no autocomplete/hints component.
+  - Checkbox and radio render as pills; the `checked` class on the label tracks state.
+  - `min`, `max`, `step` are supported for number fields.
+  - Page styles must target `.custom-input` (e.g. width, margin), not the inner `input`/`select`/`label`, or they draw a second box inside the field.
+  - Raw controls are still fine for: compact toolbar search boxes and pickers outside forms (plugin lists, FAQ search, month/year pickers), option checklists and card-style or segmented radios (API key scopes, payment type, plugin status, FAQ platform), the hidden menu toggles in `main.view.js`, file drop zones, hidden inputs, read-only copy fields, the FAQ Markdown editor, `dialogs/prompt`, and HTML strings (`consent.js`, rendered Markdown). Admin table filters (users, plugins, payments) do use `Input`.
+- **Card headers → `.card-head`** (global, `client/main.scss`): `<div className='card-head'><h1|h2>Title</h1><p>One-line description</p></div>`, left-aligned. Add `card-head--danger` for irreversible actions. Use a `div`, not `header` (the global `header` rule styles the site bar). Links under a form card go in `.form-footer`.
+- **Dialogs** (`client/components/dialogs`): `alert`, `confirm` (returns a Promise<boolean>), `prompt`, `select` (returns the chosen option or null). Don't use `window.alert/confirm`.
+- **Forms posting to the API → `AjaxForm`** (`client/components/ajaxForm`).
 - API handlers: one Express Router per resource file in server/apis/
 - Database: one Entity class per table in server/entities/
 
-**NOTE**: Update the llm.txt with your changes to keep it up to date.
+**NOTE**: Update AGENTS.md with your changes to keep it up to date.

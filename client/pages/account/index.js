@@ -14,6 +14,7 @@ import DeleteAccount from './deleteAccount';
 
 export default async function Profile({ mode = 'register', redirect }) {
   const isRegister = mode === 'register';
+  const isEdit = mode === 'edit';
   redirect = isRegister ? getAccountRedirect(redirect) : safeAccountRedirect(redirect);
   if (isRegister) {
     let signedInUser;
@@ -73,10 +74,10 @@ export default async function Profile({ mode = 'register', redirect }) {
   }
 
   return (
-    <section id='register-user'>
+    <section id='register-user' className={isEdit ? 'profile-settings' : undefined}>
       <canvas ref={canvas} id='background' />
       <AjaxForm
-        className={`glass user-form${isRegister ? ' create-account' : ''}`}
+        className={`glass user-form${isRegister ? ' create-account' : ''}${isEdit ? ' settings-card' : ''}`}
         loading={(form) => loadingStart(form, errorText, successText)}
         loadingEnd={(form) => loadingEnd(form, buttonText)}
         onloadend={onloadend}
@@ -88,27 +89,15 @@ export default async function Profile({ mode = 'register', redirect }) {
         <div className='glass-layer-1' />
         <div className='glass-layer-2' />
         <div className='glass-layer-3' />
-        <h1>
-          {isRegister ? (
-            <>
-              <span className='icon person' />
-              Create your account
-            </>
-          ) : (
-            <>
-              <span className='icon create' />
-              Edit your Profile
-            </>
-          )}
-        </h1>
-        {mode === 'edit' && (
-          <div className='oauth-links'>
-            <h3>
-              <span className='icon link' /> Link Accounts
-            </h3>
-            <AuthButton type='github' user={user} />
-            <AuthButton type='google' user={user} />
-            <AuthButton type='apple' user={user} />
+        {isEdit ? (
+          <div className='card-head'>
+            <h1>Edit profile</h1>
+            <p>Your name, email, and the links shown on your public profile.</p>
+          </div>
+        ) : (
+          <div className='card-head'>
+            <h1>Create your account</h1>
+            <p>Publish plugins, track earnings, and manage purchases.</p>
           </div>
         )}
         {isRegister && (
@@ -161,31 +150,27 @@ export default async function Profile({ mode = 'register', redirect }) {
 
         {mode === 'edit' && (
           <>
-            <h3>
-              <span className='icon share' /> Social Links
-            </h3>
+            <h3 className='settings-subhead'>Social links</h3>
             <div className='social-link'>
               <span className='icon earth' />
               <Input value={user.website} type='url' name='website' label='Website' placeholder='e.g. https://john.dev' />
             </div>
             <div className='social-link'>
               <span className='icon github' />
-              <Input value={user.github} type='text' name='github' label='Github' placeholder='e.g. johndoe' />
+              <Input value={user.github} type='text' name='github' label='GitHub' placeholder='e.g. johndoe' />
             </div>
             <div className='social-link'>
               <span className='icon x' />
-              <Input value={user.x} type='text' name='x' label='x' placeholder='e.g. johndoe' />
+              <Input value={user.x} type='text' name='x' label='X' placeholder='e.g. johndoe' />
             </div>
             <div className='social-link'>
               <span className='icon linkedin' />
-              <Input value={user.linkedin} type='text' name='linkedin' label='linkedin' placeholder='e.g. johndoe' />
+              <Input value={user.linkedin} type='text' name='linkedin' label='LinkedIn' placeholder='e.g. johndoe' />
             </div>
           </>
         )}
 
-        {mode === 'edit' ? (
-          <a href='/change-password'>Change password</a>
-        ) : (
+        {!isEdit && (
           <Input type='password' name='password' label='Password' placeholder='At least 6 characters' autocomplete='new-password' required={true} />
         )}
 
@@ -205,7 +190,8 @@ export default async function Profile({ mode = 'register', redirect }) {
           </p>
         )}
       </AjaxForm>
-      {mode === 'edit' && !user.isAdmin && user.role !== 'admin' && <DeleteAccount user={user} />}
+      {isEdit && <SignInSecurity user={user} />}
+      {isEdit && !user.isAdmin && user.role !== 'admin' && <DeleteAccount user={user} />}
     </section>
   );
 
@@ -251,51 +237,67 @@ function normalizeEmail(email) {
     .toLowerCase();
 }
 
+const PROVIDER_LABELS = { github: 'GitHub', google: 'Google', apple: 'Apple' };
+
 /**
- * AuthButton
+ * Linked sign-in providers and the password link, in their own card.
+ * @param {object} props
+ * @param {import('lib/helpers').User} props.user
+ */
+function SignInSecurity({ user }) {
+  return (
+    <div className='settings-card security-card'>
+      <div className='card-head'>
+        <h2>Sign-in &amp; security</h2>
+        <p>Accounts you can use to sign in to Acode.</p>
+      </div>
+      <ul className='linked-accounts'>
+        <AuthButton type='github' user={user} />
+        <AuthButton type='google' user={user} />
+        <AuthButton type='apple' user={user} />
+      </ul>
+      <a className='settings-row' href='/change-password'>
+        <span className='settings-row-icon icon vpn_key' aria-hidden='true' />
+        <span className='settings-row-text'>
+          <strong>Password</strong>
+          <small>Change the password you use with your email</small>
+        </span>
+        <span className='icon chevron_right' aria-hidden='true' />
+      </a>
+    </div>
+  );
+}
+
+/**
+ * One linked-account row with its connect/unlink action.
  * @param {object} props
  * @param {'github'|'google'|'apple'} props.type
  * @param {import('lib/helpers').User} props.user
  */
 function AuthButton({ type, user }) {
-  const key = `${type}_id`;
-  /** @type {HTMLElement} */
-  let action = null;
+  const label = PROVIDER_LABELS[type];
+  const connected = Boolean(user[`${type}_id`]);
+  const primary = connected && user.primary_auth === type;
+  const status = connected ? 'Connected' : 'Not connected';
 
-  if (user[key]) {
-    if (user.primary_auth !== type) {
-      action = (
-        <button
-          type='button'
-          onclick={async () => {
-            showLoading();
-            try {
-              const res = await fetch(`/api/user/link/${type}`, { method: 'DELETE' });
-              const data = await res.json();
-              if (data.error) {
-                throw new Error(data.error);
-              }
-              window.location.reload();
-            } catch (error) {
-              alert('ERROR', error.message);
-            }
-
-            hideLoading();
-          }}
-          className='oauth-btn unlink'
-        >
-          Unlink
-        </button>
-      );
-    }
+  let action;
+  if (primary) {
+    action = <span className='linked-badge'>Primary</span>;
+  } else if (connected) {
+    action = (
+      <button type='button' className='linked-action linked-action--unlink' aria-label={`Unlink ${label}`} onclick={unlink}>
+        Unlink
+      </button>
+    );
   } else {
     action = (
       <button
         type='button'
-        className='oauth-btn connect'
+        className='linked-action'
+        aria-label={`Connect ${label}`}
         onclick={(e) => {
           showLoading();
-          e.target.disabled = true;
+          e.currentTarget.disabled = true;
           window.location = `/oauth/${type}?intent=link`;
         }}
       >
@@ -305,13 +307,29 @@ function AuthButton({ type, user }) {
   }
 
   return (
-    <div className='oauth-link-item'>
-      <span className={`icon ${type} oauth-link-icon`} />
-      <span className='oauth-link-label'>
-        {{ github: 'GitHub', google: 'Google', apple: 'Apple' }[type]}{' '}
-        {Boolean(user[key]) && <span className='icon check_circle oauth-status oauth-status--linked' title='Connected' />}
+    <li className={`linked-account${connected ? ' linked-account--connected' : ''}`}>
+      <span className={`linked-account-icon icon ${type}`} aria-hidden='true' />
+      <span className='linked-account-text'>
+        <strong>{label}</strong>
+        <small>
+          {connected && <span className='icon check_circle' aria-hidden='true' />}
+          {status}
+        </small>
       </span>
       {action}
-    </div>
+    </li>
   );
+
+  async function unlink() {
+    showLoading();
+    try {
+      const res = await fetch(`/api/user/link/${type}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      window.location.reload();
+    } catch (error) {
+      alert('ERROR', error.message);
+    }
+    hideLoading();
+  }
 }

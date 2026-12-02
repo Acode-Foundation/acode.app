@@ -1,0 +1,183 @@
+#transfer-plugin {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  max-width: unset !important;
+  min-height: calc(100vh - 50px);
+  padding: 48px 16px;
+
+  > .error {
+    color: var(--error-color);
+  }
+
+  .transfer-card {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 560px;
+    height: fit-content;
+    padding: 28px;
+    background: linear-gradient(rgba(255, 85, 85, 0.04), rgba(255, 85, 85, 0.04)), var(--page-surface);
+    border: 1px solid rgba(255, 100, 100, 0.3);
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgba(8, 10, 16, 0.45);
+    color: var(--page-text);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 18px;
+    font-size: 0.85rem;
+    color: var(--page-muted);
+
+    small { font-size: 0.75rem; }
+  }
+
+  .custom-input:not(.checkbox) input {
+    font-size: 16px;
+  }
+
+  .hint {
+    display: block;
+    margin: -4px 0 18px;
+    color: var(--page-muted);
+    font-size: 0.75rem;
+  }
+
+  // Global `main section` styles set a 90% width and auto margins.
+  .agreement {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    max-height: 240px;
+    overflow-y: auto;
+    margin: 8px 0 14px;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid var(--page-line);
+    border-radius: 10px;
+    font-size: 0.82rem;
+    line-height: 1.6;
+    color: var(--page-muted);
+
+    h2 {
+      margin: 0 0 8px;
+      font-size: 0.95rem;
+      color: var(--page-text);
+    }
+
+    p { margin: 0 0 8px; font-size: inherit; }
+    ol { margin: 0; padding-left: 20px; }
+    li + li { margin-top: 6px; }
+  }
+
+  // The shared checkbox is a pill; let this long agreement label wrap like a checkbox row.
+  .custom-input.checkbox {
+    display: block;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 0 20px;
+
+    label {
+      position: relative;
+      box-sizing: border-box;
+      width: 100%;
+      height: auto;
+      padding: 12px 14px 12px 44px;
+      border: 1px solid var(--page-line);
+      border-radius: 10px;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      cursor: pointer;
+
+      &::before {
+        content: '';
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        width: 16px;
+        height: 16px;
+        border: 1px solid var(--page-muted);
+        border-radius: 4px;
+      }
+
+      &.checked {
+        background: rgba(204, 51, 67, 0.12);
+        border-color: #cc3343;
+        color: var(--page-text);
+
+        &::before {
+          content: '✓';
+          background: #cc3343;
+          border-color: #cc3343;
+          color: #fff;
+          font-size: 12px;
+          line-height: 16px;
+          text-align: center;
+        }
+      }
+    }
+
+    .label {
+      position: static;
+      display: inline;
+      padding: 0;
+    }
+  }
+
+  .code {
+    padding: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px dashed rgba(255, 100, 100, 0.45);
+    border-radius: 10px;
+    color: var(--page-text);
+    font-family: monospace;
+    font-size: 1.5rem;
+    letter-spacing: 0.35em;
+    text-align: center;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .custom-input input[name='confirmation-code'] {
+    font-family: monospace;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+
+  .error {
+    margin: 0 0 12px;
+    color: var(--error-color);
+    &:empty { display: none; }
+  }
+
+  button.danger {
+    --danger-color: #b52d3b;
+    --danger-text-color: #fff;
+    width: 100%;
+    max-width: none;
+    min-height: 46px;
+    margin: 0;
+    border: none;
+    border-radius: 10px;
+    font-weight: 600;
+
+    &:disabled { opacity: 0.5; cursor: not-allowed; }
+    &:hover:not(:disabled) { --danger-color: #cc3343; }
+  }
+
+  .cancel {
+    display: block;
+    margin-top: 14px;
+    text-align: center;
+    font-size: 0.85rem;
+  }
+
+  @media (max-width: 480px) {
+    padding: 24px 16px;
+    .transfer-card { padding: 22px 18px; }
+    .code { font-size: 1.2rem; letter-spacing: 0.25em; }
+  }
+}

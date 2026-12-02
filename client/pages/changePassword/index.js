@@ -14,12 +14,14 @@ export default async function changePassword({ mode, redirect }) {
   const canvas = Ref();
 
   let title = 'Change password';
+  let subtitle = 'Enter your current password, then choose a new one.';
   let email = '';
 
   const user = await getLoggedInUser();
   let action = '/api/password';
   if (mode === 'reset') {
     title = 'Reset password';
+    subtitle = 'We’ll email you a code. Enter it with your new password.';
     action = '/api/password/reset';
   } else if (!user) {
     window.location.href = '/login';
@@ -38,14 +40,15 @@ export default async function changePassword({ mode, redirect }) {
         onloadend={onloadend}
         onerror={onerror}
         loading={(form) => loadingStart(form, errorText, successText)}
-        loadingEnd={(form) => loadingEnd(form, 'Change password')}
+        loadingEnd={(form) => loadingEnd(form, title)}
       >
         <div className='glass-layer-1' />
         <div className='glass-layer-2' />
         <div className='glass-layer-3' />
-        <h1>
-          <span className='icon vpn_key'></span> {title}
-        </h1>
+        <div className='card-head'>
+          <h1>{title}</h1>
+          <p>{subtitle}</p>
+        </div>
         {mode === 'reset' ? (
           <div>
             <fieldset>
@@ -58,20 +61,32 @@ export default async function changePassword({ mode, redirect }) {
                 label='Email'
                 placeholder='e.g. john@gmail.com'
               />
-              <Input style={{ width: '140px' }} type='number' name='otp' label='OTP' placeholder='e.g. 1234' />
+              <Input
+                style={{ width: '140px' }}
+                type='text'
+                inputmode='numeric'
+                autocomplete='one-time-code'
+                name='otp'
+                label='Email code'
+                placeholder='e.g. 1234'
+              />
             </fieldset>
             <SendOtp type='reset' errorText={errorText} getEmail={() => email} />
           </div>
         ) : (
-          <Input type='password' name='oldPassword' label='Old password' placeholder='old password' />
+          <Input type='password' name='oldPassword' label='Current password' placeholder='Your current password' autocomplete='current-password' />
         )}
-        <Input type='password' name='password' label='Password' placeholder='password' autocomplete='new-password' />
+        <Input type='password' name='password' label='New password' placeholder='At least 6 characters' autocomplete='new-password' />
         <span className='error'>{errorText}</span>
         <span className='success'>{successText}</span>
-        <button type='submit'>Change password</button>
-        <p style={{ margin: 0 }}>
-          Go back <a href={withRedirect('/login', redirect)}>Signin</a> page.
-        </p>
+        <button type='submit'>{title}</button>
+        <div className='form-footer'>
+          {mode === 'reset' || !user ? (
+            <a href={withRedirect('/login', redirect)}>Back to sign in</a>
+          ) : (
+            <a href='/profile/edit'>Back to profile settings</a>
+          )}
+        </div>
       </AjaxForm>
     </section>
   );

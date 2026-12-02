@@ -61,6 +61,7 @@ beforeEach(async () => {
     update: vi.fn(),
   };
   calculator = load('lib/calcEarnings.js', {
+    './pluginOwnership': { periods: (_userId, ids) => ({ whole: ids, partial: [] }) },
     moment,
     './earningsReview': reviews,
     '../entities/userEarnings': earnings,
@@ -105,6 +106,9 @@ beforeEach(async () => {
     '../entities/entity': {},
     '../entities/download': { OLDEST_QUERY: 'SELECT created_at FROM download ORDER BY id LIMIT 1' },
     '../entities/pluginScan': {},
+    '../entities/pluginTransfer': {},
+    '../entities/pluginTransferRequest': {},
+    '../entities/pluginTransferRefusal': {},
     '../../shared/verification': { RECENT_DOWNLOAD_DAYS: 30 },
   });
   dashboard = (date) =>

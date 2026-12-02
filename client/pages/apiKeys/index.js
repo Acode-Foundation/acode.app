@@ -1,5 +1,6 @@
 import './style.scss';
 import confirm from 'components/dialogs/confirm';
+import Input from 'components/input';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import { getLoggedInUser, hideLoading, showLoading, withRedirect } from 'lib/helpers';
@@ -123,23 +124,31 @@ export default async function ApiKeys() {
         </div>
 
         <div className='create-body' ref={detailsStep}>
-          <label className='field'>
-            <span className='field-label'>Name</span>
-            <input ref={nameInput} type='text' maxLength={data.limits.maxNameLength} placeholder='e.g. Release workflow' autocomplete='off' />
+          <div className='field'>
+            <Input
+              inputRef={nameInput}
+              type='text'
+              name='key-name'
+              label='Name'
+              maxlength={data.limits.maxNameLength}
+              placeholder='e.g. Release workflow'
+              autocomplete='off'
+            />
             <span className='field-hint'>Something that tells you where this key is used.</span>
-          </label>
+          </div>
 
-          <label className='field'>
-            <span className='field-label'>Expiration</span>
-            <select ref={lifetimeSelect} onchange={updateExpiry}>
-              {data.lifetimeDays.map((days) => (
-                <option value={days} selected={days === DEFAULT_LIFETIME}>
-                  {lifetimeLabel(days)}
-                </option>
-              ))}
-            </select>
+          <div className='field'>
+            <Input
+              inputRef={lifetimeSelect}
+              type='select'
+              name='key-lifetime'
+              label='Expiration'
+              options={data.lifetimeDays.map((days) => ({ value: String(days), label: lifetimeLabel(days) }))}
+              value={String(DEFAULT_LIFETIME)}
+              onchange={updateExpiry}
+            />
             <span className='field-hint'>{expiryHint}</span>
-          </label>
+          </div>
 
           <div className='field'>
             <span className='field-label'>Permissions</span>
@@ -209,12 +218,14 @@ export default async function ApiKeys() {
               We sent a six-digit code to <strong>{user.email}</strong>. It expires in 10 minutes and only approves the settings above.
             </p>
             <div className='code-row'>
-              <input
-                ref={codeInput}
+              <Input
+                inputRef={codeInput}
                 type='text'
-                inputMode='numeric'
+                name='key-code'
+                label='Email code'
+                inputmode='numeric'
                 autocomplete='one-time-code'
-                maxLength={6}
+                maxlength={6}
                 placeholder='000000'
                 onkeydown={(e) => {
                   if (e.key === 'Enter') createKey();

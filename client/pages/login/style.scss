@@ -159,6 +159,24 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+
+    // Full width, matching the Sign in button and the register page.
+    .oauth-button {
+      justify-content: center;
+      width: 100%;
+      max-width: none;
+      height: 46px;
+      margin: 0;
+      padding: 0 16px;
+      border: 1px solid var(--page-line);
+      border-radius: 10px;
+      font-size: 0.9rem;
+
+      p {
+        margin: 0;
+        font-size: inherit;
+      }
+    }
   }
 
   .oauth-btn {

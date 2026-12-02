@@ -270,20 +270,8 @@
     font-size: 0.8rem;
   }
 
-  select {
-    width: 100%;
-    height: 44px;
-    margin: 0;
-    font-size: 0.95rem;
-
-    &:focus {
-      outline: none;
-      border-color: var(--keys-accent);
-    }
-
-    &:disabled {
-      opacity: 0.6;
-    }
+  .field .custom-input {
+    margin: 8px 0 0;
   }
 
   .option-list {
@@ -515,8 +503,12 @@
     gap: 8px;
     margin-top: 14px;
 
-    input {
+    .custom-input {
       max-width: 180px;
+      margin: 0;
+    }
+
+    input {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 1.1rem !important;
       letter-spacing: 0.3em;
@@ -874,7 +866,7 @@
       flex-direction: column;
     }
 
-    .code-row input {
+    .code-row .custom-input {
       max-width: none;
     }
 

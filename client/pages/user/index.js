@@ -5,12 +5,13 @@ import Plugins from 'components/plugins';
 import Tabs from 'components/tabs';
 import Ref from 'html-tag-js/ref';
 import { isIOSSource } from 'lib/appSource';
-import { getLoggedInUser, gravatar, hideLoading, showLoading } from 'lib/helpers';
+import { getLoggedInUser, gravatar, hideLoading, showLoading, withRedirect } from 'lib/helpers';
 import { applyProfileMetadata, beginProfileMetadataRequest } from 'lib/pageMetadata';
 import Router from 'lib/Router';
 import { PAYMENT_METHOD_ICONS, PAYMENT_METHOD_LABELS, PAYMENT_METHOD_LIMIT } from '../../../shared/paymentMethods';
 import DeveloperDashboard from './dashboard';
 import PluginManager from './pluginManager';
+import TransferRequests from './transferRequests';
 
 export default async function User({ userId }) {
   const profileMetadataRequest = beginProfileMetadataRequest();
@@ -34,7 +35,8 @@ export default async function User({ userId }) {
   }
 
   if (!user) {
-    Router.loadUrl('/login?redirect=/profile');
+    // Keeps ?transfer= from the transfer email, so the request is shown after signing in.
+    Router.loadUrl(withRedirect('/login', `/profile${window.location.search}`));
     return 'Redirecting...';
   }
 
@@ -154,6 +156,7 @@ export default async function User({ userId }) {
           </div>
         )}
       </div>
+      {isSelf && <TransferRequests highlight={params.get('transfer')} />}
       <ProfileContent />
     </section>
   );

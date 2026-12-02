@@ -45,11 +45,16 @@ export default async function Sponsors() {
           })
         )}
       </div>
-      <br />
-      <hr />
-      <a href='/become-sponsor' className='btn-become-sponsor'>
-        Become a Sponsor
-      </a>
+      <div className='sponsor-cta'>
+        <div className='card-head'>
+          <h2>Support Acode</h2>
+          <p>Sponsorships keep Acode free and open source. Sponsors are listed on this page.</p>
+        </div>
+        <a href='/become-sponsor' className='btn-become-sponsor'>
+          Become a sponsor
+          <span className='icon chevron_right' aria-hidden='true' />
+        </a>
+      </div>
     </section>
   );
 }
