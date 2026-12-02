@@ -2,6 +2,7 @@ const moment = require('moment');
 const Plugin = require('../entities/plugin');
 const UserEarnings = require('../entities/userEarnings');
 const earningsReview = require('./earningsReview');
+const pluginOwnership = require('./pluginOwnership');
 
 const REVIEW_CODE = 'GOOGLE_PURCHASE_REVIEW_REQUIRED';
 
@@ -20,9 +21,15 @@ module.exports = async function checkGooglePurchaseAccounting(order) {
     throw error;
   }
 
-  const [plugin] = await Plugin.get([Plugin.USER_ID], [Plugin.ID, order.plugin_id]);
+  const [plugin] = await Plugin.get([Plugin.USER_ID, Plugin.CREATED_AT], [Plugin.ID, order.plugin_id]);
   if (plugin?.user_id == null) {
     console.error('Google purchase %s has no developer attribution; review plugin %s.', order.id, order.plugin_id);
+    return null;
+  }
+  // The original month belongs to whoever owned the plugin then, which may not be the owner now.
+  const userId = pluginOwnership.ownerAt(order.plugin_id, date.format('YYYY-MM-DD HH:mm:ss'), plugin);
+  if (userId == null) {
+    console.error('Google purchase %s predates plugin %s as it exists now; review it by hand.', order.id, order.plugin_id);
     return null;
   }
 
@@ -31,7 +38,7 @@ module.exports = async function checkGooglePurchaseAccounting(order) {
   const recorded = await UserEarnings.for('internal').get(
     [UserEarnings.ID, UserEarnings.CREATED_AT],
     [
-      [UserEarnings.USER_ID, plugin.user_id],
+      [UserEarnings.USER_ID, userId],
       [`CAST(${UserEarnings.YEAR} AS INTEGER)`, year],
       [`CAST(${UserEarnings.MONTH} AS INTEGER)`, month],
     ],
@@ -55,14 +62,14 @@ module.exports = async function checkGooglePurchaseAccounting(order) {
   // Legacy totals cannot prove whether this pending order was counted. Hold the
   // original month (even if already paid) so its developer is reviewed before
   // any further payout could count the sale twice.
-  await earningsReview.hold(plugin.user_id, year, month, REVIEW_CODE, {
+  await earningsReview.hold(userId, year, month, REVIEW_CODE, {
     id: order.id,
     orderId: order.order_id || null,
     pluginId: order.plugin_id,
     createdAt: date.format('YYYY-MM-DD HH:mm:ss'),
   });
-  console.error('Google purchase %s requires earnings review for user %s, %s-%s.', order.id, plugin.user_id, year, month + 1);
-  return { userId: plugin.user_id, year, month };
+  console.error('Google purchase %s requires earnings review for user %s, %s-%s.', order.id, userId, year, month + 1);
+  return { userId, year, month };
 };
 
 function parseTimestamp(value) {

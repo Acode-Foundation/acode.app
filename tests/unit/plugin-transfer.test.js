@@ -17,6 +17,9 @@ const OWNER = { id: 1, name: 'Owner', email: 'owner@example.com' };
 let db;
 let helpers;
 let sendEmail;
+const routerConsole = { log() {}, error() {} };
+// Runs once, right after the next plugin read: lets a test complete a transfer between a route's owner check and its write.
+let afterPluginGet = null;
 let holds;
 let earningsRunning;
 let orders;
@@ -25,7 +28,7 @@ let router;
 beforeEach(() => {
   db = new Database(':memory:');
   db.exec(`CREATE TABLE user (id INTEGER PRIMARY KEY, name TEXT, email TEXT, role TEXT DEFAULT 'user');
-    CREATE TABLE plugin (id TEXT PRIMARY KEY, name TEXT, user_id INTEGER, status INTEGER);
+    CREATE TABLE plugin (id TEXT PRIMARY KEY, name TEXT, user_id INTEGER, status INTEGER, created_at TEXT, version TEXT DEFAULT '1.0.0', supported_editor TEXT);
     CREATE TABLE plugin_scan (id INTEGER PRIMARY KEY, plugin_id TEXT, status TEXT);
     CREATE TABLE plugin_transfer (
       id INTEGER PRIMARY KEY, plugin_id TEXT, plugin_name TEXT, from_user_id INTEGER, to_user_id INTEGER, agreement_version TEXT,
@@ -42,7 +45,7 @@ beforeEach(() => {
       (2, 'Recipient', 'Recipient@Example.com', 'user'),
       (3, 'Other', 'other@example.com', 'user'),
       (4, 'Gone', 'gone@example.com', 'deleted');
-    INSERT INTO plugin VALUES ('acode.test', 'Test <Plugin>', 1, 1), ('acode.gone', 'Gone', 1, 3), ('acode.other', 'Other', 3, 1);`);
+    INSERT INTO plugin (id, name, user_id, status) VALUES ('acode.test', 'Test <Plugin>', 1, 1), ('acode.gone', 'Gone', 1, 3), ('acode.other', 'Other', 3, 1);`);
 
   sendEmail = vi.fn().mockResolvedValue();
   holds = {};
@@ -76,7 +79,11 @@ beforeEach(() => {
       // Only what the order history and hard delete read.
       get: async (...args) => {
         const [, id] = args.at(-1);
-        return db.prepare('SELECT * FROM plugin WHERE id = ?').all(id);
+        const rows = db.prepare('SELECT * FROM plugin WHERE id = ?').all(id);
+        const hook = afterPluginGet;
+        afterPluginGet = null;
+        hook?.();
+        return rows;
       },
       deletePermanently: async ([, id]) => db.prepare('DELETE FROM plugin WHERE id = ?').run(id),
     },
@@ -137,7 +144,7 @@ beforeEach(() => {
       URL,
       __dirname: path.dirname(filename),
       process: { env: { HOST: 'https://acode.app' } },
-      console: { log() {}, error() {} },
+      console: routerConsole,
       require(name) {
         if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
         return dependencies[name];
@@ -176,8 +183,8 @@ function loadOwnership() {
   return module.exports;
 }
 
-async function call(routePath, method, { params = {}, body = {}, query = {} } = {}) {
-  const req = { params, query, headers: {}, body, ip: '127.0.0.1' };
+async function call(routePath, method, { params = {}, body = {}, query = {}, files } = {}) {
+  const req = { params, query, headers: {}, body, files, ip: '127.0.0.1' };
   const res = { statusCode: 200, send: vi.fn(), set: vi.fn(), vary: vi.fn() };
   res.status = vi.fn((code) => {
     res.statusCode = code;
@@ -225,6 +232,19 @@ describe('plugin transfer request', () => {
     // The recipient's email links to the request on their profile, and the plugin name is escaped.
     expect(sendEmail.mock.calls[1][3]).toContain("href='https://acode.app/profile?transfer=1'");
     expect(sendEmail.mock.calls[1][3]).toContain('Test &lt;Plugin&gt;');
+  });
+
+  it('logs a failed email by its subject, without the address', async () => {
+    const error = vi.spyOn(routerConsole, 'error');
+    // Providers often quote the recipient in the error text.
+    sendEmail.mockRejectedValueOnce(
+      Object.assign(new Error('550 <owner@example.com>: mailbox unavailable'), { code: 'EENVELOPE', responseCode: 550 }),
+    );
+    expect((await transfer()).statusCode).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(error).toHaveBeenCalledWith('Plugin transfer email "%s" failed: %s', 'Plugin transfer request sent', 'EENVELOPE 550');
+    expect(JSON.stringify(error.mock.calls)).not.toContain('@example.com');
+    error.mockRestore();
   });
 
   it('requires a signed-in user', async () => {
@@ -632,5 +652,61 @@ describe('hard delete', () => {
     const res = await call('/:id', 'delete', { params: { id: 'acode.test' }, query: { mode: 'hard' } });
     expect(res.statusCode).toBe(200);
     expect(requests()[0].status).toBe('cancelled');
+  });
+});
+
+describe('owner-only writes after a transfer completes mid-request', () => {
+  // The transfer lands between the route's owner check and its write.
+  const transferMidway = () => {
+    afterPluginGet = () => db.prepare("UPDATE plugin SET user_id = 2 WHERE id = 'acode.test'").run();
+  };
+  afterEach(() => {
+    afterPluginGet = null;
+  });
+
+  it('does not change the supported editor', async () => {
+    transferMidway();
+    const res = await call('/:id/supported-editor', 'patch', { params: { id: 'acode.test' }, body: { supported_editor: 'cm' } });
+    expect(res.statusCode).toBe(404);
+    expect(db.prepare("SELECT supported_editor FROM plugin WHERE id = 'acode.test'").get().supported_editor).toBeNull();
+  });
+
+  it('still changes the supported editor for the owner', async () => {
+    const res = await call('/:id/supported-editor', 'patch', { params: { id: 'acode.test' }, body: { supported_editor: 'cm' } });
+    expect(res.statusCode).toBe(200);
+    expect(db.prepare("SELECT supported_editor FROM plugin WHERE id = 'acode.test'").get().supported_editor).toBe('cm');
+  });
+
+  it('does not delete the plugin', async () => {
+    transferMidway();
+    const res = await call('/:id', 'delete', { params: { id: 'acode.test' } });
+    expect(res.statusCode).toBe(404);
+    expect(db.prepare("SELECT status FROM plugin WHERE id = 'acode.test'").get().status).toBe(1);
+  });
+
+  it('still deletes the plugin for the owner', async () => {
+    const res = await call('/:id', 'delete', { params: { id: 'acode.test' } });
+    expect(res.statusCode).toBe(200);
+    expect(db.prepare("SELECT status FROM plugin WHERE id = 'acode.test'").get().status).toBe(3);
+  });
+
+  async function pluginZip(version) {
+    const zip = new JSZip();
+    zip.file('plugin.json', JSON.stringify({ id: 'acode.test', name: 'Test <Plugin>', version, main: 'main.js' }));
+    zip.file('icon.png', Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    zip.file('readme.md', '# Test');
+    zip.file('main.js', '');
+    return { data: await zip.generateAsync({ type: 'nodebuffer' }) };
+  }
+
+  it.each([
+    ['details', '1.0.0'],
+    ['a new version', '1.0.1'],
+  ])('does not publish %s from the former owner once it gets the plugin lock', async (_case, version) => {
+    const plugin = await pluginZip(version);
+    transferMidway();
+    const res = await call('/', 'put', { files: { plugin } });
+    expect(res.statusCode).toBe(404);
+    expect(db.prepare("SELECT user_id, version FROM plugin WHERE id = 'acode.test'").get()).toEqual({ user_id: 2, version: '1.0.0' });
   });
 });
