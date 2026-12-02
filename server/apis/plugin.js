@@ -1104,9 +1104,9 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
     if (packageChanged) {
       // One publish per plugin at a time: file swaps and row updates must not interleave.
       const outcome = await withPluginLock(pluginId, async () => {
-        const [current] = await Plugin.get([Plugin.VERSION, Plugin.STATUS], [Plugin.ID, pluginId]);
-        // The plugin may have been deleted, or another upload published, while this one waited.
-        if (!current || current.status === Plugin.STATUS_DELETED) return { missing: true };
+        const [current] = await Plugin.get([Plugin.USER_ID, Plugin.VERSION, Plugin.STATUS], [Plugin.ID, pluginId]);
+        // The plugin may have been deleted, transferred, or another upload published, while this one waited.
+        if (!current || current.status === Plugin.STATUS_DELETED || current.user_id !== user.id) return { missing: true };
         if (!isVersionGreater(version, current.version)) return { conflict: current.version };
 
         const live = { ...row, version: current.version };
@@ -1155,7 +1155,17 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
       }
       skuErrors = outcome.skuErrors;
     } else {
-      skuErrors = await applyPluginUpdate(pluginId, updates, name);
+      // In the plugin's queue too, so a transfer accepted since the owner check above can't be overwritten.
+      const outcome = await withPluginLock(pluginId, async () => {
+        const [current] = await Plugin.get([Plugin.USER_ID, Plugin.STATUS], [Plugin.ID, pluginId]);
+        if (!current || current.status === Plugin.STATUS_DELETED || current.user_id !== user.id) return { missing: true };
+        return { skuErrors: await applyPluginUpdate(pluginId, updates, name) };
+      });
+      if (outcome.missing) {
+        res.status(404).send({ error: 'Plugin not found' });
+        return;
+      }
+      skuErrors = outcome.skuErrors;
     }
 
     const response = { message: 'Plugin updated successfully' };
@@ -1492,7 +1502,12 @@ router.patch('/:id/supported-editor', async (req, res) => {
       return;
     }
 
-    await Plugin.update([Plugin.SUPPORTED_EDITOR, supported_editor], [Plugin.ID, id]);
+    // Only while it's still theirs; a transfer may have completed since the check above.
+    const { changes } = db.prepare('UPDATE plugin SET supported_editor = ? WHERE id = ? AND user_id = ?').run(supported_editor, plugin.id, user.id);
+    if (!changes) {
+      res.status(404).send({ error: 'Plugin not found' });
+      return;
+    }
     res.send({ message: 'Plugin updated successfully' });
   } catch (error) {
     console.error('Error updating plugin supported editor:', error);
@@ -1819,7 +1834,17 @@ function pluginEmailLink(plugin) {
  * @param {Array<[{email: string, name: string} | undefined, string, string]>} messages recipient, subject, HTML
  */
 function sendTransferEmails(messages) {
-  Promise.allSettled(messages.filter(([to]) => to?.email).map(([to, subject, html]) => sendEmail(to.email, to.name, subject, html))).catch(() => {});
+  const sent = messages.filter(([to]) => to?.email);
+  Promise.allSettled(sent.map(([to, subject, html]) => sendEmail(to.email, to.name, subject, html)))
+    .then((results) => {
+      for (const [index, result] of results.entries()) {
+        if (result.status !== 'rejected') continue;
+        // SMTP errors often quote the recipient, so only the subject (which step) and the error code are logged.
+        const { code, responseCode } = result.reason || {};
+        console.error('Plugin transfer email "%s" failed: %s', sent[index][1], [code, responseCode].filter(Boolean).join(' ') || 'unknown error');
+      }
+    })
+    .catch(() => {});
 }
 
 router.delete('/:id', pluginAdminLimiter, async (req, res) => {
@@ -1870,7 +1895,12 @@ router.delete('/:id', pluginAdminLimiter, async (req, res) => {
       return;
     }
 
-    await Plugin.delete([Plugin.ID, id]);
+    // Only while it's still theirs; a transfer may have completed since the check above.
+    const { changes } = db.prepare('UPDATE plugin SET status = ? WHERE id = ? AND user_id = ?').run(Plugin.STATUS_DELETED, row.id, user.id);
+    if (!changes) {
+      res.status(404).send({ error: 'Plugin not found' });
+      return;
+    }
     res.send({ message: 'Plugin deleted successfully' });
   } catch (error) {
     res.status(500).send({ error: error.message });

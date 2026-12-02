@@ -9,6 +9,7 @@ import * as googlePurchaseLib from '../../server/lib/googlePurchase';
 let db;
 let order;
 let plugin;
+let ownerAt;
 let googleGet;
 let sync;
 let calcEarnings;
@@ -47,11 +48,13 @@ beforeEach(() => {
   db.prepare(`INSERT INTO purchase_order (id, plugin_id, package, token, order_id, amount, state, created_at)
     VALUES (1, 'test.plugin', 'test.package', 'pending-token', 'GPA.test', 0, 2, '2026-10-31 12:00:00')`).run();
   plugin = { id: 'test.plugin', sku: 'test-sku', price: 100, user_id: 7 };
+  ownerAt = (_pluginId, _at, row) => row.user_id;
   const Plugin = {
     ID: 'id',
     SKU: 'sku',
     PRICE: 'price',
     USER_ID: 'user_id',
+    CREATED_AT: 'created_at',
     for() {
       return this;
     },
@@ -66,6 +69,7 @@ beforeEach(() => {
     '../entities/plugin': Plugin,
     '../entities/userEarnings': userEarnings,
     './earningsReview': reviews,
+    './pluginOwnership': { ownerAt: (...args) => ownerAt(...args) },
   });
   const updateOrders = load('lib/updateOrders.js', {
     moment,
@@ -222,6 +226,15 @@ it.each([null, 42])(
     await expect(sync()).resolves.toBeUndefined();
   },
 );
+
+it('holds the developer who owned the plugin when the order was placed, not the owner now', async () => {
+  // Developer 5 owned the plugin in October and transferred it to developer 7 since.
+  ownerAt = (_pluginId, at) => (at < '2026-11-01' ? 5 : 7);
+  db.prepare('INSERT INTO user_earnings (user_id, amount, month, year) VALUES (5, 500, 9, 2026)').run();
+  await expect(sync()).rejects.toThrow('Google purchase accounting held for review: order 1 (user 5, 2026-10)');
+  await expect(reviews.list(5)).resolves.toEqual([{ year: 2026, month: 9, code: 'GOOGLE_PURCHASE_REVIEW_REQUIRED' }]);
+  await expect(reviews.list(7)).resolves.toEqual([]);
+});
 
 it('records the provider order ID that completion saves on the hold', async () => {
   db.prepare('UPDATE purchase_order SET order_id = NULL').run();
