@@ -20,6 +20,9 @@ module.exports = (_env, options) => {
   const common = {
     mode,
     stats: 'minimal',
+    // Dialog styles are scoped to `.dialog-box-container` and input styles to
+    // `.custom-input`, so the order they load in between chunks does not matter.
+    ignoreWarnings: [{ message: /Conflicting order[\s\S]*dialogs\/style\.scss[\s\S]*input\/style\.scss/ }],
     resolve: {
       modules: ['client', 'node_modules'],
     },

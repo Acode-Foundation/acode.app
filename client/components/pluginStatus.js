@@ -1,4 +1,5 @@
 import './pluginStatus.scss';
+import Input from 'components/input';
 import { capitalize, getLoggedInUser } from 'lib/helpers';
 import Router from 'lib/Router';
 
@@ -48,13 +49,12 @@ export default async function PluginStatus({ status, id, name = id, style = 'def
     let saving = false;
     let disposed = false;
     const statuses = { approve: 'approved', reject: 'rejected' };
-    const reason = <textarea rows='3' placeholder='Explain what needs to change…' />;
+    const reason = <Input type='textarea' name='reason' label='Rejection reason (optional)' placeholder='Explain what needs to change…' />;
     const reasonField = (
-      <label className='plugin-status-reason'>
-        Rejection reason <span className='muted'>(optional)</span>
+      <div className='plugin-status-reason'>
         {reason}
         <small>Included in the email to the plugin author.</small>
-      </label>
+      </div>
     );
     const error = <p className='plugin-status-error' role='alert' hidden />;
     const cancel = (

@@ -48,6 +48,7 @@ function harness({ loggedIn = { id: 7 }, userExists = true, failure, holds = [] 
     PROVIDER_RAZORPAY: 'razorpay',
   });
   const calculator = load('server/lib/calcEarnings.js', {
+    './pluginOwnership': { periods: (_userId, ids) => ({ whole: ids, partial: [] }) },
     './earningsReview': reviews,
     moment,
     '../entities/plugin': entity([{ id: 'fixture-plugin' }]),
@@ -66,6 +67,7 @@ function harness({ loggedIn = { id: 7 }, userExists = true, failure, holds = [] 
     '../entities/entity': { execSql: async (sql) => (sql.includes('FROM plugin p') ? [{ id: 'fixture-plugin', price: 100, downloads: 42 }] : []) },
     '../entities/download': { OLDEST_QUERY: 'SELECT created_at FROM download ORDER BY id LIMIT 1' },
     '../entities/pluginScan': {},
+    '../entities/pluginTransfer': {},
     '../../shared/verification': { RECENT_DOWNLOAD_DAYS: 30 },
   });
   const dependencies = {

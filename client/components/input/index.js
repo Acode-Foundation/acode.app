@@ -5,6 +5,7 @@ import Reactive from 'html-tag-js/reactive';
  * @typedef {
  * 'text'|
  * 'textarea'|
+ * 'select'|
  * 'password'|
  * 'email'|
  * 'url'|
@@ -31,6 +32,9 @@ import Reactive from 'html-tag-js/reactive';
  * @param {Ref} [props.inputRef]
  * @param {Ref} [props.ref]
  * @param {number} [props.maxlength]
+ * @param {number|string} [props.min]
+ * @param {number|string} [props.max]
+ * @param {number|string} [props.step]
  * @param {string} [props.autocomplete]
  * @param {string} [props.inputmode]
  * @param {boolean} [props.autofill]
@@ -45,9 +49,13 @@ import Reactive from 'html-tag-js/reactive';
  * @param {string} [props.name]
  * @param {string} [props.id]
  * @param {InputTypes} [props.type]
+ * @param {Array<{value: string, label: string}>} [props.options] choices for `type='select'`; `placeholder` becomes an empty first option
  */
 export default function Input({
   maxlength,
+  min,
+  max,
+  step,
   inputRef,
   ref,
   autocomplete = 'on',
@@ -65,14 +73,15 @@ export default function Input({
   id,
   type = 'text',
   style,
+  options,
 }) {
   label = label || placeholder || name || id || type;
 
   const cross = <span onclick={oncancel} className='icon clear' />;
   const labelText = Reactive(label);
   const labelContainer = <span className='label'>{labelText}</span>;
-  /** @type {HTMLInputElement | HTMLTextAreaElement} */
-  const inputField = type === 'textarea' ? <textarea /> : <input checked={checked} type={type} />;
+  /** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} */
+  const inputField = createField();
   const input = (
     <div className={`custom-input ${type}`} style={style} ref={ref}>
       <label
@@ -97,7 +106,10 @@ export default function Input({
   if (onchange) inputField.onchange = onchange;
   if (onkeydown) inputField.onkeydown = onkeydown;
   if (maxlength) inputField.maxLength = maxlength;
-  if (placeholder) inputField.placeholder = placeholder;
+  if (min != null) inputField.min = String(min);
+  if (max != null) inputField.max = String(max);
+  if (step != null) inputField.step = String(step);
+  if (placeholder && type !== 'select') inputField.placeholder = placeholder;
 
   if (!autofill) {
     inputField.disabled = true;
@@ -144,6 +156,10 @@ export default function Input({
   if (['radio', 'checkbox'].includes(type)) {
     inputField.addEventListener('change', (e) => {
       const { target } = e;
+      if (type === 'checkbox') {
+        target.parentElement.classList.toggle('checked', target.checked);
+        return;
+      }
       for (const $el of tag.getAll(`input[name="${target.name}"]`)) {
         $el.parentElement.classList.remove('checked');
       }
@@ -211,6 +227,23 @@ export default function Input({
   });
 
   return input;
+
+  function createField() {
+    if (type === 'textarea') return <textarea />;
+    if (type !== 'select') return <input checked={checked} type={type} />;
+    return (
+      <select>
+        {placeholder && (
+          <option value='' disabled selected>
+            {placeholder}
+          </option>
+        )}
+        {(options || []).map((option) => (
+          <option value={option.value}>{option.label}</option>
+        ))}
+      </select>
+    );
+  }
 
   function oncancel(e) {
     e.stopPropagation();

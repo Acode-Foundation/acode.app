@@ -323,6 +323,21 @@ describe('API', () => {
     expect((await Plugin.getUsersWithPlugin()).map((user) => user.payment_method_id)).toEqual([replacement.id]);
   });
 
+  it('runs earnings for developers who transferred their plugins away or still have unpaid earnings', async () => {
+    db.exec(`INSERT INTO user VALUES (3, 'Former', 'former@example.com'), (4, 'Unpaid', 'unpaid@example.com'), (5, 'Paid', 'paid@example.com');
+      INSERT INTO plugin (id, sku, name, user_id) VALUES ('fixture.plugin', 'fixture', 'Fixture', 1);`);
+    await Plugin.getUsersWithPlugin();
+    // Only the user ids matter here, not the payments the paid month points at.
+    db.pragma('foreign_keys = OFF');
+    db.exec(`INSERT INTO plugin_transfer (plugin_id, from_user_id, to_user_id, agreement_version, created_at) VALUES
+        ('fixture.plugin', 3, 1, 'v', '2026-11-15 10:00:00'), ('old.plugin', 2, 1, 'v', '2026-09-15 10:00:00');
+      INSERT INTO user_earnings (user_id, amount, month, year, payment_id) VALUES (4, 500, 8, 2026, NULL), (5, 500, 8, 2026, 1), (2, 0, 8, 2026, NULL);`);
+    const ids = async (since) => (await Plugin.getUsersWithPlugin(since)).map((user) => user.id).sort();
+    // A transfer before the month no longer matters, and paid or empty months are not owed.
+    expect(await ids('2026-11-01')).toEqual([1, 3, 4]);
+    expect(await ids('2026-12-01')).toEqual([1, 4]);
+  });
+
   it('accepts an Indian bank account from a page that was loaded before the types existed', async () => {
     const { status } = await call('POST', '/payment-method', { ...BANK_INDIA, bank_account_type: 'savings' });
     expect(status).toBe(200);

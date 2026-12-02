@@ -44,10 +44,34 @@
     }
   }
 
+  .sponsor-cta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px 32px;
+    padding: 28px;
+    background: var(--page-surface);
+    border: 1px solid var(--page-line);
+    border-radius: 16px;
+
+    .card-head {
+      margin: 0;
+    }
+
+    @media (max-width: 600px) {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 22px 18px;
+    }
+  }
+
   .btn-become-sponsor {
-    display: inline-block;
-    margin-top: 32px;
-    padding: 14px 36px;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 12px 18px 12px 22px;
     background: #f4f6f8;
     color: #111216;
     border: none;

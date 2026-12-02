@@ -490,7 +490,7 @@
       padding: 20px;
       border-radius: 12px;
 
-      label {
+      > label {
         font-weight: 600;
         font-size: 0.95em;
       }
@@ -501,22 +501,9 @@
         gap: 10px;
         flex-wrap: wrap;
 
-        input {
-          box-sizing: border-box;
-          min-width: 0;
-          height: 42px;
-          padding: 10px 14px;
-          border-radius: 8px;
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          background-color: rgba(255, 255, 255, 0.04);
-          color: inherit;
-          font-size: 1em;
-          width: 120px;
-
-          &:focus {
-            outline: 2px solid var(--page-accent);
-            outline-offset: 2px;
-          }
+        .custom-input {
+          width: 240px;
+          margin: 8px 0 0;
         }
 
         button {
@@ -625,7 +612,7 @@
           flex-direction: column;
           align-items: stretch;
 
-          input {
+          .custom-input {
             width: 100%;
           }
 
@@ -663,33 +650,8 @@
       flex-direction: column;
       gap: 6px;
 
-      label {
-        font-weight: 600;
-        font-size: 0.95em;
-      }
-
-      select {
-        padding: 10px 14px;
-        border-radius: 8px;
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        background-color: rgba(255, 255, 255, 0.04);
-        color: inherit;
-        font-size: 0.95em;
-        line-height: 1.5;
-        height: auto;
-        appearance: none;
-
-        &:focus {
-          outline: none;
-          border-color: var(--primary-color);
-        }
-
-        option {
-          line-height: 1.5;
-          padding: 4px 0;
-          background-color: var(--secondary-color);
-          color: inherit;
-        }
+      .custom-input {
+        margin: 8px 0 0;
       }
 
       small {
@@ -697,22 +659,6 @@
         font-size: 0.85em;
       }
 
-      textarea {
-        padding: 10px 14px;
-        border-radius: 8px;
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        background-color: rgba(255, 255, 255, 0.04);
-        color: inherit;
-        font-size: 0.95em;
-        min-height: 120px;
-        resize: vertical;
-        font-family: inherit;
-
-        &:focus {
-          outline: none;
-          border-color: var(--primary-color);
-        }
-      }
     }
 
     .send-btn {
@@ -762,29 +708,18 @@
       border-radius: 10px;
       flex-wrap: wrap;
 
-      input[type='text'] {
-        padding: 9px 12px;
-        border-radius: 7px;
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        background-color: rgba(255, 255, 255, 0.04);
-        color: inherit;
-        font-size: 0.88em;
-        min-width: 0;
+      .custom-input {
+        margin: 8px 0 0;
+      }
 
-        &:focus {
-          outline: none;
-          border-color: var(--primary-color);
-        }
+      .mode-regex {
+        flex: 1;
+        min-width: 140px;
+      }
 
-        &.mode-regex {
-          flex: 1;
-          min-width: 120px;
-        }
-
-        &.mode-plugins {
-          flex: 2;
-          min-width: 160px;
-        }
+      .mode-plugins {
+        flex: 2;
+        min-width: 180px;
       }
 
       .mode-delete {
@@ -809,7 +744,8 @@
         gap: 6px;
         padding: 12px;
 
-        input[type='text'] {
+        .mode-regex,
+        .mode-plugins {
           width: 100%;
           flex: none !important;
           min-width: 0 !important;
@@ -890,88 +826,6 @@
   }
 
   .admin-payments {
-    .payments-toolbar {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 12px;
-      flex-wrap: wrap;
-
-      .search-box {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        background-color: rgba(255, 255, 255, 0.04);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 8px;
-        padding: 8px 14px;
-        flex: 1;
-        min-width: 200px;
-        max-width: 360px;
-        transition: border-color 0.2s;
-
-        &:focus-within {
-          border-color: var(--primary-color);
-        }
-
-        .icon {
-          opacity: 0.5;
-          font-size: 0.95em;
-        }
-
-        input {
-          background: transparent;
-          border: none;
-          outline: none;
-          color: inherit;
-          font-size: 0.9em;
-          width: 100%;
-
-          &::placeholder {
-            color: rgba(255, 255, 255, 0.35);
-          }
-        }
-      }
-
-      select {
-        padding: 9px 14px;
-        border-radius: 8px;
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        background-color: var(--secondary-color);
-        color: inherit;
-        font-size: 0.88em;
-        line-height: 1.5;
-        min-width: 150px;
-        cursor: pointer;
-        appearance: none;
-        flex-shrink: 0;
-        height: fit-content;
-
-        &:focus {
-          outline: none;
-          border-color: var(--primary-color);
-        }
-
-        option {
-          background-color: var(--secondary-color);
-          color: inherit;
-        }
-      }
-
-      @media (max-width: 500px) {
-        flex-direction: column;
-        align-items: stretch;
-
-        .search-box {
-          max-width: none;
-        }
-
-        select {
-          width: 100%;
-        }
-      }
-    }
-
     .summary-text {
       display: block;
       margin-top: 12px;
@@ -1069,6 +923,29 @@
     .payment-method {
       margin: 0 10px 0 0;
       width: calc(100% - 10px);
+    }
+  }
+
+  // Search and filter fields in table headers (users, plugins, payments).
+  table.info thead th {
+    vertical-align: middle;
+  }
+
+  // Leaves room above for the floating label.
+  table.info th:has(> .custom-input) {
+    padding-top: 16px;
+    padding-bottom: 10px;
+  }
+
+  table.info th .custom-input {
+    min-width: 160px;
+    margin: 0;
+    font-weight: 400;
+
+    input,
+    select {
+      height: 36px;
+      font-size: 0.85rem;
     }
   }
 

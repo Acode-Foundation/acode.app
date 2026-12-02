@@ -10,18 +10,10 @@
     border-radius: 16px;
     box-shadow: 0 24px 64px rgba(8, 10, 16, 0.45);
 
-    h2 {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin: 0 0 12px;
-      color: #ff8585;
-      font-size: 1.2rem;
-      font-weight: 600;
-      letter-spacing: -0.03em;
-    }
-
-    p {
+    // Not the card head, which has its own spacing.
+    > p,
+    > div:not(.card-head) > p,
+    details p {
       margin: 12px 0;
       color: var(--page-muted);
       font-size: 0.88rem;
@@ -209,7 +201,7 @@
     padding: 28px;
     background: #191c23;
 
-    h1 { justify-content: flex-start; margin: 0 0 24px; font-size: 1.65rem; }
+    .card-head { margin: 0 0 24px; }
     h1 .icon { display: none; }
     .social-login { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; }
     .oauth-button {
@@ -314,82 +306,6 @@
     }
   }
 
-  .oauth-links {
-    margin-bottom: 28px;
-    padding: 20px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-
-    h3 {
-      margin: 0 0 14px;
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: rgba(255, 255, 255, 0.7);
-      text-align: left;
-    }
-  }
-
-  .oauth-link-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 0;
-
-    .oauth-link-icon {
-      display: flex;
-      align-items: center;
-      flex-shrink: 0;
-      font-size: 18px;
-      color: rgba(255, 255, 255, 0.8);
-    }
-
-    .oauth-link-label {
-      display: flex;
-      gap: 10px;
-    }
-
-    .oauth-status {
-      display: flex;
-      align-items: center;
-      flex-shrink: 0;
-      font-size: 16px;
-      color: #33ff99;
-    }
-
-    .oauth-btn {
-      border-radius: 6px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      text-decoration: none;
-      transition: all 0.2s ease;
-      flex-shrink: 0;
-      margin: 0 0 0 auto;
-      background-color: transparent;
-      padding: 0;
-      height: fit-content;
-
-      &.connect {
-        color: #3399ff;
-      }
-
-      &.unlink {
-        color: #ff5533;
-      }
-    }
-
-    .oauth-primary-badge {
-      padding: 6px 12px;
-      border-radius: 6px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      color: rgba(255, 255, 255, 0.5);
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      flex-shrink: 0;
-    }
-  }
-
   .register-footer {
     margin-top: 24px;
     padding-top: 24px;
@@ -423,6 +339,260 @@
           color: #3399ff;
         }
       }
+    }
+  }
+}
+
+// Edit profile: a single column of equal-width cards.
+#register-user.profile-settings {
+  justify-content: flex-start;
+  gap: 20px;
+  padding: 40px 16px 64px;
+
+  > form.user-form,
+  > .settings-card,
+  > .delete-account {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 560px;
+    margin: 0;
+  }
+
+  .settings-card {
+    padding: 28px;
+    background: var(--page-surface);
+    border: 1px solid var(--page-line);
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgba(8, 10, 16, 0.35);
+  }
+
+  form.user-form h3.settings-subhead {
+    justify-content: flex-start;
+    margin: 8px 0 0;
+    padding-top: 22px;
+    border-top: 1px solid var(--page-line);
+    color: var(--page-text);
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .social-link .icon {
+    color: var(--page-muted);
+    font-size: 1rem;
+  }
+
+  form.user-form button[type='submit'] {
+    width: 100%;
+    max-width: none;
+    margin-top: 24px;
+  }
+
+  // Sign-in & security
+  .linked-accounts {
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--page-line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .linked-account {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+
+    & + .linked-account {
+      border-top: 1px solid var(--page-line);
+    }
+  }
+
+  .linked-account-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--page-text);
+    font-size: 18px;
+  }
+
+  .linked-account-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+
+    strong {
+      color: var(--page-text);
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+
+    small {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--page-muted);
+      font-size: 0.78rem;
+
+      .icon {
+        color: #34d399;
+        font-size: 13px;
+      }
+    }
+  }
+
+  .linked-action,
+  .linked-badge {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    margin: 0;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .linked-action {
+    border: 1px solid var(--page-line);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--page-text);
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+
+    &:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    &--unlink {
+      background: transparent;
+      color: var(--page-muted);
+
+      &:hover:not(:disabled) {
+        border-color: rgba(255, 100, 100, 0.45);
+        background: rgba(255, 85, 85, 0.08);
+        color: #ff8585;
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--page-accent);
+      outline-offset: 2px;
+    }
+  }
+
+  .linked-badge {
+    border: 1px solid rgba(52, 211, 153, 0.3);
+    background: rgba(52, 211, 153, 0.08);
+    color: #6ee7b7;
+  }
+
+  .settings-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--page-line);
+    border-radius: 12px;
+    color: inherit;
+    text-decoration: none;
+    transition: background-color 0.15s ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--page-accent);
+      outline-offset: 2px;
+    }
+
+    > .icon:last-child {
+      color: var(--page-muted);
+      font-size: 20px;
+    }
+  }
+
+  .settings-row-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--page-text);
+    font-size: 18px;
+  }
+
+  .settings-row-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+
+    strong {
+      color: var(--page-text);
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+
+    small {
+      color: var(--page-muted);
+      font-size: 0.78rem;
+    }
+  }
+
+  // Danger zone, matched to the other cards.
+  .delete-account {
+    padding: 28px;
+    box-shadow: none;
+
+    h2 {
+      font-size: 1.1rem;
+    }
+
+    button.danger {
+      width: auto;
+      padding: 0 18px;
+      min-height: 40px;
+    }
+
+    .resend-code {
+      padding: 0;
+      min-height: 0;
+    }
+  }
+
+  @media (max-width: 480px) {
+    padding: 24px 16px 48px;
+    gap: 16px;
+
+    .settings-card,
+    .delete-account {
+      padding: 22px 18px;
+    }
+
+    .linked-account,
+    .settings-row {
+      padding: 12px;
+      gap: 12px;
+    }
+
+    .linked-account-text small {
+      flex-wrap: wrap;
     }
   }
 }

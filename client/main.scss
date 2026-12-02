@@ -166,6 +166,69 @@ main > .plugin-skeleton,
   z-index: -1;
 }
 
+// Shared card header: a left-aligned title with a short muted description.
+.card-head {
+  margin: 0 0 20px;
+  text-align: left;
+
+  h1,
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    color: var(--page-text, #f1f2f4);
+    font-size: 1.4rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.03em;
+  }
+
+  h2 {
+    font-size: 1.15rem;
+  }
+
+  p {
+    margin: 6px 0 0;
+    color: var(--page-muted, rgba(241, 242, 244, 0.64));
+    font-size: 0.88rem;
+    line-height: 1.55;
+
+    strong {
+      color: var(--page-text, #f1f2f4);
+    }
+  }
+
+  &--danger {
+    h1,
+    h2 {
+      color: #ff8585;
+    }
+  }
+}
+
+// Links under a form card, e.g. "Create account · Forgot password?".
+.form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
+  margin: 20px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--page-line, rgba(255, 255, 255, 0.08));
+  font-size: 0.85rem;
+
+  a {
+    margin: 0 !important;
+    color: var(--page-muted, rgba(241, 242, 244, 0.64));
+    text-decoration: none;
+
+    &:hover {
+      color: var(--page-text, #f1f2f4);
+    }
+  }
+}
+
 form {
   &.glass {
     position: relative;
@@ -215,6 +278,7 @@ form {
 
     button[type='submit'] {
       width: 100%;
+      max-width: none;
       height: 46px;
       margin-top: 8px;
       border: none;
@@ -250,6 +314,15 @@ form {
       .icon {
         color: var(--page-accent, #3499fe);
       }
+    }
+
+    // Outranks the centred `h1` above for cards that use the shared header.
+    .card-head h1 {
+      justify-content: flex-start;
+      margin: 0;
+      font-size: 1.4rem;
+      font-weight: 600;
+      letter-spacing: -0.03em;
     }
 
     a.link {

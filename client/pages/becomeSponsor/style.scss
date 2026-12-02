@@ -344,7 +344,12 @@
     .form-row {
       margin-bottom: 18px;
 
-      label {
+      .custom-input {
+        margin: 8px 0 0;
+      }
+
+      // Only the logo row still uses a plain label; the text fields use Input.
+      &.form-row-image label {
         display: block;
 
         >span {
@@ -353,25 +358,6 @@
           font-weight: 600;
           color: rgba(255, 255, 255, 0.6);
           margin-bottom: 6px;
-        }
-      }
-
-      input[type='text'],
-      input[type='email'],
-      input[type='url'] {
-        width: 100%;
-        padding: 12px 14px;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        border-radius: 10px;
-        background: rgba(255, 255, 255, 0.05);
-        color: rgba(255, 255, 255, 0.85);
-        font-size: 0.9rem;
-        outline: none;
-        transition: border-color 0.3s ease;
-        box-sizing: border-box;
-
-        &:focus {
-          border-color: rgba(245, 158, 11, 0.4);
         }
       }
     }

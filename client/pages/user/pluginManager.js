@@ -35,6 +35,12 @@ export default function PluginManager({ plugins, isSelf }) {
           </label>
         )}
         {isSelf && plugins.length > 0 && (
+          <a className='action' href='/transfer-plugin' title='Permanently give a plugin to another account'>
+            <span className='icon published_with_changes' />
+            Transfer
+          </a>
+        )}
+        {isSelf && plugins.length > 0 && (
           <a className='action action--primary' href='/publish'>
             <span className='icon add' />
             New plugin

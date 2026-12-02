@@ -1,6 +1,7 @@
 import './style.scss';
 import CurrencySelector from 'components/currencySelector';
 import alert from 'components/dialogs/alert';
+import Input from 'components/input';
 import { initiateSponsorCheckout } from 'components/razorpayCheckout';
 import Ref from 'html-tag-js/ref';
 import { getLoggedInUser } from 'lib/helpers';
@@ -265,28 +266,16 @@ function SponsorshipForm({ isLoggedIn, onSuccess, onCancel, loggedInEmail, logge
 
       <form onsubmit={handleSubmit}>
         <div className='form-row'>
-          <label>
-            <span>Name</span>
-            <input type='text' name='name' required placeholder='Your name or company' value={loggedInName || ''} />
-          </label>
+          <Input type='text' name='name' label='Name' required placeholder='Your name or company' autocomplete='name' value={loggedInName || ''} />
         </div>
         <div className='form-row'>
-          <label>
-            <span>Email</span>
-            <input type='email' name='email' required placeholder='your@email.com' value={loggedInEmail || ''} />
-          </label>
+          <Input type='email' name='email' label='Email' required placeholder='your@email.com' autocomplete='email' value={loggedInEmail || ''} />
         </div>
         <div className='form-row form-row-website'>
-          <label>
-            <span>Website</span>
-            <input type='url' name='website' placeholder='https://your-site.com' />
-          </label>
+          <Input type='url' name='website' label='Website' placeholder='https://your-site.com' autocomplete='url' />
         </div>
         <div className='form-row form-row-tagline'>
-          <label>
-            <span>Tagline</span>
-            <input type='text' name='tagline' maxlength='80' placeholder='A short tagline (max 80 chars)' />
-          </label>
+          <Input type='text' name='tagline' label='Tagline' maxlength={80} placeholder='A short tagline (max 80 chars)' autocomplete='off' />
         </div>
         <div className='form-row form-row-image'>
           <label>

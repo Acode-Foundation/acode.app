@@ -105,6 +105,8 @@ beforeEach(() => {
     '../entities/purchaseOrder': order,
     '../entities/download': download,
     '../entities/pluginScan': {},
+    '../entities/pluginTransfer': {},
+    '../entities/pluginTransferRequest': {},
     '../entities/apiKey': apiKeyEntity,
     '../badWords.json': [],
     '../lib/helpers': helpers,
@@ -118,6 +120,9 @@ beforeEach(() => {
     '../lib/modeRegex': {},
     '../lib/pluginScanner': { createKeyedLock, fileInDir: (dir, name) => path.join(dir, name) },
     '../lib/db': {},
+    '../lib/earningsReview': { list: async () => [] },
+    '../lib/updateEarnings': { isRunning: () => false },
+    '../lib/pluginOwnership': { periods: (_userId, ids) => ({ whole: ids, partial: [] }) },
     '../lib/pluginLicense': { LICENSES: [], normalizeLicense: (license) => license },
     '../lib/pluginSearch': pluginSearch,
     '../../shared/repositoryUrl': repositoryUrl,
@@ -125,6 +130,7 @@ beforeEach(() => {
       pluginUploadLimiter: (_req, _res, next) => next(),
       pluginAdminLimiter: (_req, _res, next) => next(),
       pluginScanReadLimiter: (_req, _res, next) => next(),
+      pluginTransferLimiter: (_req, _res, next) => next(),
     },
   };
   const module = { exports: {} };

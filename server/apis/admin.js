@@ -219,7 +219,12 @@ router.get('/verification-candidates', (req, res) => {
 });
 
 router.get('/payments', async (req, res) => {
-  const { status, search, page = 1, limit = 10 } = req.query;
+  const { status, page = 1, limit = 10 } = req.query;
+  const textParam = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+  // `search` matches name or email; `name` and `email` filter their own column.
+  const search = textParam(req.query.search);
+  const name = textParam(req.query.name);
+  const email = textParam(req.query.email);
   const pageNum = parseInt(page, 10) || 1;
   const limitNum = Math.min(parseInt(limit, 10) || 10, 100);
 
@@ -232,11 +237,13 @@ router.get('/payments', async (req, res) => {
   let payments;
   let total;
 
-  if (search) {
+  if (search || name || email) {
     payments = await Payment.for('internal').get(where);
 
-    const searchLower = search.toLowerCase();
-    payments = payments.filter((p) => p.user_name?.toLowerCase().includes(searchLower) || p.user_email?.toLowerCase().includes(searchLower));
+    const has = (value, text) => !text || Boolean(value?.toLowerCase().includes(text));
+    payments = payments.filter(
+      (p) => (!search || has(p.user_name, search) || has(p.user_email, search)) && has(p.user_name, name) && has(p.user_email, email),
+    );
 
     total = payments.length;
     const offset = (pageNum - 1) * limitNum;

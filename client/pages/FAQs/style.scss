@@ -533,16 +533,8 @@
       gap: 8px;
       font-size: 0.85rem;
     }
-    .faq-select {
-      width: 100%;
-      box-sizing: border-box;
-      padding: 10px 12px;
-      border: 1px solid var(--page-line);
-      border-radius: 8px;
-      background-color: var(--page-surface);
-      margin-bottom: 0;
-      color: var(--page-text);
-      font: inherit;
+    .faq-field .custom-input {
+      margin: 26px 0 0;
     }
     .faq-platform-field {
       display: block;
@@ -696,8 +688,7 @@
       }
     }
 
-    button:focus-visible,
-    select:focus-visible {
+    button:focus-visible {
       outline: 2px solid var(--button-color);
       outline-offset: 3px;
     }

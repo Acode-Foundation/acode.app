@@ -42,6 +42,7 @@ beforeEach(() => {
     get: async (_c, [, id]) => db.prepare('SELECT id FROM plugin WHERE user_id = ?').all(id),
   };
   calcEarnings = load('lib/calcEarnings.js', {
+    './pluginOwnership': { periods: (_userId, ids) => ({ whole: ids, partial: [] }) },
     moment,
     '../entities/plugin': plugins,
     '../entities/download': Download,
@@ -59,7 +60,7 @@ beforeEach(() => {
     '../entities/download': Download,
   });
   notifier = { success: vi.fn(), failure: vi.fn() };
-  const other = { delete: vi.fn(), deleteExpiredBefore: vi.fn() };
+  const other = { delete: vi.fn(), deleteExpiredBefore: vi.fn(), expireOld: vi.fn() };
   cleanDb = load('crons/cleanDb.js', {
     moment,
     '../entities/otp': other,
@@ -68,6 +69,7 @@ beforeEach(() => {
     '../entities/download': Download,
     '../entities/razorpayOrder': other,
     '../entities/purchaseOrder': other,
+    '../entities/pluginTransferRequest': other,
     '../lib/developerDashboard': { DOWNLOAD_RETENTION_DAYS: 91 },
     '../lib/cronNotifier': { createNotifier: () => notifier },
     '../lib/downloadHistory': history,

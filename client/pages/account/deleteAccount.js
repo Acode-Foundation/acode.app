@@ -14,12 +14,14 @@ export default function DeleteAccount({ user }) {
 
   return (
     <section className='delete-account'>
-      <h2>
-        <span className='icon warning' aria-hidden='true' /> Delete account
-      </h2>
-      <p>
-        Permanently delete your account and saved payment details. <strong>This cannot be undone.</strong>
-      </p>
+      <div className='card-head card-head--danger'>
+        <h2>
+          <span className='icon warning' aria-hidden='true' /> Delete account
+        </h2>
+        <p>
+          Permanently delete your account and saved payment details. <strong>This cannot be undone.</strong>
+        </p>
+      </div>
       <details>
         <summary>What happens to my data?</summary>
         <p>

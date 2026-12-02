@@ -245,6 +245,116 @@
     }
   }
 
+  // ── Plugin transfer requests ────────────────────────────────
+  .transfer-requests {
+    margin-top: 16px;
+
+    :where(a) {
+      margin: 0;
+      font-size: inherit;
+    }
+  }
+
+  .transfer-requests-card {
+    padding: 20px;
+    background-color: var(--dash-surface);
+    border: 1px solid var(--dash-line);
+    border-radius: var(--dash-radius);
+
+    &.has-incoming {
+      border-color: color-mix(in srgb, var(--dash-accent) 45%, transparent);
+      background: linear-gradient(color-mix(in srgb, var(--dash-accent) 7%, transparent), transparent), var(--dash-surface);
+    }
+
+    .card-head {
+      margin-bottom: 14px;
+
+      h2 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 1.05rem;
+      }
+
+      .icon {
+        color: var(--dash-accent);
+        font-size: 20px;
+      }
+    }
+
+    ul {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+  }
+
+  .transfer-request {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--dash-line);
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.03);
+
+    &.is-highlighted {
+      border-color: var(--dash-accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--dash-accent) 25%, transparent);
+    }
+
+    @media screen and (max-width: 600px) {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+  }
+
+  .transfer-request-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+
+    strong {
+      font-size: 0.92rem;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
+    a {
+      color: var(--dash-accent);
+    }
+
+    small {
+      color: var(--dash-muted);
+      font-size: 0.8rem;
+      line-height: 1.5;
+    }
+  }
+
+  .transfer-request-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: 8px;
+
+    .action {
+      max-width: none;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    @media screen and (max-width: 600px) {
+      .action {
+        flex: 1;
+      }
+    }
+  }
+
   // ── Dashboard ───────────────────────────────────────────────
   .dev-dashboard {
     min-width: 0;

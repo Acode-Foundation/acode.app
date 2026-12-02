@@ -5,6 +5,7 @@ const calcEarnings = require('./calcEarnings');
 const downloadHistory = require('./downloadHistory');
 const downloadReport = require('./downloadGr');
 const earningsReview = require('./earningsReview');
+const pluginOwnership = require('./pluginOwnership');
 const PurchaseOrder = require('../entities/purchaseOrder');
 const updateEarnings = require('./updateEarnings');
 
@@ -72,23 +73,32 @@ async function loadReports(year, month) {
   return [...report, ...previousReport];
 }
 
-// The same orders that calcEarnings pays. Older databases store the state as text, such as '0.0'.
+// The same orders that calcEarnings pays, split at ownership transfers like it does.
+// Older databases store the state as text, such as '0.0'.
 function hasGoogleOrders(userId, year, month) {
-  const start = moment({ year, month });
+  const start = moment({ year, month }).format('YYYY-MM-DD');
+  const end = moment({ year, month }).add(1, 'month').format('YYYY-MM-DD');
+  const current = db
+    .prepare('SELECT id FROM plugin WHERE user_id = ?')
+    .all(userId)
+    .map((plugin) => plugin.id);
+  const { whole, partial } = pluginOwnership.periods(userId, current, start, end);
+
+  const owned = [];
+  const values = [];
+  if (whole.length) {
+    owned.push(`(plugin_id IN (${whole.map(() => '?').join(', ')}) AND created_at >= ? AND created_at < ?)`);
+    values.push(...whole, start, end);
+  }
+  for (const { pluginId, from, to } of partial) {
+    owned.push('(plugin_id = ? AND created_at >= ? AND created_at < ?)');
+    values.push(pluginId, from, to);
+  }
+  if (!owned.length) return false;
+
   const order = db
-    .prepare(
-      `SELECT 1 FROM purchase_order
-       WHERE plugin_id IN (SELECT id FROM plugin WHERE user_id = ?) AND created_at >= ? AND created_at < ?
-         AND provider IS NOT ? AND CAST(state AS REAL) = ?
-       LIMIT 1`,
-    )
-    .get(
-      userId,
-      start.format('YYYY-MM-DD'),
-      start.clone().add(1, 'month').format('YYYY-MM-DD'),
-      PurchaseOrder.PROVIDER_RAZORPAY,
-      PurchaseOrder.STATE_PURCHASED,
-    );
+    .prepare(`SELECT 1 FROM purchase_order WHERE (${owned.join(' OR ')}) AND provider IS NOT ? AND CAST(state AS REAL) = ? LIMIT 1`)
+    .get(...values, PurchaseOrder.PROVIDER_RAZORPAY, PurchaseOrder.STATE_PURCHASED);
   return Boolean(order);
 }
 

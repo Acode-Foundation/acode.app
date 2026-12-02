@@ -114,6 +114,41 @@
 }
 
 .custom-input {
+  // Locked fields look locked, like the rest of the app's disabled controls. Only the control itself:
+  // a select's placeholder <option> is disabled too.
+  &:has(:is(input, select, textarea):disabled) {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  &.select {
+    select {
+      width: 100%;
+      height: 40px;
+      margin: 0;
+      padding: 0 36px 0 10px;
+      color: #fff;
+      background-color: transparent;
+      border: none;
+      font: inherit;
+      outline: none;
+
+      // The empty placeholder option reads as a hint, not a value.
+      &:invalid,
+      &:has(option[value='']:checked) {
+        color: var(--page-muted, rgba(241, 242, 244, 0.64));
+      }
+    }
+
+    // A select always shows something, so its label stays above it.
+    .label {
+      transform: translateY(-20px) scale(0.8);
+      background-color: #1c1f27;
+      color: var(--page-muted, rgba(241, 242, 244, 0.64));
+      pointer-events: none;
+    }
+  }
+
   &.hidden {
     display: none !important;
   }

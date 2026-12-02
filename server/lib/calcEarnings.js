@@ -5,6 +5,7 @@ const UserEarnings = require('../entities/userEarnings');
 const PurchaseOrder = require('../entities/purchaseOrder');
 const RazorpayOrder = require('../entities/razorpayOrder');
 const earningsReview = require('./earningsReview');
+const pluginOwnership = require('./pluginOwnership');
 
 function normalizeOrderId(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -39,12 +40,21 @@ function indexReport(report) {
  */
 async function fromPaidPlugins(year, month, user, report) {
   const { monthStart, nextMonthStart } = getDate(year, month);
-  const plugins = await Plugin.for('internal').get([Plugin.ID], [Plugin.USER_ID, user.id]);
+  const { whole, partial } = await ownedPeriods(user, monthStart, nextMonthStart);
   const orders = await PurchaseOrder.for('internal').get([
-    [PurchaseOrder.PLUGIN_ID, plugins.map((p) => p.id)],
+    [PurchaseOrder.PLUGIN_ID, whole],
     [PurchaseOrder.CREATED_AT, monthStart, '>='],
     [PurchaseOrder.CREATED_AT, nextMonthStart, '<'],
   ]);
+  for (const { pluginId, from, to } of partial) {
+    orders.push(
+      ...(await PurchaseOrder.for('internal').get([
+        [PurchaseOrder.PLUGIN_ID, pluginId],
+        [PurchaseOrder.CREATED_AT, from, '>='],
+        [PurchaseOrder.CREATED_AT, to, '<'],
+      ])),
+    );
+  }
 
   const reportAmounts = report instanceof Map ? report : indexReport(report || []);
   // Validate this developer's payable orders before updating any of their amounts.
@@ -148,13 +158,21 @@ async function fromPaidPlugins(year, month, user, report) {
  */
 async function fromDownloads(year, month, user) {
   const { monthStart, nextMonthStart } = getDate(year, month);
-  const plugins = await Plugin.for('internal').get([Plugin.ID], [Plugin.USER_ID, user.id]);
-  const downloads = await Download.count([
-    [Download.PLUGIN_ID, plugins.map((p) => p.id)],
+  const { whole, partial } = await ownedPeriods(user, monthStart, nextMonthStart);
+  let downloads = await Download.count([
+    [Download.PLUGIN_ID, whole],
     [Download.CREATED_AT, monthStart, '>='],
     [Download.CREATED_AT, nextMonthStart, '<'],
     [Download.PACKAGE_NAME, 'com.foxdebug.acodefree'],
   ]);
+  for (const { pluginId, from, to } of partial) {
+    downloads += await Download.count([
+      [Download.PLUGIN_ID, pluginId],
+      [Download.CREATED_AT, from, '>='],
+      [Download.CREATED_AT, to, '<'],
+      [Download.PACKAGE_NAME, 'com.foxdebug.acodefree'],
+    ]);
+  }
 
   // INR 12 per 1000 downloads
   return Math.round(downloads * 0.012 * 100) / 100;
@@ -242,6 +260,22 @@ async function unpaid(user, year, month) {
  * @param {number} month month (0-11)
  * @returns {{monthStart: string, nextMonthStart: string}}
  */
+/**
+ * The developer's plugins in a month, split at ownership transfers so each sale goes to the owner at that time.
+ * @param {object} user
+ * @param {string} start
+ * @param {string} end
+ */
+async function ownedPeriods(user, start, end) {
+  const plugins = await Plugin.for('internal').get([Plugin.ID], [Plugin.USER_ID, user.id]);
+  return pluginOwnership.periods(
+    user.id,
+    plugins.map((p) => p.id),
+    start,
+    end,
+  );
+}
+
 function getDate(year, month) {
   const date = moment({ month, year });
   const monthStart = date.startOf('month').format('YYYY-MM-DD');

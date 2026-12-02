@@ -50,7 +50,16 @@ beforeEach(() => {
     Reactive,
     moment,
     createRefreshButton,
-    Input: (props) => tag('input', props),
+    Input: ({ type, options, label: _label, ...props }) => {
+      if (type !== 'select') return tag('input', { type, ...props });
+      const field = tag(
+        'select',
+        props,
+        (options || []).map((option) => tag('option', { value: option.value, textContent: option.label })),
+      );
+      if (props.value != null) field.value = props.value;
+      return field;
+    },
     clickHandler: vi.fn(),
     AbortController,
     console,
