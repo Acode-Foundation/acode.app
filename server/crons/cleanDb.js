@@ -7,6 +7,7 @@ const Download = require('../entities/download');
 const RazorpayOrder = require('../entities/razorpayOrder');
 const Order = require('../entities/purchaseOrder');
 const PluginTransferRequest = require('../entities/pluginTransferRequest');
+const PluginTransferRefusal = require('../entities/pluginTransferRefusal');
 const { createNotifier } = require('../lib/cronNotifier');
 const { DOWNLOAD_RETENTION_DAYS } = require('../lib/developerDashboard');
 const downloadHistory = require('../lib/downloadHistory');
@@ -56,7 +57,8 @@ async function cleanRazorpayOrders() {
 
 async function expireTransferRequests() {
   PluginTransferRequest.expireOld();
-  console.log('Expired unanswered plugin transfer requests');
+  PluginTransferRefusal.deleteOld();
+  console.log('Expired unanswered plugin transfer requests and old refused addresses');
 }
 
 async function cleanDb() {

@@ -107,6 +107,7 @@ beforeEach(() => {
     '../entities/pluginScan': {},
     '../entities/pluginTransfer': {},
     '../entities/pluginTransferRequest': {},
+    '../entities/pluginTransferRefusal': {},
     '../entities/apiKey': apiKeyEntity,
     '../badWords.json': [],
     '../lib/helpers': helpers,

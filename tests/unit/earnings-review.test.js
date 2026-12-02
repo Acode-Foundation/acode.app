@@ -108,6 +108,7 @@ beforeEach(async () => {
     '../entities/pluginScan': {},
     '../entities/pluginTransfer': {},
     '../entities/pluginTransferRequest': {},
+    '../entities/pluginTransferRefusal': {},
     '../../shared/verification': { RECENT_DOWNLOAD_DAYS: 30 },
   });
   dashboard = (date) =>

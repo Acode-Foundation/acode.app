@@ -102,6 +102,7 @@ beforeEach(() => {
       DAILY_LIMIT: 5,
       DECLINE_COOLDOWN: '-7 days',
     },
+    '../entities/pluginTransferRefusal': loadRefusals(),
     '../entities/apiKey': {},
     '../badWords.json': [],
     '../lib/helpers': helpers,
@@ -148,6 +149,22 @@ beforeEach(() => {
 });
 
 afterEach(() => db.close());
+
+// The real entity, with its table created in the test database.
+function loadRefusals() {
+  const module = { exports: {} };
+  const file = path.resolve(import.meta.dirname, '../../server/entities/pluginTransferRefusal.js');
+  class Entity {
+    constructor(table) {
+      db.exec(table);
+    }
+  }
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
+    module,
+    require: (name) => ({ './entity': Entity, '../lib/db': db })[name],
+  });
+  return module.exports;
+}
 
 function loadOwnership() {
   const module = { exports: {} };
@@ -278,6 +295,83 @@ describe('plugin transfer request', () => {
       ['expired', 2],
       ['pending', 3],
     ]);
+  });
+});
+
+describe('plugin transfer requests to unknown addresses', () => {
+  const unknown = { email: 'nobody@example.com', agreed: true };
+  const answers = async () => {
+    const known = await transfer();
+    const missing = await transfer(unknown);
+    return [
+      [known.statusCode, known.send.mock.calls[0][0].error],
+      [missing.statusCode, missing.send.mock.calls[0][0].error],
+    ];
+  };
+
+  it.each([
+    [
+      'the daily limit is reached',
+      () => {
+        const insert = db.prepare(
+          "INSERT INTO plugin_transfer_request (plugin_id, from_user_id, to_user_id, agreement_version, status, expires_at) VALUES ('acode.old', 1, 3, 'v', 'cancelled', datetime('now', '+7 days'))",
+        );
+        for (let i = 0; i < 5; i += 1) insert.run();
+      },
+    ],
+    [
+      'a request is already waiting',
+      () =>
+        db
+          .prepare(
+            "INSERT INTO plugin_transfer_request (plugin_id, from_user_id, to_user_id, agreement_version, expires_at) VALUES ('acode.test', 1, 3, 'v', datetime('now', '+7 days'))",
+          )
+          .run(),
+    ],
+    ['an update is waiting for review', () => db.prepare("INSERT INTO plugin_scan (plugin_id, status) VALUES ('acode.test', 'pending')").run()],
+    [
+      'the owner has earnings under review',
+      () => {
+        holds[1] = [{ year: 2026, month: 10, code: 'INVALID_GOOGLE_REPORT' }];
+      },
+    ],
+  ])('answers the same for registered and unknown addresses when %s', async (_case, block) => {
+    block();
+    const [known, missing] = await answers();
+    expect(missing).toEqual(known);
+    expect(known[0]).not.toBe(400);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('refused transfer addresses', () => {
+  const unknown = { email: 'nobody@example.com', agreed: true };
+  const refusals = () => db.prepare('SELECT COUNT(*) AS count FROM plugin_transfer_refusal').get().count;
+
+  it('counts only addresses that cannot receive a transfer', async () => {
+    expect((await transfer({ email: 'nobody@example.com' })).statusCode).toBe(400);
+    expect((await transfer({ agreed: true })).statusCode).toBe(400);
+    expect(refusals()).toBe(0);
+    expect((await transfer(unknown)).statusCode).toBe(400);
+    expect((await transfer({ email: 'owner@example.com', agreed: true })).statusCode).toBe(400);
+    expect(refusals()).toBe(2);
+  });
+
+  it('stops after 10 in a day, for every address, and says how long to wait', async () => {
+    for (let i = 0; i < 10; i += 1) expect((await transfer(unknown)).statusCode).toBe(400);
+    for (const body of [unknown, { email: 'recipient@example.com', agreed: true }]) {
+      const res = await transfer(body);
+      expect(res.statusCode).toBe(429);
+      expect(res.send.mock.calls[0][0].error).toMatch(/try again in about 24 hours/);
+    }
+    expect(requests()).toEqual([]);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('allows another address once the oldest refusal is a day old', async () => {
+    for (let i = 0; i < 10; i += 1) await transfer(unknown);
+    db.prepare("UPDATE plugin_transfer_refusal SET created_at = datetime('now', '-25 hours') WHERE id = 1").run();
+    expect((await transfer()).statusCode).toBe(200);
   });
 });
 

@@ -12,6 +12,7 @@ const Download = require('../entities/download');
 const PluginScan = require('../entities/pluginScan');
 const PluginTransfer = require('../entities/pluginTransfer');
 const PluginTransferRequest = require('../entities/pluginTransferRequest');
+const PluginTransferRefusal = require('../entities/pluginTransferRefusal');
 const ApiKey = require('../entities/apiKey');
 const badWords = require('../badWords.json');
 const { getLoggedInUser, getWebLoggedInUser, getPluginSKU, detectUserCurrency, formatAmount } = require('../lib/helpers');
@@ -1526,13 +1527,8 @@ router.post('/:id/transfer', pluginTransferLimiter, async (req, res) => {
       return;
     }
 
-    // One message for every unusable address, so the form never reveals whether an email has an account.
-    const recipient = db.prepare(`SELECT id, name, email FROM user WHERE lower(email) = lower(?) AND role != 'deleted'`).get(email);
-    if (!recipient || recipient.id === user.id) {
-      res.status(400).send({ error: 'This plugin cannot be transferred to that email address. Use the email of another active Acode account.' });
-      return;
-    }
-
+    // Every check that doesn't depend on the address comes before looking it up. Otherwise a blocked plugin
+    // would answer differently for registered and unknown addresses without sending or counting anything.
     if (hasWaitingUpdate(plugin.id)) {
       res.status(409).send({ error: WAITING_UPDATE_ERROR });
       return;
@@ -1549,6 +1545,27 @@ router.post('/:id/transfer', pluginTransferLimiter, async (req, res) => {
       .get(user.id).count;
     if (sentToday >= PluginTransferRequest.DAILY_LIMIT) {
       res.status(429).send({ error: `You can send up to ${PluginTransferRequest.DAILY_LIMIT} transfer requests in 24 hours. Try again later.` });
+      return;
+    }
+    if (activePendingRequest(plugin.id)) {
+      res.status(409).send({ error: PENDING_REQUEST_ERROR });
+      return;
+    }
+    // Refused addresses are capped too, so the form can't be used to test emails one after another.
+    const blockedUntil = PluginTransferRefusal.blockedUntil(user.id);
+    if (blockedUntil) {
+      const hours = Math.max(1, Math.ceil((Date.parse(`${blockedUntil.replace(' ', 'T')}Z`) - Date.now()) / 3600000));
+      res.status(429).send({
+        error: `Too many transfer requests to addresses that can't receive one. Check the new owner's email and try again in ${hours === 1 ? 'about an hour' : `about ${hours} hours`}.`,
+      });
+      return;
+    }
+
+    // One message for every unusable address, so the form never reveals whether an email has an account.
+    const recipient = db.prepare(`SELECT id, name, email FROM user WHERE lower(email) = lower(?) AND role != 'deleted'`).get(email);
+    if (!recipient || recipient.id === user.id) {
+      PluginTransferRefusal.record(user.id);
+      res.status(400).send({ error: 'This plugin cannot be transferred to that email address. Use the email of another active Acode account.' });
       return;
     }
     const declined = db
@@ -1591,7 +1608,7 @@ router.post('/:id/transfer', pluginTransferLimiter, async (req, res) => {
       return { requestId: Number(result.lastInsertRowid) };
     })();
     if (outcome.error === 'pending') {
-      res.status(409).send({ error: 'This plugin already has a transfer request waiting. Cancel it from your profile to send a new one.' });
+      res.status(409).send({ error: PENDING_REQUEST_ERROR });
       return;
     }
     if (outcome.error) {
@@ -1757,6 +1774,7 @@ router.post('/transfer-requests/:requestId/:action', pluginTransferLimiter, asyn
   }
 });
 
+const PENDING_REQUEST_ERROR = 'This plugin already has a transfer request waiting. Cancel it from your profile to send a new one.';
 const HELD_EARNINGS_ERROR = 'Your earnings are under review. Send the transfer after the review is complete.';
 const WAITING_UPDATE_ERROR = 'This plugin has an update waiting for review. Transfer it after the update is reviewed.';
 const SITE_URL = 'https://acode.app';
@@ -1766,6 +1784,15 @@ function hasWaitingUpdate(pluginId) {
     db
       .prepare('SELECT 1 FROM plugin_scan WHERE plugin_id = ? AND status IN (?, ?, ?) LIMIT 1')
       .get(pluginId, PluginScan.STATUS_PENDING, PluginScan.STATUS_APPROVING, PluginScan.STATUS_PUBLISHING),
+  );
+}
+
+/** Whether the plugin has a request that is still waiting for an answer and has not expired. */
+function activePendingRequest(pluginId) {
+  return Boolean(
+    db
+      .prepare(`SELECT 1 FROM plugin_transfer_request WHERE plugin_id = ? AND status = ? AND expires_at > datetime('now') LIMIT 1`)
+      .get(pluginId, PluginTransferRequest.STATUS_PENDING),
   );
 }
 
