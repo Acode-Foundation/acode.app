@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { transformFromAstSync, transformSync, types } from '@babel/core';
 import tag from 'html-tag-js';
 
-import { APP_STORE_URL, PLAY_STORE_CAMPAIGN_URL, TESTFLIGHT_URL } from '../../shared/appLinks';
+import { appStoreLink, playStoreLink, TESTFLIGHT_URL } from '../../shared/appLinks';
 
 // Render the real download components without starting the homepage's network requests.
 const names = new Set([
@@ -37,8 +37,8 @@ function renderDownloads(userAgent, maxTouchPoints = 0, iosSource = false) {
     tag,
     navigator: { userAgent, maxTouchPoints },
     isIOSSource: () => iosSource,
-    APP_STORE_URL,
-    PLAY_STORE_CAMPAIGN_URL,
+    appStoreLink,
+    playStoreLink,
     TESTFLIGHT_URL,
   });
   return { ...components, hero: components.HeroDownload({ platform: components.detectPlatform() }) };
@@ -52,7 +52,7 @@ it.each([
 ])('leads with the App Store for iOS visitors (%s, touch=%s, source=%s)', (...device) => {
   const { hero } = renderDownloads(...device);
   const button = hero.querySelector('a.home-btn');
-  expect(button.href).toBe(APP_STORE_URL);
+  expect(button.href).toBe(appStoreLink('home'));
   expect(button.textContent).toContain('Download on the App Store');
   expect(hero.textContent).not.toMatch(/coming soon/i);
   expect(hero.querySelector('[data-scroll-download]')).toBeNull();
@@ -64,7 +64,7 @@ it.each([
 
 it.each(['Android', 'Macintosh', 'Windows'])('keeps Google Play as the primary download for %s', (userAgent) => {
   const { hero } = renderDownloads(userAgent);
-  expect(hero.querySelector('a.home-btn').href).toContain('https://play.google.com/store/apps/details?id=com.foxdebug.acodefree');
+  expect(hero.querySelector('a.home-btn').href).toBe(playStoreLink('home'));
   expect(hero.querySelector('[data-scroll-download]').getAttribute('href')).toBe('#download');
   expect(hero.querySelector('.home-beta-link')).toBeNull();
 });

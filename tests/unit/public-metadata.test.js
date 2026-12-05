@@ -5,7 +5,7 @@ const path = require('node:path');
 const Handlebars = require('handlebars');
 const defaultOg = require('../../server/defaultOg.json');
 const { getMetadata } = require('../../server/routeMetadata');
-const { APP_STORE_APP_ID, APP_STORE_URL, PLAY_STORE_URL } = require('../../shared/appLinks');
+const { APP_STORE_APP_ID, appStoreLink, playStoreLink } = require('../../shared/appLinks');
 const { createProfileMetadata } = require('../../shared/metadataText');
 const {
   MAX_PLUGIN_DESCRIPTION_LENGTH,
@@ -207,7 +207,7 @@ describe('iOS landing pages', () => {
 
   it.each(iosPaths)('renders %s with matching metadata, iOS navigation and availability', (slug) => {
     const page = require(`../../server/landing-pages/${slug}.json`);
-    const context = createMetadataContext(defaultOg, { canonicalPath: page.path, origin: 'https://acode.app' });
+    const context = createMetadataContext(defaultOg, { canonicalPath: page.path, origin: 'https://acode.app', storeCampaign: slug });
     const html = template({ ...context, ...page });
     expect(html).toContain(`<title>${page.title}</title>`);
     expect(html).toContain(`<link rel="canonical" href="https://acode.app/${slug}"`);
@@ -219,7 +219,7 @@ describe('iOS landing pages', () => {
       expect(html).toContain(`href="${route}?src=ios"`);
       expect(html).not.toContain(`href="${route}"`);
     }
-    expect(html).toContain(`href="${APP_STORE_URL}" class="lan-cta-primary" target="_blank" rel="noopener"`);
+    expect(html).toContain(`href="${appStoreLink(slug)}" class="lan-cta-primary" target="_blank" rel="noopener"`);
     expect(html).toContain(`name="apple-itunes-app" content="app-id=${APP_STORE_APP_ID}"`);
     expect(html).toMatch(/class="lan-hero">[\s\S]*?Now available on the App Store for iPhone and iPad\.[\s\S]*?class="lan-cta"/);
     expect(html).not.toMatch(/play\.google|F-Droid|Coding on Android|Download Acode for Free/);
@@ -232,8 +232,8 @@ describe('iOS landing pages', () => {
 
   it('keeps Android downloads and registers every landing page exactly once', () => {
     const page = require('../../server/landing-pages/git-android.json');
-    const context = createMetadataContext(defaultOg, { canonicalPath: page.path, origin: 'https://acode.app' });
-    expect(template({ ...context, ...page })).toContain(`href="${PLAY_STORE_URL}" class="lan-cta-primary" target="_blank"`);
+    const context = createMetadataContext(defaultOg, { canonicalPath: page.path, origin: 'https://acode.app', storeCampaign: 'git-android' });
+    expect(template({ ...context, ...page })).toContain(`href="${playStoreLink('git-android')}" class="lan-cta-primary" target="_blank"`);
     const files = fs
       .readdirSync(path.resolve(__dirname, '../../server/landing-pages'))
       .filter((name) => name.endsWith('.json'))

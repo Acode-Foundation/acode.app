@@ -423,7 +423,7 @@ async function main() {
       res.header('Content-Type', 'text/html;charset=utf-8');
       res.send(
         renderLandingTemplate({
-          ...createMetadataContext(defaultOg, { canonicalPath, origin: PUBLIC_ORIGIN }),
+          ...createMetadataContext(defaultOg, { canonicalPath, origin: PUBLIC_ORIGIN, storeCampaign: landingPath }),
           ...pageData,
           pageSchema: pageData.pageSchema ? safeSchema(localizeStructuredData(pageData.pageSchema, PUBLIC_ORIGIN)) : null,
         }),

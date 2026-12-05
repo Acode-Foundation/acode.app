@@ -23,7 +23,7 @@
   "setupSteps": [
     {
       "title": "Install Acode",
-      "description": "Get Acode from <a href='https://play.google.com/store/apps/details?id=com.foxdebug.acodefree' target='_blank' rel='noopener'>Google Play</a> or <a href='https://www.f-droid.org/packages/com.foxdebug.acode/' target='_blank' rel='noopener'>F-Droid</a>."
+      "description": "Get Acode from <a href='https://play.google.com/store/apps/details?id=com.foxdebug.acodefree&referrer=utm_source%3Dacode.app%26utm_medium%3Dwebsite%26utm_campaign%3Dnodejs-android' target='_blank' rel='noopener'>Google Play</a> or <a href='https://www.f-droid.org/packages/com.foxdebug.acode/' target='_blank' rel='noopener'>F-Droid</a>."
     },
     { "title": "Open the Terminal", "description": "Tap the terminal icon. Alpine Linux will set up on first launch (~60 seconds)." },
     {
