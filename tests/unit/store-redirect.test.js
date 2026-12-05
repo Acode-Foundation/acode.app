@@ -1,5 +1,5 @@
 const storeRedirect = require('../../server/lib/storeRedirect');
-const { APP_STORE_URL, PLAY_STORE_URL } = require('../../shared/appLinks');
+const { appStoreLink, playStoreLink } = require('../../shared/appLinks');
 
 function request({ redirect = 'store', userAgent = '', platform } = {}) {
   const req = {
@@ -17,7 +17,7 @@ it.each([
   { platform: '"Android"', userAgent: 'Mozilla/5.0' },
 ])('redirects Android clients to the fixed Google Play listing: %j', (headers) => {
   const { res, next } = request(headers);
-  expect(res.redirect).toHaveBeenCalledWith(302, PLAY_STORE_URL);
+  expect(res.redirect).toHaveBeenCalledWith(302, playStoreLink('store_redirect'));
   expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
   expect(res.vary).toHaveBeenCalledWith('User-Agent');
   expect(res.vary).toHaveBeenCalledWith('Sec-CH-UA-Platform');
@@ -30,7 +30,7 @@ it.each([
   { platform: '"iOS"', userAgent: 'Mozilla/5.0' },
 ])('redirects iOS clients to the App Store listing: %j', (headers) => {
   const { res, next } = request(headers);
-  expect(res.redirect).toHaveBeenCalledWith(302, APP_STORE_URL);
+  expect(res.redirect).toHaveBeenCalledWith(302, appStoreLink('store_redirect'));
   expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
   expect(next).not.toHaveBeenCalled();
 });

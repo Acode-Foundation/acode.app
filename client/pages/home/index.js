@@ -11,7 +11,7 @@ import demoVideo from 'res/optimized/acode-demo-720.mp4';
 import posterSmall from 'res/optimized/acode-poster-480.webp';
 import posterMedium from 'res/optimized/acode-poster-800.webp';
 import demoPoster from 'res/optimized/acode-poster-1024.webp';
-import { APP_STORE_URL, PLAY_STORE_CAMPAIGN_URL, TESTFLIGHT_URL } from '../../../shared/appLinks';
+import { appStoreLink, playStoreLink, TESTFLIGHT_URL } from '../../../shared/appLinks';
 import { safeSponsorWebsite } from '../../../shared/sponsorWebsite';
 import { setupContributorRow } from './contributorRow';
 import FeatureSections from './featureSections';
@@ -24,8 +24,8 @@ const GITHUB_URL = 'https://github.com/acode-foundation/acode';
 const CONTRIBUTORS_URL = 'https://api.github.com/repos/acode-foundation/acode/contributors?per_page=30';
 
 const STORES = {
-  play: { name: 'Google Play', icon: 'googleplay', href: PLAY_STORE_CAMPAIGN_URL, detail: 'Android phones and tablets' },
-  appStore: { name: 'App Store', icon: 'app-store', href: APP_STORE_URL, detail: 'iPhone and iPad', action: 'Download on the' },
+  play: { name: 'Google Play', icon: 'googleplay', href: playStoreLink('home'), detail: 'Android phones and tablets' },
+  appStore: { name: 'App Store', icon: 'app-store', href: appStoreLink('home'), detail: 'iPhone and iPad', action: 'Download on the' },
   fdroid: { name: 'F-Droid', icon: 'f-droid', href: FDROID_URL, detail: 'Free and open-source build' },
   github: { name: 'GitHub', icon: 'github', href: `${GITHUB_URL}/releases`, detail: 'Releases and source code' },
 };

@@ -116,6 +116,7 @@ All entities extend Entity base class (server/entities/entity.js) for generic SQ
 - Admin dashboard with sales reports
 - Payout system for plugin authors
 - SEO: Server-rendered OG meta tags, sitemap, PWA manifest
+- Store attribution: links to the stores use `playStoreLink(campaign)` / `appStoreLink(campaign)` from `shared/appLinks.js` (Play `referrer` UTM tags; App Store `pt`/`ct`, with `APP_STORE_PROVIDER_TOKEN` taken from App Store Connect's campaign link generator). Campaigns: `home`, each landing page slug, `store_redirect`; Play links written into landing page JSON must match `playStoreLink(<slug>)` (tested). Keep the plain `PLAY_STORE_URL` / `APP_STORE_URL` for structured data.
 
 ## Environment Variables (.env)
 PORT, HOST, NODE_ENV, SALT, admin credentials, email SMTP, Razorpay keys (PG_KEY_ID, PG_KEY_SECRET), GitHub/Google OAuth credentials, earnings percentages, withdrawal minimums.

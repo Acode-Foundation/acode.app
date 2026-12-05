@@ -1,4 +1,4 @@
-const { APP_STORE_URL, PLAY_STORE_URL } = require('../../shared/appLinks');
+const { appStoreLink, playStoreLink } = require('../../shared/appLinks');
 
 module.exports = function storeRedirect(req, res, next) {
   if (req.query.redirect !== 'store') return next();
@@ -10,9 +10,9 @@ module.exports = function storeRedirect(req, res, next) {
   const platform = req.get('Sec-CH-UA-Platform');
   const userAgent = req.get('User-Agent') || '';
   const android = platform ? /^"?Android"?$/i.test(platform) : /\bAndroid\b/i.test(userAgent);
-  if (android) return res.redirect(302, PLAY_STORE_URL);
+  if (android) return res.redirect(302, playStoreLink('store_redirect'));
   // iPadOS reports a desktop Mac user agent by default, so only identifiable iOS devices redirect.
   const ios = platform ? /^"?iOS"?$/i.test(platform) : /\b(iPhone|iPad|iPod)\b/.test(userAgent);
-  if (ios) return res.redirect(302, APP_STORE_URL);
+  if (ios) return res.redirect(302, appStoreLink('store_redirect'));
   return next();
 };
