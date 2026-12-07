@@ -359,34 +359,56 @@ form {
   }
 }
 
-body.loading {
-  #main-header {
-    &::after {
-      content: '';
-      position: absolute;
-      bottom: -10px;
-      left: 0;
-      width: 50%;
-      height: 10px;
-      z-index: 1;
-      background-color: var(--button-color);
-      animation: header-loading 1s infinite;
-      transform-origin: right;
+// Page loading indicator: a hairline that glides along the header's bottom edge.
+// It is always present but invisible, so it can fade in (after a short delay,
+// so fast loads never flash) and fade out instead of popping.
+#main-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  background-color: rgba(52, 153, 254, 0.06);
+  background-image: linear-gradient(90deg,
+      rgba(52, 153, 254, 0) 0%,
+      rgba(52, 153, 254, 0.55) 35%,
+      rgba(130, 190, 255, 0.95) 50%,
+      rgba(52, 153, 254, 0.55) 65%,
+      rgba(52, 153, 254, 0) 100%);
+  background-repeat: no-repeat;
+  background-size: 40% 100%;
+  background-position: -66.7% 0;
+  filter: drop-shadow(0 0 4px rgba(52, 153, 254, 0.45));
+  transition: opacity 0.45s ease;
+  animation: header-loading 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  animation-play-state: paused;
+}
 
-      @keyframes header-loading {
-        0% {
-          transform: translateX(-100%) scaleX(0);
-        }
+body.loading #main-header::after {
+  opacity: 1;
+  transition-delay: 0.15s;
+  animation-play-state: running;
+}
 
-        50% {
-          transform: translateX(100%) scaleX(1);
-        }
+@keyframes header-loading {
+  from {
+    background-position: -66.7% 0;
+  }
 
-        100% {
-          transform: translateX(100%) scaleX(0);
-        }
-      }
-    }
+  to {
+    background-position: 166.7% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #main-header::after {
+    animation: none;
+    background-size: 100% 100%;
+    background-position: 0 0;
   }
 }
 
