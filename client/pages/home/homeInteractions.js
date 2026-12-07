@@ -110,7 +110,8 @@ export function setupHomeInteractions(page) {
   motion.addEventListener('change', onMotionChange);
   bind(page);
 
-  // Contributors, plugins, and sponsors mount asynchronously. Binding never animates them in.
+  // Contributors, plugins, and sponsors mount asynchronously, some inside sections that are
+  // already on the page, so watch the subtree. Binding never animates them in.
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       for (const node of record.addedNodes) {
@@ -118,7 +119,7 @@ export function setupHomeInteractions(page) {
       }
     }
   });
-  observer.observe(page, { childList: true });
+  observer.observe(page, { childList: true, subtree: true });
 
   return () => {
     stopped = true;

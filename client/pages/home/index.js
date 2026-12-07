@@ -159,7 +159,8 @@ export default function home() {
 
       <FeatureSections />
 
-      <div ref={contributorsMount} className='home-contributors-mount' />
+      {/* Rendered up front with the avatar row's height reserved, so the faces arriving later never shift the page. */}
+      <ContributorsSection mountRef={contributorsMount} />
       <div ref={pluginsMount} hidden />
       <div ref={sponsorsMount} hidden />
 
@@ -187,7 +188,7 @@ export default function home() {
   );
 
   setupHeroVideo(page.querySelector('.home-demo'), lifecycle.signal, { low: demoLow, high: demoVideo });
-  whenNear(page.querySelector('.home-contributors-mount'), () => loadContributors(contributorsMount, lifecycle.signal), lifecycle.signal);
+  whenNear(page.querySelector('.home-contributors'), () => loadContributors(contributorsMount, lifecycle.signal), lifecycle.signal);
   const disposeInteractions = setupHomeInteractions(page);
   const downloadLink = page.querySelector('[data-scroll-download]');
   downloadLink?.addEventListener(
@@ -385,12 +386,15 @@ async function loadSponsors(mount, signal) {
 }
 
 async function loadContributors(mount, signal) {
+  // Keep the heading and repo link; just drop the empty avatar row.
+  const dropFaces = () => mount.el?.querySelector('.home-contributors__faces')?.remove();
   try {
     const contributorList = await (await fetch(CONTRIBUTORS_URL, { signal })).json();
-    if (!Array.isArray(contributorList) || signal.aborted) return;
+    if (signal.aborted) return;
+    if (!Array.isArray(contributorList)) return dropFaces();
 
     const contributors = contributorList.filter((person) => person?.login && !person.login.includes('[bot]'));
-    if (!contributors.length) return;
+    if (!contributors.length) return dropFaces();
     const faces = (
       <div className='home-contributors__faces'>
         {contributors.map((person) => (
@@ -401,22 +405,28 @@ async function loadContributors(mount, signal) {
       </div>
     );
 
-    attach(
-      mount,
-      <div className='home-contributors'>
-        <h2>Built in the open.</h2>
-        <p>Acode is MIT-licensed. These are some of the people who ship it.</p>
-        {faces}
-        <a className='home-contributors__link' href={GITHUB_URL} target='_blank' rel='noopener'>
-          <span className='icon github' />
-          View the repo
-        </a>
-      </div>,
-    );
+    // Swap only the reserved row so the heading and repo link (and any focus on it) stay put.
+    const placeholder = mount.el?.querySelector('.home-contributors__faces');
+    if (!placeholder) return;
+    placeholder.replaceWith(faces);
     setupContributorRow(faces, signal);
   } catch {
-    // ignore
+    if (!signal.aborted) dropFaces();
   }
+}
+
+function ContributorsSection({ mountRef }) {
+  return (
+    <div ref={mountRef} className='home-contributors'>
+      <h2>Built in the open.</h2>
+      <p>Acode is MIT-licensed. These are some of the people who ship it.</p>
+      <div className='home-contributors__faces' aria-hidden='true' />
+      <a className='home-contributors__link' href={GITHUB_URL} target='_blank' rel='noopener'>
+        <span className='icon github' />
+        View the repo
+      </a>
+    </div>
+  );
 }
 
 function avatarUrl(url) {

@@ -607,25 +607,32 @@ header {
         background-color: rgba(255, 255, 255, 0.06);
       }
 
+      // Quiet amber tint: easy to find, but no louder than the page's main actions.
       &.get-pro-btn {
-        background: #f59e0b;
-        color: #111216;
-        font-weight: 600;
+        background: rgba(245, 158, 11, 0.08);
+        border: 1px solid rgba(245, 158, 11, 0.28);
+        color: #f6c86b;
+        font-weight: 500;
         font-size: 0.8rem;
         border-radius: 999px;
         padding: 0 12px;
-        gap: 4px;
+        gap: 5px;
         margin: 0 8px 0 4px;
         justify-content: center;
         height: 30px;
+        box-sizing: border-box;
+        transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 
         .icon {
-          font-size: 0.85rem;
+          font-size: 0.8rem;
           margin: 0;
+          color: #f59e0b;
         }
 
         &:hover {
-          background: #fbbf24;
+          background: rgba(245, 158, 11, 0.14);
+          border-color: rgba(245, 158, 11, 0.45);
+          color: #fcd38a;
         }
       }
     }
