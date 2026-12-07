@@ -405,19 +405,22 @@ async function loadContributors(mount, signal) {
       </div>
     );
 
-    attach(mount, <ContributorsSection faces={faces} />);
+    // Swap only the reserved row so the heading and repo link (and any focus on it) stay put.
+    const placeholder = mount.el?.querySelector('.home-contributors__faces');
+    if (!placeholder) return;
+    placeholder.replaceWith(faces);
     setupContributorRow(faces, signal);
   } catch {
     if (!signal.aborted) dropFaces();
   }
 }
 
-function ContributorsSection({ mountRef, faces }) {
+function ContributorsSection({ mountRef }) {
   return (
     <div ref={mountRef} className='home-contributors'>
       <h2>Built in the open.</h2>
       <p>Acode is MIT-licensed. These are some of the people who ship it.</p>
-      {faces || <div className='home-contributors__faces' aria-hidden='true' />}
+      <div className='home-contributors__faces' aria-hidden='true' />
       <a className='home-contributors__link' href={GITHUB_URL} target='_blank' rel='noopener'>
         <span className='icon github' />
         View the repo

@@ -1712,7 +1712,7 @@
   @media (prefers-reduced-motion: reduce) {
     .home-hero,
     .home-gallery,
-    .home-contributors__faces,
+    .home-contributors__faces:not(:empty),
     .home-contributors__faces a {
       animation: none;
       transition: none;
