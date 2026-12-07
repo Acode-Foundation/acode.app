@@ -1087,10 +1087,17 @@
       justify-content: center;
       margin-top: 1.75rem;
       padding: 10px 10px 10px 20px;
+      // Reserve the avatar row (40px faces + padding) before GitHub responds.
+      box-sizing: border-box;
+      min-height: 60px;
       width: 100%;
       max-width: 100%;
       overflow: hidden;
       isolation: isolate;
+
+      &:not(:empty) {
+        animation: home-faces-in 0.5s ease both;
+      }
 
       a {
         &[hidden] { display: none; }
@@ -1141,6 +1148,16 @@
       &:hover {
         color: #fff;
       }
+    }
+  }
+
+  @keyframes home-faces-in {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
     }
   }
 
@@ -1681,6 +1698,10 @@
       }
     }
 
+    .home-contributors__faces {
+      min-height: 54px;
+    }
+
     .home-contributors__faces a {
       width: 34px;
       height: 34px;
@@ -1691,6 +1712,7 @@
   @media (prefers-reduced-motion: reduce) {
     .home-hero,
     .home-gallery,
+    .home-contributors__faces,
     .home-contributors__faces a {
       animation: none;
       transition: none;
