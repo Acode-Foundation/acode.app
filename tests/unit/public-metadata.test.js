@@ -48,6 +48,13 @@ describe('public metadata origins', () => {
     expect(context.canonical_url).toBe('https://acode.app/plugins');
     expect(context.image_url).toBe('https://acode.app/og/default.png');
   });
+
+  it.each(['//other.example/x', '/\\other.example/x', '///other.example/x'])('keeps %s on the configured origin', (requestPath) => {
+    const context = createMetadataContext(defaultOg, { canonicalPath: requestPath, imagePath: requestPath, origin: 'https://dev.acode.app' });
+
+    expect(context.canonical_url).toBe('https://dev.acode.app/other.example/x');
+    expect(context.image_url).toBe('https://dev.acode.app/other.example/x');
+  });
 });
 
 describe('server-rendered metadata', () => {
