@@ -15,7 +15,8 @@ function getPublicOrigin(host = process.env.HOST) {
 }
 
 function publicUrl(pathname, origin = getPublicOrigin()) {
-  return new URL(pathname, `${getPublicOrigin(origin)}/`).href;
+  // A path like `//host/x` or `/\host/x` would otherwise resolve to another host.
+  return new URL(pathname.replace(/^[/\\]+/, '/'), `${getPublicOrigin(origin)}/`).href;
 }
 
 function createMetadataContext(metadata, { canonicalPath, imagePath, origin = getPublicOrigin(), storeCampaign = 'website' }) {

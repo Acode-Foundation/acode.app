@@ -96,6 +96,8 @@ All under /api prefix:
 
 Other routes: /oauth/* (OAuth callbacks), /schema/:type/v:version.json (JSON schemas), /plugin/:id (server-rendered plugin page), /plugin-icon/:id (plugin icon PNG)
 
+`/.well-known/assetlinks.json` always associates `acode.app` with `com.foxdebug.acodefree`. The paid package (`com.foxdebug.acode`) is included only when `ACODE_PAID_APP_LINKS_ENABLED=true`. Keep this unset while rolling out the Android HTTP(S) routing fix: older paid releases claim every site path and reject web URLs as files, and Digital Asset Links cannot select by app version. Enabling the flag is an explicit rollout decision with remaining old-client impact; deploying this server change alone must not activate the paid association. Keep each package's Play App Signing SHA-256 fingerprint from Play Console; the two apps have different certificates.
+
 ## Database Tables (SQLite)
 user, plugin, plugin_scan, plugin_transfer, plugin_transfer_request, plugin_transfer_refusal, comment, login, otp, payment, payment_method, purchase_order, download, sponsor, user_earnings, app_config
 

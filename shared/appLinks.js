@@ -23,7 +23,7 @@ function playStoreLink(campaign) {
  */
 function appStoreLink(campaign) {
   if (!APP_STORE_PROVIDER_TOKEN) return APP_STORE_URL;
-  const params = new URLSearchParams({ pt: APP_STORE_PROVIDER_TOKEN, ct: campaign.slice(0, 40), mt: '8' });
+  const params = new URLSearchParams({ pt: APP_STORE_PROVIDER_TOKEN, ct: String(campaign).slice(0, 40), mt: '8' });
   return `${APP_STORE_URL}?${params}`;
 }
 

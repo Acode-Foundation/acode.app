@@ -262,7 +262,7 @@ async function main() {
   app.use('/oauth', oauth);
 
   app.get('/.well-known/assetlinks.json', (_req, res) => {
-    res.send([
+    const links = [
       {
         relation: ['delegate_permission/common.handle_all_urls'],
         target: {
@@ -271,7 +271,19 @@ async function main() {
           sha256_cert_fingerprints: ['12:66:9B:CA:68:91:87:C3:2A:49:ED:9B:5B:06:3A:06:0E:5B:67:75:34:50:4F:46:DC:DA:A0:AF:71:90:CB:93'],
         },
       },
-    ]);
+    ];
+    // Older paid releases claim the whole domain but cannot route HTTP(S) intents.
+    if (process.env.ACODE_PAID_APP_LINKS_ENABLED === 'true') {
+      links.push({
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'com.foxdebug.acode',
+          sha256_cert_fingerprints: ['54:9A:96:D1:21:72:ED:D5:46:58:BF:4D:32:51:10:5F:5E:A6:6F:31:B0:4A:01:20:12:B3:5C:8A:85:AE:B5:65'],
+        },
+      });
+    }
+    res.send(links);
   });
 
   app.get('/.well-known/apple-developer-merchantid-domain-association', (_req, res) => {
