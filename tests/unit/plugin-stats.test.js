@@ -281,6 +281,7 @@ it.each(['getPublicStats', 'getPublicOgData'])('requires approved status and bin
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     module,
     require(name) {
+      if (name === '../lib/pluginPreinstalls') return { publicTotals: (rows) => rows };
       if (name !== './entity') throw new Error(`Unmocked import: ${name}`);
       return Entity;
     },
