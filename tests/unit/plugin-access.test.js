@@ -7,7 +7,7 @@ import JSZip from 'jszip';
 import moment from 'moment';
 import * as apiKeyLib from '../../server/lib/apiKey';
 import * as googlePurchaseLib from '../../server/lib/googlePurchase';
-import { createKeyedLock } from '../../server/lib/pluginScanner';
+import * as pluginScanner from '../../server/lib/pluginScanner';
 import * as pluginSearch from '../../server/lib/pluginSearch';
 import * as repositoryUrl from '../../shared/repositoryUrl';
 
@@ -17,6 +17,7 @@ const paidPlugin = { id: 'test.plugin', sku: 'plugin_test', price: 100, user_id:
 let plugin;
 let order;
 let download;
+let preinstalls;
 let helpers;
 let googlePurchase;
 let razorpayPayment;
@@ -25,16 +26,26 @@ let apiKeyAuth;
 let sendEmail;
 let apiKeyEntity;
 let checkGooglePurchaseAccounting;
+let scanUpload;
+let savedScan;
+let stagedZip;
 
 beforeEach(() => {
   checkGooglePurchaseAccounting = vi.fn().mockResolvedValue();
   apiKeyAuth = null;
   sendEmail = vi.fn().mockResolvedValue();
   apiKeyEntity = { addPlugin: vi.fn().mockReturnValue(true) };
+  scanUpload = vi.fn().mockResolvedValue({ report: { verdict: { recommendation: 'pass' } } });
+  savedScan = null;
+  stagedZip = null;
+  preinstalls = { manifest: vi.fn(), record: vi.fn(), publicTotals: (rows) => rows };
   plugin = {
     ID: 'id',
     NAME: 'name',
     PRICE: 'price',
+    VERSION: 'version',
+    MIN_VERSION_CODE: 'min_version_code',
+    DESCRIPTION: 'description',
     AUTHOR: 'author',
     USER_ID: 'user_id',
     STATUS: 'status',
@@ -93,18 +104,38 @@ beforeEach(() => {
   });
   razorpayPayment = vi.fn().mockResolvedValue({ status: 'captured' });
   const dependencies = {
-    'node:crypto': {},
-    'node:fs': { promises: { writeFile: vi.fn() } },
+    'node:crypto': { randomUUID: () => 'test' },
+    'node:fs': {
+      existsSync: (file) => file.endsWith('.zip') && !!stagedZip,
+      promises: {
+        mkdir: vi.fn(),
+        rename: vi.fn(),
+        rm: async () => {},
+        writeFile: (file, bytes) => {
+          if (file.endsWith('.upload')) stagedZip = bytes;
+        },
+        readFile: async () => stagedZip,
+      },
+    },
     'node:path': path,
     jszip: JSZip,
     moment,
     express: { Router },
     googleapis: { google: { androidpublisher: () => ({ purchases: { products: { get: googlePurchase } } }) } },
     '../entities/plugin': plugin,
-    '../entities/user': {},
+    '../entities/user': { get: async () => [] },
     '../entities/purchaseOrder': order,
     '../entities/download': download,
-    '../entities/pluginScan': {},
+    '../entities/pluginScan': {
+      PLUGIN_ID: 'plugin_id',
+      VERSION: 'version',
+      CHANGES: 'changes',
+      ZIP_SHA256: 'zip_sha256',
+      STATUS: 'status',
+      STATUS_PENDING: 'pending',
+      get: async () => [savedScan],
+      update: async () => {},
+    },
     '../entities/pluginTransfer': {},
     '../entities/pluginTransferRequest': {},
     '../entities/pluginTransferRefusal': {},
@@ -119,15 +150,35 @@ beforeEach(() => {
     '../lib/googlePurchase': googlePurchaseLib,
     '../lib/checkGooglePurchaseAccounting': checkGooglePurchaseAccounting,
     '../lib/modeRegex': {},
-    '../lib/pluginScanner': { createKeyedLock, fileInDir: (dir, name) => path.join(dir, name) },
-    '../lib/db': {},
+    '../lib/pluginScanner': {
+      ...pluginScanner,
+      scanUpload,
+      supersedePendingScans: () => [],
+      transitionScan: () => true,
+      replaceWithRollback: ({ commit }) => commit(),
+    },
+    '../lib/db': {
+      prepare(sql) {
+        if (sql.startsWith('SELECT 1 FROM plugin ')) return { get: () => true };
+        if (!sql.startsWith('INSERT INTO plugin_scan ')) throw new Error('Unexpected storage access');
+        return {
+          run(row) {
+            savedScan = { id: 1, ...row };
+            return { lastInsertRowid: 1 };
+          },
+        };
+      },
+    },
     '../lib/earningsReview': { list: async () => [] },
     '../lib/updateEarnings': { isRunning: () => false },
     '../lib/pluginOwnership': { periods: (_userId, ids) => ({ whole: ids, partial: [] }) },
     '../lib/pluginLicense': { LICENSES: [], normalizeLicense: (license) => license },
     '../lib/pluginSearch': pluginSearch,
+    '../lib/pluginPreinstalls': preinstalls,
     '../../shared/repositoryUrl': repositoryUrl,
     '../lib/rateLimits': {
+      preinstallManifestLimiter: (_req, _res, next) => next(),
+      preinstallReceiptLimiter: (_req, _res, next) => next(),
       pluginUploadLimiter: (_req, _res, next) => next(),
       pluginAdminLimiter: (_req, _res, next) => next(),
       pluginScanReadLimiter: (_req, _res, next) => next(),
@@ -1008,6 +1059,40 @@ describe('publishing with an API key', () => {
     expect(helpers.getWebLoggedInUser).not.toHaveBeenCalled();
   });
 
+  it.each(['pass', 'review', 'legacy review'])('publishes the minimum Acode build with the ZIP after a %s scan', async (scan) => {
+    apiKeyAuth = keyFor([paidPlugin.id]);
+    plugin.update = vi.fn();
+    if (scan !== 'pass') scanUpload.mockResolvedValue({ report: { verdict: { recommendation: 'review' } } });
+    const res = await publish({ version: '1.1.0', minVersionCode: 1002 });
+    expect(res.statusCode).toBe(200);
+    if (scan !== 'pass') {
+      expect(plugin.update).not.toHaveBeenCalled();
+      expect(pluginScanner.parseChanges(savedScan.changes)).toContainEqual(['min_version_code', 1002]);
+      if (scan === 'legacy review') savedScan.changes = JSON.stringify([['version', '1.1.0']]);
+      helpers.getWebLoggedInUser.mockResolvedValue({ id: 9, isAdmin: true });
+      const review = router.stack.find((layer) => layer.route?.path === '/scans/:scanId/review').route;
+      await review.stack.at(-1).handle({ params: { scanId: '1' }, body: { action: 'approve' } }, res);
+      expect(res.statusCode).toBe(200);
+    }
+    expect(plugin.update).toHaveBeenCalledExactlyOnceWith(
+      expect.arrayContaining([
+        ['version', '1.1.0'],
+        ['min_version_code', 1002],
+      ]),
+      ['id', paidPlugin.id],
+    );
+  });
+
+  it('keeps the minimum Acode build tied to the live ZIP on metadata edits and invalid uploads', async () => {
+    apiKeyAuth = keyFor([paidPlugin.id]);
+    plugin.update = vi.fn();
+    expect((await publish({ version: '1.0.0', minVersionCode: 1234 })).statusCode).toBe(200);
+    expect(plugin.update.mock.calls[0][0].some(([key]) => key === 'min_version_code')).toBe(false);
+    expect((await publish({ version: '1.1.0', minVersionCode: '1234' })).statusCode).toBe(400);
+    expect(scanUpload).not.toHaveBeenCalled();
+    expect(plugin.update).toHaveBeenCalledOnce();
+  });
+
   it('emails the owner, naming the key and IP, when a key updates a plugin', async () => {
     Object.assign(plugin, { PRICE: 'price', DESCRIPTION: 'description', update: vi.fn() });
     apiKeyAuth = keyFor([paidPlugin.id]);
@@ -1158,6 +1243,46 @@ describe('registering a Play SKU', () => {
     plugin.get.mockResolvedValue([{ id: 'victim.plugin' }]);
     await expect(router.registerSKU('Test', paidPlugin.id, 100)).rejects.toThrow(/belongs to another plugin/);
     expect(plugin.get).toHaveBeenCalledWith(['id'], ['sku', `plugin_${paidPlugin.id}`]);
+  });
+});
+
+describe('plugin preinstall routes', () => {
+  const id = 'acode.ai.agent';
+  const receipt = 'af'.repeat(16);
+  function send(url, body) {
+    return new Promise((resolve, reject) => {
+      const req = { url, method: body ? 'POST' : 'GET', is: (type) => type === 'application/json', body };
+      const res = { set: vi.fn(), statusCode: 200, status: (code) => Object.assign(res, { statusCode: code }) };
+      res.send = (data) => resolve([res.statusCode, data]);
+      router.handle(req, res, reject);
+    });
+  }
+
+  it('only acknowledges a saved receipt and keeps the ZIP and ordinary download counters separate', async () => {
+    preinstalls.manifest.mockReturnValue([{ id }]);
+    expect(await send('/preinstall/manifest')).toEqual([200, { plugins: [{ id }] }]);
+    const url = `/${id}/preinstall`;
+    expect((await send(url, { receipt: [receipt] }))[0]).toBe(400);
+    expect((await send(url, { receipt: receipt.toUpperCase() }))[0]).toBe(400);
+    expect(preinstalls.record).not.toHaveBeenCalled();
+    preinstalls.record.mockReturnValueOnce(null).mockReturnValueOnce(false).mockReturnValueOnce(true);
+    expect((await send(url, { receipt }))[0]).toBe(503);
+    expect((await send(url, { receipt }))[0]).toBe(404);
+    expect(await send(url, { receipt })).toEqual([200, { ok: true }]);
+    expect(preinstalls.record).toHaveBeenCalledWith(id, receipt);
+    expect(download.insert).not.toHaveBeenCalled();
+    expect(plugin.increment).not.toHaveBeenCalled();
+  });
+
+  it('applies totals to public list, detail and homepage responses after fetching sorted rows', async () => {
+    plugin.get.mockResolvedValue([{ id, price: 0, downloads: '7', status: 1 }]);
+    preinstalls.publicTotals = (rows) => rows.map((row) => ({ ...row, downloads: '12' }));
+    const list = await request('{/:pluginId}');
+    const detail = await request('{/:pluginId}', { params: { pluginId: id } });
+    const home = await request('/home/list');
+    expect(list.send.mock.calls[0][0][0].downloads).toBe('12');
+    expect(detail.send.mock.calls[0][0].downloads).toBe('12');
+    expect(home.send.mock.calls[0][0].plugins[0].downloads).toBe('12');
   });
 });
 

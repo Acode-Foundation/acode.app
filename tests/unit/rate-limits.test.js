@@ -22,6 +22,8 @@ it.each([
   ['promotion', module.exports.promotionRedirectLimiter, 120],
   ['OAuth callback', module.exports.createOAuthCallbackLimiter((_req, res) => res.status(429).send({ error: 'Rate limited' })), 120],
   ['plugin stats', module.exports.pluginStatsLimiter, 600],
+  ['preinstall manifest', module.exports.preinstallManifestLimiter, 600],
+  ['preinstall receipt', module.exports.preinstallReceiptLimiter, 60],
   ['OG images', module.exports.ogImageLimiter, 600],
   ['sponsor registration', module.exports.sponsorRegisterLimiter, 20],
 ])('limits %s requests without session lookups or header-based bypasses', async (_label, limiter, limit) => {

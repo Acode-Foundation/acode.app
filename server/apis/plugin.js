@@ -24,7 +24,15 @@ const { convertPrice } = require('../lib/exchangeRates');
 const { googlePurchaseAmount, googlePurchaseCompletion } = require('../lib/googlePurchase');
 const checkGooglePurchaseAccounting = require('../lib/checkGooglePurchaseAccounting');
 const { isModeKeywordSafe, validateModeRegex } = require('../lib/modeRegex');
-const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter, pluginTransferLimiter } = require('../lib/rateLimits');
+const {
+  pluginUploadLimiter,
+  pluginAdminLimiter,
+  pluginScanReadLimiter,
+  pluginTransferLimiter,
+  preinstallManifestLimiter,
+  preinstallReceiptLimiter,
+} = require('../lib/rateLimits');
+const preinstalls = require('../lib/pluginPreinstalls');
 const { LICENSES, normalizeLicense } = require('../lib/pluginLicense');
 const { pluginSearchWhere, pluginSearchRank, isPluginStatusFilter } = require('../lib/pluginSearch');
 const db = require('../lib/db');
@@ -231,6 +239,33 @@ router.get('/owned/:sku', async (req, res) => {
   } catch (error) {
     res.status(500).send({ error: error.message });
   }
+});
+
+router.get('/preinstall/manifest', preinstallManifestLimiter, (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const plugins = preinstalls.manifest();
+    if (plugins) return res.send({ plugins });
+  } catch (error) {
+    console.error('Failed to load plugin preinstall manifest:', error.message);
+  }
+  res.status(503).send({ error: 'Preinstall manifest unavailable.' });
+});
+
+router.post('/:id/preinstall', preinstallReceiptLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const receipt = req.body?.receipt;
+  if (!req.is('application/json') || typeof receipt !== 'string' || !/^[a-f0-9]{32}$/.test(receipt)) {
+    return res.status(400).send({ error: 'Invalid receipt.' });
+  }
+  try {
+    const saved = preinstalls.record(req.params.id, receipt);
+    if (saved === false) return res.status(404).send({ error: 'Plugin unavailable.' });
+    if (saved) return res.send({ ok: true });
+  } catch (error) {
+    console.error('Failed to record plugin preinstall:', error.message);
+  }
+  res.status(503).send({ error: 'Preinstall recording unavailable.' });
 });
 
 router.get('/download/:id', async (req, res) => {
@@ -485,7 +520,7 @@ router.get('/home/list', async (req, res) => {
         orderBy: LIST_ORDER.downloads,
       }),
     ]);
-    res.send({ count, plugins });
+    res.send({ count, plugins: preinstalls.publicTotals(plugins) });
   } catch (error) {
     res.status(500).send({ error: error.message });
   }
@@ -664,7 +699,7 @@ router.get('{/:pluginId}', async (req, res) => {
       options.orderValues = rank.values;
     }
 
-    const rows = await Plugin.get(columns, where, options);
+    const rows = preinstalls.publicTotals(await Plugin.get(columns, where, options));
     const currency = detectUserCurrency(req);
     const paidPluginIds = rows.filter((r) => r.price).map((r) => r.id);
     let ownedIds = new Set();
@@ -831,17 +866,12 @@ router.post('/', pluginUploadLimiter, async (req, res) => {
       return;
     }
 
-    const { name, price, version, minVersionCode = -1 } = pluginJson;
+    const { name, price, version, minVersionCode } = pluginJson;
 
     if (!VERSION_REGEX.test(version)) {
       res.status(400).send({
         error: 'Invalid version number, version should be in the format x.x.x',
       });
-      return;
-    }
-
-    if (typeof minVersionCode !== 'number') {
-      res.status(400).send({ error: `minVersionCode should be a number but got ${typeof minVersionCode}` });
       return;
     }
 
@@ -1086,7 +1116,7 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
         });
         return;
       }
-      updates.push([Plugin.VERSION, version]);
+      updates.push([Plugin.VERSION, version], [Plugin.MIN_VERSION_CODE, pluginJson.minVersionCode]);
     }
 
     if (name !== row.name) {
@@ -1376,6 +1406,11 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
         }
 
         const changes = parseChanges(scan.changes);
+        // Older pending scans did not save the minimum. Recover it from the verified ZIP.
+        if (!changes.some(([column]) => column === Plugin.MIN_VERSION_CODE)) {
+          const { pluginJson } = await exploreZip(stagedBytes);
+          changes.push([Plugin.MIN_VERSION_CODE, minimumVersionCode(pluginJson)]);
+        }
         const newName = changes.find(([column]) => column === Plugin.NAME)?.[1] || plugin.name;
         // Publish from a copy: the staged zip stays put until the publish is final, so a
         // failed or interrupted approval can go back to pending with nothing lost.
@@ -2392,6 +2427,11 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 }
 
+function minimumVersionCode({ minVersionCode = -1 }) {
+  if (!Number.isSafeInteger(minVersionCode)) throw new Error('minVersionCode should be an integer.');
+  return minVersionCode;
+}
+
 function validatePlugin(json, icon, readmeFile) {
   if (!json) {
     throw new Error('Missing plugin.json file.');
@@ -2418,6 +2458,7 @@ function validatePlugin(json, icon, readmeFile) {
     throw new Error('Invalid version number, version should be in the format <major>.<minor>.<patch> (e.g. 0.0.1)');
   }
 
+  json.minVersionCode = minimumVersionCode(json);
   const requiredFields = { name, version, id, main };
   const missingFields = Object.entries(requiredFields)
     .filter(([_, value]) => !value)

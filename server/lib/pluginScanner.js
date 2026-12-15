@@ -18,6 +18,7 @@ const UPDATE_COLUMNS = new Set([
   'repository',
   'changelogs',
   'supported_editor',
+  'min_version_code',
   'version',
   'name',
   'price',

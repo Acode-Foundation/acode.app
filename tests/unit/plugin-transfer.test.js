@@ -128,8 +128,11 @@ beforeEach(() => {
     '../lib/pluginOwnership': loadOwnership(),
     '../lib/pluginLicense': { LICENSES: [], normalizeLicense: (license) => license },
     '../lib/pluginSearch': pluginSearch,
+    '../lib/pluginPreinstalls': { publicTotals: (rows) => rows },
     '../../shared/repositoryUrl': repositoryUrl,
     '../lib/rateLimits': {
+      preinstallManifestLimiter: passThrough,
+      preinstallReceiptLimiter: passThrough,
       pluginUploadLimiter: passThrough,
       pluginAdminLimiter: passThrough,
       pluginScanReadLimiter: passThrough,
