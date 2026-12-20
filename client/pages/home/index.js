@@ -44,11 +44,11 @@ export default function home() {
     .then((res) => res.json())
     .then((data) => {
       stars.value = `${(data.stargazers_count / 1000).toFixed(1)}k`;
-      forks.value = data.forks_count.toLocaleString();
+      forks.value = `${(data.forks_count / 1000).toFixed(1)}k`;
     })
     .catch(() => {
       stars.value = '4k+';
-      forks.value = '700+';
+      forks.value = '0.7k+';
     });
 
   loadPlugins(pluginsMount, pluginCount);
@@ -138,7 +138,7 @@ export default function home() {
 
       <ul className='home-proof'>
         <li>
-          <span>5m+</span> downloads
+          <span>6m+</span> downloads
         </li>
         <li>
           <a href={GITHUB_URL} target='_blank' rel='noopener'>
