@@ -41,8 +41,14 @@ export default function home() {
   const platform = detectPlatform();
 
   fetch('https://api.github.com/repos/acode-foundation/acode')
-    .then((res) => res.json())
+    .then((res) => {
+      if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+      return res.json();
+    })
     .then((data) => {
+      if (!Number.isFinite(data.stargazers_count) || !Number.isFinite(data.forks_count)) {
+        throw new Error('GitHub API returned no counts');
+      }
       stars.value = `${(data.stargazers_count / 1000).toFixed(1)}k`;
       forks.value = `${(data.forks_count / 1000).toFixed(1)}k`;
     })
