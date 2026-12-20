@@ -41,14 +41,20 @@ export default function home() {
   const platform = detectPlatform();
 
   fetch('https://api.github.com/repos/acode-foundation/acode')
-    .then((res) => res.json())
+    .then((res) => {
+      if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+      return res.json();
+    })
     .then((data) => {
+      if (!Number.isFinite(data.stargazers_count) || !Number.isFinite(data.forks_count)) {
+        throw new Error('GitHub API returned no counts');
+      }
       stars.value = `${(data.stargazers_count / 1000).toFixed(1)}k`;
-      forks.value = data.forks_count.toLocaleString();
+      forks.value = `${(data.forks_count / 1000).toFixed(1)}k`;
     })
     .catch(() => {
       stars.value = '4k+';
-      forks.value = '700+';
+      forks.value = '0.7k+';
     });
 
   loadPlugins(pluginsMount, pluginCount);
@@ -138,7 +144,7 @@ export default function home() {
 
       <ul className='home-proof'>
         <li>
-          <span>5m+</span> downloads
+          <span>6m+</span> downloads
         </li>
         <li>
           <a href={GITHUB_URL} target='_blank' rel='noopener'>
