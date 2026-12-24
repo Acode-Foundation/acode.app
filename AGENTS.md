@@ -86,6 +86,7 @@ All under /api prefix:
 - /api/user — user CRUD, profile, earnings, payment methods
 - /api/login — auth (login/logout/session)
 - /api/plugin(s) — plugin CRUD, download, search, count, ownership transfer (`POST /api/plugin/:id/transfer` sends a request; `GET /api/plugin/transfer-requests`; `POST /api/plugin/transfer-requests/:requestId/accept|decline|cancel`)
+- `GET /api/plugin/preinstall/manifest` lists free approved releases with a published ZIP hash and a pinned publisher. Acode fetches the ZIP anonymously without a device parameter. Once installation succeeds, `POST /api/plugin/:id/preinstall` accepts a JSON `receipt` of 32 lowercase hex characters. The app retries with the same random receipt per plugin and app installation. Duplicates also return `{ "ok": true }`.
 - /api/password — password reset/change
 - /api/otp — OTP verification
 - /api/comments — plugin comments
@@ -122,6 +123,12 @@ All entities extend Entity base class (server/entities/entity.js) for generic SQ
 
 ## Environment Variables (.env)
 PORT, HOST, NODE_ENV, SALT, admin credentials, email SMTP, Razorpay keys (PG_KEY_ID, PG_KEY_SECRET), GitHub/Google OAuth credentials, earnings percentages, withdrawal minimums.
+
+Preinstalls are disabled by default. `ACODE_PREINSTALL_AI_PUBLISHER` for `acode.ai.agent` and `ACODE_PREINSTALL_ACADEMY_PUBLISHER` for `io.foxbiz.acode_academy` must match the numeric marketplace user IDs pinned in the app release. Each variable enables only its own plugin. The endpoints return 503 without configuration or separately provisioned storage. Restart after provisioning.
+
+The preinstall manifest requires an explicit minimum Acode build. A new ZIP updates `plugin.min_version_code` when published, including after review. Editing a listing without changing the ZIP keeps the existing minimum. Older plugins with no minimum use `-1` and stay out of the preinstall manifest.
+
+The receipt store requires `plugin_preinstall_receipt` with unique `(plugin_id, receipt)` and `plugin_preinstall_total` with one integer `total` per `plugin_id`. Both reference the plugin with cascading deletion on hard delete. Keep receipts beyond ordinary download cleanup. Only the public listing, details, badges, stats and share cards add these totals after sorting. Ranking, verification and payouts use ordinary downloads.
 
 ## Available Scripts
 - `npm run dev` — Development (webpack watch + nodemon)

@@ -57,6 +57,10 @@ function publicReadLimiter() {
 module.exports = {
   createUserOrIpKey,
   pluginStatsLimiter: publicReadLimiter(),
+  preinstallManifestLimiter: publicReadLimiter(),
+  preinstallReceiptLimiter: limiter(60, 1, {
+    keyGenerator: (req) => ipKeyGenerator(req.ip),
+  }),
   ogImageLimiter: publicReadLimiter(),
   // Shared-IP allowance, before database access; spoofable bot/prefetch headers get no exemption.
   // Like the other limiters, this quota is per process and resets on restart.
