@@ -47,7 +47,7 @@ export default function ProStats({ signal }) {
 
   function render({ total, recent, daily, sources, platforms }) {
     destroyCharts();
-    if (!total.view) {
+    if (STEPS.every(({ key }) => !total[key])) {
       root.replaceChildren(<p className='pro-stats-note'>Nothing counted yet. Numbers appear once people use an app version that sends them.</p>);
       return;
     }
