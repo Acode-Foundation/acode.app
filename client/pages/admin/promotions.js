@@ -2,13 +2,7 @@ import './promotions.scss';
 import confirm from '../../components/dialogs/confirm';
 import Input from '../../components/input';
 import createRefreshButton from '../../components/refreshButton';
-
-const sourceLabels = new Map([
-  ['https://localhost', 'Android app'],
-  ['https://acode.app', 'Website'],
-  ['acode://localhost', 'iOS app'],
-  ['unknown', 'Unknown'],
-]);
+import PromotionAnalytics, { destroyCharts } from './promotionAnalytics';
 
 export default function Promotions({ signal } = {}) {
   const root = document.createElement('section');
@@ -50,6 +44,7 @@ export default function Promotions({ signal } = {}) {
     canRefresh: () => !busy && !changingStatus && !hasEdits(),
   });
   root.refreshButton = refresh.button;
+  signal?.addEventListener('abort', () => destroyCharts(root), { once: true });
   refresh.run(false);
   return root;
 
@@ -76,10 +71,12 @@ export default function Promotions({ signal } = {}) {
     return active.length;
   }
   function render() {
+    if (signal?.aborted) return;
     const drafts = active.filter((row) => !row.id).length;
     count.textContent = `${slotCount()} / 3 slots${drafts ? ` · ${drafts} unsaved` : ''}`;
     add.disabled = !ready || busy || slotCount() >= 3;
     refresh.updateDisabled();
+    destroyCharts(root);
     activeList.replaceChildren(...active.map((promotion) => card(promotion, false)));
     archiveList.replaceChildren(...archived.map((promotion) => card(promotion, true)));
     if (ready && !active.length) activeList.textContent = 'No active promotions.';
@@ -208,7 +205,7 @@ export default function Promotions({ signal } = {}) {
         changingStatus = true;
         refresh.updateDisabled();
         try {
-          if (!isArchived && !(await confirm(`Archive “${promotion.label}”?`, 'You can restore it later. Click history will be kept.'))) return;
+          if (!isArchived && !(await confirm(`Archive “${promotion.label}”?`, 'You can restore it later. Its analytics will be kept.'))) return;
           if (busy || signal?.aborted) return;
           await persist(promotion, null, { ...saved.get(promotion).values, archived: Number(!isArchived) });
         } finally {
@@ -241,7 +238,7 @@ export default function Promotions({ signal } = {}) {
     details.append(description, destination);
     identity.append(details);
     article.append(cardHeader, fields, cardActions);
-    if (promotion.id) article.append(stats(promotion.analytics, promotion.id));
+    if (promotion.id) article.append(PromotionAnalytics(promotion.analytics, promotion.id));
     return article;
   }
   function articleFor(promotion) {
@@ -259,124 +256,6 @@ export default function Promotions({ signal } = {}) {
     };
     element.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[icon]}</svg>`;
     return element;
-  }
-  function stats(data, id) {
-    const section = document.createElement('section');
-    section.className = 'promotion-analytics';
-    const heading = document.createElement('h4');
-    heading.textContent = 'Clicks · last 30 days';
-    const overview = document.createElement('div');
-    overview.className = 'promotion-overview';
-    overview.append(heading);
-    const metrics = document.createElement('div');
-    metrics.className = 'promotion-metrics';
-    const recent = data?.recent || 0;
-    const total = data?.total || 0;
-    const count = document.createElement('strong');
-    count.textContent = recent.toLocaleString();
-    metrics.append(count);
-    if (total !== recent) {
-      const lifetime = document.createElement('span');
-      lifetime.textContent = `${total.toLocaleString()} all time`;
-      metrics.append(lifetime);
-    }
-    overview.append(metrics);
-    section.append(overview);
-    if (!data?.recent) {
-      const note = document.createElement('p');
-      note.className = 'promotion-empty';
-      note.textContent = 'No clicks in the last 30 days.';
-      section.append(note);
-      return section;
-    }
-    const trend = document.createElement('div');
-    trend.className = 'promotion-trend';
-    trend.setAttribute('aria-label', 'Daily clicks over the last 30 days, UTC');
-    const max = Math.max(1, ...(data?.daily || []).map((row) => row.count));
-    for (const row of data?.daily || []) {
-      const bar = document.createElement('span');
-      bar.className = 'promotion-bar';
-      bar.style.height = `${Math.max(0, (row.count / max) * 100)}%`;
-      bar.title = `${row.day}: ${row.count} clicks`;
-      bar.setAttribute('aria-label', bar.title);
-      if (row.count) {
-        const value = document.createElement('span');
-        value.className = 'promotion-bar-value';
-        value.textContent = row.count.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-        value.setAttribute('aria-hidden', 'true');
-        bar.append(value);
-      }
-      trend.append(bar);
-    }
-    const chartCaption = document.createElement('p');
-    chartCaption.className = 'promotion-chart-caption';
-    chartCaption.textContent = 'Daily clicks · UTC';
-    const plot = document.createElement('div');
-    plot.className = 'promotion-plot';
-    const scale = document.createElement('div');
-    scale.className = 'promotion-chart-scale';
-    scale.setAttribute('aria-hidden', 'true');
-    for (const value of [max, 0]) {
-      const tick = document.createElement('span');
-      tick.textContent = value.toLocaleString();
-      scale.append(tick);
-    }
-    plot.append(scale, trend);
-    const chart = document.createElement('div');
-    chart.className = 'promotion-chart';
-    chart.id = `promotion-chart-${id}`;
-    chart.append(chartCaption, plot);
-    const dates = document.createElement('div');
-    dates.className = 'promotion-chart-dates';
-    for (const day of [data.daily?.[0]?.day, data.daily?.at(-1)?.day]) {
-      const label = document.createElement('span');
-      label.textContent = day || '';
-      dates.append(label);
-    }
-    chart.append(dates);
-    section.append(chart);
-    const groups = document.createElement('div');
-    groups.className = 'promotion-breakdowns';
-    const detailIds = [chart.id];
-    for (const [key, title] of [
-      ['origins', 'Opened from'],
-      ['devices', 'Device type'],
-      ['operatingSystems', 'Operating system'],
-    ]) {
-      const group = document.createElement('div');
-      if (key !== 'origins') {
-        group.className = 'promotion-breakdown-detail';
-        group.id = `promotion-${key}-${id}`;
-        detailIds.push(group.id);
-      }
-      const heading = document.createElement('strong');
-      heading.textContent = title;
-      group.append(heading);
-      for (const row of data?.[key] || []) {
-        const line = document.createElement('div');
-        const label = document.createElement('span');
-        label.textContent = key === 'origins' ? sourceLabels.get(row.name) || row.name : row.name;
-        const value = document.createElement('span');
-        value.textContent = row.count.toLocaleString();
-        line.className = 'promotion-breakdown-row';
-        if (key === 'origins') line.title = row.name;
-        line.append(label, value);
-        group.append(line);
-      }
-      if (!data?.[key]?.length) group.append(document.createTextNode(' No clicks yet'));
-      groups.append(group);
-    }
-    section.append(groups);
-    const toggle = button('More analytics', () => {
-      const expanded = section.classList.toggle('is-expanded');
-      toggle.setAttribute('aria-expanded', String(expanded));
-      toggle.textContent = expanded ? 'Less analytics' : 'More analytics';
-    });
-    toggle.className = 'promotion-analytics-toggle';
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.setAttribute('aria-controls', detailIds.join(' '));
-    section.append(toggle);
-    return section;
   }
   async function load() {
     busy = true;

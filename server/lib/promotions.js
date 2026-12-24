@@ -2,6 +2,9 @@ const { randomUUID } = require('node:crypto');
 const { getPublicOrigin } = require('./publicMetadata');
 
 const MAX_PROMOTIONS = 3;
+const ANDROID_APP_ORIGIN = 'https://localhost';
+const IOS_APP_ORIGIN = 'acode://localhost';
+const METRICS = ['requests', 'impressions', 'clicks'];
 class PromotionValidationError extends Error {}
 function trackingOrigin() {
   const value = process.env.PROMOTION_TRACKING_ORIGIN;
@@ -140,9 +143,19 @@ function sourceForRequest(req) {
   }
   return 'unknown';
 }
-function clickContext(req) {
+/**
+ * The iOS app sends Android's origin through its native proxy, so versions that don't send `source=app_acode`
+ * are recognized by user agent. The app never runs on a Mac browser: iPads report themselves as one.
+ */
+function promotionSource(req) {
   const source = ['web', 'app_https', 'app_acode'].includes(req.query?.source) ? req.query.source : sourceForRequest(req);
-  const origin = { web: getPublicOrigin(), app_https: 'https://localhost', app_acode: 'acode://localhost' }[source] || 'unknown';
+  const ua = req.headers['user-agent'] || '';
+  if (source === 'app_https' && !/Android/i.test(ua) && /iPhone|iPad|iPod|Macintosh|CFNetwork|Darwin/i.test(ua)) return 'app_acode';
+  return source;
+}
+function clickContext(req) {
+  const source = promotionSource(req);
+  const origin = { web: getPublicOrigin(), app_https: ANDROID_APP_ORIGIN, app_acode: IOS_APP_ORIGIN }[source] || 'unknown';
   const ua = req.headers['user-agent'] || '';
   let os = 'Unknown';
   if (/Android/i.test(ua)) os = 'Android';
@@ -152,41 +165,83 @@ function clickContext(req) {
   else if (/Macintosh|Mac OS X/i.test(ua)) os = 'macOS';
   else if (/Linux/i.test(ua)) os = 'Linux';
   let device = 'Unknown';
-  if (/iPad|Tablet/i.test(ua) || (os === 'Android' && !/Mobile/i.test(ua))) device = 'Tablet';
+  if (/iPad|Tablet/i.test(ua) || (os === 'Android' && !/Mobile/i.test(ua)) || (os === 'iOS' && /Macintosh/i.test(ua))) device = 'Tablet';
   else if (/Mobile|iPhone|iPod/i.test(ua)) device = 'Mobile';
   else if (['Windows', 'macOS', 'Linux', 'ChromeOS'].includes(os)) device = 'Desktop';
   return { origin, os, device };
 }
-function recordClick(id, req, db = require('./db'), now = new Date()) {
-  if (
-    req.method !== 'GET' ||
-    /bot|crawler|spider|preview|slurp/i.test(req.headers['user-agent'] || '') ||
+/** Rows saved before the iOS app was recognized have Android's origin. */
+function correctIosRow(row) {
+  if (row.origin !== ANDROID_APP_ORIGIN || !['iOS', 'macOS'].includes(row.os)) return row;
+  return { ...row, origin: IOS_APP_ORIGIN, os: 'iOS', device: row.os === 'macOS' ? 'Tablet' : row.device };
+}
+function isAutomated(req) {
+  return (
+    // CUBOT is a phone brand, and Android includes the model in the user agent.
+    /(?<!cu)bot|crawler|spider|preview|slurp/i.test(req.headers['user-agent'] || '') ||
     /prefetch|prerender/i.test(`${req.headers['sec-purpose'] || ''} ${req.headers.purpose || ''}`)
-  )
-    return;
+  );
+}
+/** Adds one to today's total for a metric. `table` and `metric` are never user input. */
+function increment(table, metric, id, req, db, now) {
   const { origin, os, device } = clickContext(req);
-  db.prepare(`INSERT INTO promotion_click_day(promotion_id,day,origin,device,os,clicks) VALUES(?,?,?,?,?,1)
-    ON CONFLICT(promotion_id,day,origin,device,os) DO UPDATE SET clicks=clicks+1`).run(id, now.toISOString().slice(0, 10), origin, device, os);
+  db.prepare(`INSERT INTO ${table}(promotion_id,day,origin,device,os,${metric}) VALUES(?,?,?,?,?,1)
+    ON CONFLICT(promotion_id,day,origin,device,os) DO UPDATE SET ${metric}=${metric}+1`).run(id, now.toISOString().slice(0, 10), origin, device, os);
+}
+function recordClick(id, req, db = require('./db'), now = new Date()) {
+  if (req.method !== 'GET' || isAutomated(req)) return;
+  increment('promotion_click_day', 'clicks', id, req, db, now);
+}
+/** Counts one request for every promotion sent in a list response. */
+function recordRequests(ids, req, db = require('./db'), now = new Date()) {
+  if (req.method !== 'GET' || !ids.length || isAutomated(req)) return;
+  db.transaction(() => {
+    for (const id of ids) increment('promotion_view_day', 'requests', id, req, db, now);
+  }).immediate();
+}
+/**
+ * Counts a promotion the website or the app put on screen. Archived ones count too, since the app shows a cached list.
+ * @returns {boolean} Whether the promotion exists
+ */
+function recordImpression(id, req, db = require('./db'), now = new Date()) {
+  if (typeof id !== 'string' || !db.prepare('SELECT id FROM promotion WHERE id=?').get(id)) return false;
+  if (!isAutomated(req)) increment('promotion_view_day', 'impressions', id, req, db, now);
+  return true;
+}
+function sumMetrics(rows) {
+  const sums = { requests: 0, impressions: 0, clicks: 0 };
+  for (const row of rows) for (const metric of METRICS) sums[metric] += row[metric];
+  return sums;
 }
 function analytics(id, db = require('./db'), now = new Date()) {
   const days = Array.from({ length: 30 }, (_, index) =>
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29 + index)).toISOString().slice(0, 10),
   );
-  const rows = db.prepare('SELECT * FROM promotion_click_day WHERE promotion_id=? AND day>=? AND day<=?').all(id, days[0], days[29]);
-  const total = db.prepare('SELECT COALESCE(SUM(clicks),0) AS count FROM promotion_click_day WHERE promotion_id=?').get(id).count;
+  const rows = db
+    .prepare(`SELECT day,origin,device,os,0 AS requests,0 AS impressions,clicks FROM promotion_click_day WHERE promotion_id=? AND day>=? AND day<=?
+      UNION ALL SELECT day,origin,device,os,requests,impressions,0 AS clicks FROM promotion_view_day WHERE promotion_id=? AND day>=? AND day<=?`)
+    .all(id, days[0], days[29], id, days[0], days[29])
+    .map(correctIosRow);
+  const { clicks } = db.prepare('SELECT COALESCE(SUM(clicks),0) AS clicks FROM promotion_click_day WHERE promotion_id=?').get(id);
+  // Clicks were counted first. A day before a newer metric's first count is unknown, not zero.
+  const { requests, impressions, ...since } = db
+    .prepare(`SELECT COALESCE(SUM(requests),0) AS requests, COALESCE(SUM(impressions),0) AS impressions,
+      MIN(CASE WHEN requests>0 THEN day END) AS requestsSince, MIN(CASE WHEN impressions>0 THEN day END) AS impressionsSince
+      FROM promotion_view_day WHERE promotion_id=?`)
+    .get(id);
   const group = (field) =>
-    Object.entries(
-      rows.reduce((counts, row) => {
-        counts[row[field]] = (counts[row[field]] || 0) + row.clicks;
-        return counts;
-      }, {}),
-    )
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count);
+    [...new Set(rows.map((row) => row[field]))]
+      .map((name) => ({ name, ...sumMetrics(rows.filter((row) => row[field] === name)) }))
+      .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions || b.requests - a.requests);
   return {
-    total,
-    recent: rows.reduce((sum, row) => sum + row.clicks, 0),
-    daily: days.map((day) => ({ day, count: rows.filter((row) => row.day === day).reduce((sum, row) => sum + row.clicks, 0) })),
+    total: { requests, impressions, clicks },
+    recent: sumMetrics(rows),
+    daily: days.map((day) => {
+      const sums = sumMetrics(rows.filter((row) => row.day === day));
+      if (!since.requestsSince || day < since.requestsSince) sums.requests = null;
+      if (!since.impressionsSince || day < since.impressionsSince) sums.impressions = null;
+      return { day, ...sums };
+    }),
     devices: group('device'),
     operatingSystems: group('os'),
     origins: group('origin'),
@@ -201,7 +256,10 @@ module.exports = {
   savePromotion,
   listPromotions,
   sourceForRequest,
+  promotionSource,
   clickContext,
   recordClick,
+  recordRequests,
+  recordImpression,
   analytics,
 };

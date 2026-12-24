@@ -63,6 +63,18 @@ module.exports = {
   promotionRedirectLimiter: limiter(120, 1, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),
   }),
+  // Bounds the writes from a public list. Over the limit, promotions are still served but not counted.
+  promotionRequestLimiter: limiter(600, 1, {
+    keyGenerator: (req) => ipKeyGenerator(req.ip),
+    handler: (req, _res, next) => {
+      req.skipPromotionCount = true;
+      next();
+    },
+  }),
+  // Each visitor sends up to three at once, and app users share carrier IPs.
+  promotionImpressionLimiter: limiter(600, 1, {
+    keyGenerator: (req) => ipKeyGenerator(req.ip),
+  }),
   // Anonymous counts from the app, which often shares carrier IPs.
   proEventLimiter: limiter(120, 1, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),

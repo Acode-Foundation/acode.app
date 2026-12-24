@@ -91,6 +91,7 @@ All under /api prefix:
 - /api/comments — plugin comments
 - /api/faqs — FAQs
 - /api/admin — admin dashboard, reports
+- /api/promotions — active promotions; `POST /api/promotions/impressions` (`{ id }`) counts one shown on screen
 - /api/sponsor(s) — sponsor management
 - /api/razorpay — payment processing
 
@@ -99,7 +100,9 @@ Other routes: /oauth/* (OAuth callbacks), /schema/:type/v:version.json (JSON sch
 `/.well-known/assetlinks.json` always associates `acode.app` with `com.foxdebug.acodefree`. The paid package (`com.foxdebug.acode`) is included only when `ACODE_PAID_APP_LINKS_ENABLED=true`. Keep this unset while rolling out the Android HTTP(S) routing fix: older paid releases claim every site path and reject web URLs as files, and Digital Asset Links cannot select by app version. Enabling the flag is an explicit rollout decision with remaining old-client impact; deploying this server change alone must not activate the paid association. Keep each package's Play App Signing SHA-256 fingerprint from Play Console; the two apps have different certificates.
 
 ## Database Tables (SQLite)
-user, plugin, plugin_scan, plugin_transfer, plugin_transfer_request, plugin_transfer_refusal, comment, login, otp, payment, payment_method, purchase_order, download, sponsor, user_earnings, app_config
+user, plugin, plugin_scan, plugin_transfer, plugin_transfer_request, plugin_transfer_refusal, comment, login, otp, payment, payment_method, purchase_order, download, sponsor, user_earnings, app_config, promotion, promotion_click_day, promotion_view_day
+
+Promotion analytics are daily totals per origin, device and OS, with no user data. `promotion_click_day` counts `/p/:id` redirects. `promotion_view_day` counts `requests` (each promotion in a `GET /api/promotions` response) and `impressions` (reported by the website banner and by the app when a promotion scrolls into view in Settings). App versions before impression reporting still add requests and clicks. The iOS app's proxy sends Android's origin, so the app adds `?source=app_acode`; older versions are recognized by user agent (`promotionSource`).
 
 `plugin_transfer` is an append-only history of ownership transfers, written in the same transaction as the `plugin.user_id` change. Never update or delete its rows.
 Transfers are two-step: `plugin_transfer_request` holds the owner's request (at most one `pending` per plugin, expires after 7 days; the daily `cleanDb` cron marks expired ones, but readers must still check `expires_at`). An owner may send 5 requests a day, and can't ask an account that declined again for 7 days. Every check that doesn't depend on the recipient (waiting update, earnings holds, daily cap, a pending request) runs before the recipient's email is looked up, and an unusable address always gets the same 400. Those refusals are stored in `plugin_transfer_refusal` and capped at 10 per owner in 24 hours (the daily `cleanDb` cron deletes older rows), so the form can't be used to find out which emails have accounts. Ownership moves only when the recipient accepts, inside the plugin lock (`withPluginLock`); the request is refused, and acceptance waits, while the plugin has an update pending, approving or publishing. Both also wait while the sender has earnings under review (`earningsReview` holds are per developer), and acceptance waits while the monthly earnings run is going (`updateEarnings.isRunning()`). Both accounts are emailed at each step (request sent, accept link, complete, declined, cancelled).
