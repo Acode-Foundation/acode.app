@@ -1,11 +1,15 @@
 import './style.scss';
+import Carousel from 'components/carousel';
 import CurrencySelector from 'components/currencySelector';
 import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import { initiateProCheckout } from 'components/razorpayCheckout';
 import Ref from 'html-tag-js/ref';
 import { isIOSSource } from 'lib/appSource';
-import { getLoggedInUser, hideLoading, showLoading } from 'lib/helpers';
+import { getLoggedInUser, hideLoading, showLoading, withRedirect } from 'lib/helpers';
+import { appIcons, proIconIndex } from './appIcons';
+import ThemePreview from './themePreview';
+import themes from './themes.json';
 
 export default async function Pro({ redirect }) {
   if (isIOSSource())
@@ -28,57 +32,36 @@ export default async function Pro({ redirect }) {
     hideLoading();
   }
 
+  if (proStatus.error) return <div className='error'>{proStatus.error}</div>;
+
   const { isPro, refundEligible, purchasedAt } = proStatus;
 
   return (
     <section id='pro-page'>
-      <div className='pro-hero'>
-        <span className='pro-badge-label'>One-time purchase</span>
-        <h1>
-          Support <span className='highlight'>Acode</span>
-        </h1>
-        <p className='subtitle'>
-          Acode is a free, open-source code editor built for mobile developers. Your purchase helps fund development and maintenance.
-        </p>
+      <div className='pro-column'>
+        <h1>Acode Pro</h1>
+        <div className='pro-icons' aria-hidden='true'>
+          <Carousel items={appIcons.map((icon) => <img src={icon} alt='' draggable='false' />)} size={88} selected={proIconIndex} />
+        </div>
+        <ul className='pro-benefits'>
+          <Benefit icon='advertisement' text='No ads, permanently' />
+          <Benefit icon='palette' text={`${themes.length} more app themes, plus your own custom theme`} />
+          <Benefit icon='star' text='The Acode Pro app icon, and all other icons without ads' />
+          <Benefit icon='verified' text='A Pro badge on your profile' />
+          <Benefit icon='favorite' text='Support the open source Acode project' />
+        </ul>
       </div>
 
-      <div className='pro-perks'>
-        <div className='perk-card'>
-          <div className='perk-icon'>
-            <span className='icon certificate' />
-          </div>
-          <h3>Ad-free experience</h3>
-          <p>Code without interruptions or distractions</p>
+      <div className='pro-column'>
+        <ThemePreview themes={themes} />
+        <div ref={statusRef} className='pro-action'>
+          {renderAction()}
         </div>
-        <div className='perk-card'>
-          <div className='perk-icon'>
-            <span className='icon star' />
-          </div>
-          <h3>Exclusive themes</h3>
-          <p>Access premium editor themes and color schemes</p>
-        </div>
-        <div className='perk-card'>
-          <div className='perk-icon'>
-            <span className='icon favorite' />
-          </div>
-          <h3>Supporter badge</h3>
-          <p>A Pro badge on your profile to show your support</p>
-        </div>
-      </div>
 
-      <div ref={statusRef} className='pro-action'>
-        {process.env.RAZORPAY_ENABLED && (
-          <div className='website-purchase-info' style={{ justifyContent: 'center', marginBottom: '16px' }}>
-            <span className='icon info' />
-            Purchases made via website are supported in Acode v1.12.0 and above.
-          </div>
-        )}
-        {renderAction()}
-      </div>
-
-      <div className='pro-footer-note'>
-        <p>100% of proceeds go to the maintainers of this open-source project.</p>
-        <p>Refunds available within 2 hours of purchase, no questions asked.</p>
+        <div className='pro-notes'>
+          <Note title='100% of proceeds' text='Go to the maintainers' />
+          <Note title='2-hour refunds' text='No questions asked' />
+        </div>
       </div>
     </section>
   );
@@ -91,8 +74,9 @@ export default async function Pro({ redirect }) {
             <span className='currency'>{proStatus.symbol}</span>
             <span className='amount'>{proStatus.price}</span>
           </CurrencySelector>
-          <a href={`/login?redirect=/pro`} className='btn primary' data-google-vignette='false'>
-            <span className='icon login' /> Login to Purchase
+          <p className='one-time'>One-time payment. No subscription.</p>
+          <a href={withRedirect('/login', redirect === 'app' ? '/pro?redirect=app' : '/pro')} className='btn-buy' data-google-vignette='false'>
+            Log in to get Acode Pro
           </a>
         </div>
       );
@@ -126,11 +110,10 @@ export default async function Pro({ redirect }) {
           <span className='currency'>{proStatus.symbol}</span>
           <span className='amount'>{proStatus.price}</span>
         </CurrencySelector>
+        <p className='one-time'>One-time payment. No subscription.</p>
         <button type='button' className='btn-buy' onclick={handleBuy}>
-          <span className='icon favorite' />
-          <span>Get Acode Pro</span>
+          Get Acode Pro
         </button>
-        <p className='one-time'>One-time payment. No subscriptions.</p>
       </div>
     );
   }
@@ -207,4 +190,22 @@ export default async function Pro({ redirect }) {
     if (hours > 0) return `${hours}h ${minutes}m`;
     return `${minutes}m`;
   }
+}
+
+function Note({ title, text }) {
+  return (
+    <p>
+      <strong>{title}</strong>
+      <span>{text}</span>
+    </p>
+  );
+}
+
+function Benefit({ icon, text }) {
+  return (
+    <li>
+      <span className={`icon ${icon}`} />
+      <span>{text}</span>
+    </li>
+  );
 }

@@ -16,6 +16,7 @@ apis.use('/otp', require('../apis/otp'));
 apis.use(['/comments', '/comment'], require('../apis/comment'));
 apis.use('/faqs', require('../apis/faqs'));
 apis.use('/promotions', require('../apis/promotions'));
+apis.use('/pro-events', require('../apis/proEvents'));
 apis.use('/admin', require('../apis/admin'));
 apis.use(['/sponsor', '/sponsors'], require('../apis/sponsor'));
 apis.use('/razorpay', require('../apis/razorpay'));

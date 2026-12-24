@@ -190,7 +190,7 @@ export async function initiateProCheckout(userInfo = {}, onSuccess, onCancel) {
     const orderData = await orderRes.json();
 
     if (orderData.error) {
-      alert('ERROR', orderData.error);
+      alert('ERROR', orderData.error, onCancel);
       return;
     }
 
@@ -262,6 +262,7 @@ export async function initiateProCheckout(userInfo = {}, onSuccess, onCancel) {
     });
     rzp.open();
   } catch (error) {
+    onCancel?.();
     console.error('Pro checkout error:', error);
     alert('ERROR', error.message || 'Failed to initiate checkout');
   }

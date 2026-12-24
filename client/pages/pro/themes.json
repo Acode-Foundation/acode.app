@@ -1,0 +1,202 @@
+[
+  {
+    "name": "Light",
+    "header": "rgb(255, 255, 255)",
+    "headerText": "rgb(15, 23, 42)",
+    "body": "rgb(248, 250, 252)",
+    "text": "rgb(51, 65, 85)",
+    "active": "rgb(59, 130, 246)",
+    "button": "rgb(51, 153, 255)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Glass",
+    "header": "rgb(255, 255, 255)",
+    "headerText": "rgb(17, 24, 39)",
+    "body": "rgba(255, 255, 255, 0.8)",
+    "text": "rgb(55, 65, 81)",
+    "active": "rgb(99, 102, 241)",
+    "button": "rgb(99, 102, 241)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Glass Dark",
+    "header": "rgb(24, 24, 32)",
+    "headerText": "rgb(229, 231, 235)",
+    "body": "rgba(31, 31, 42, 0.8)",
+    "text": "rgb(156, 163, 175)",
+    "active": "rgb(99, 102, 241)",
+    "button": "rgb(99, 102, 241)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Neon",
+    "header": "rgb(15, 15, 17)",
+    "headerText": "rgb(10, 255, 200)",
+    "body": "rgb(24, 24, 27)",
+    "text": "rgb(255, 255, 255)",
+    "active": "rgb(255, 20, 147)",
+    "button": "rgb(255, 20, 147)",
+    "buttonText": "rgb(0, 0, 0)"
+  },
+  {
+    "name": "Sunset",
+    "header": "rgb(255, 251, 247)",
+    "headerText": "rgb(124, 45, 18)",
+    "body": "rgb(254, 235, 217)",
+    "text": "rgb(154, 52, 18)",
+    "active": "rgb(251, 146, 60)",
+    "button": "rgb(251, 146, 60)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "OLED",
+    "header": "rgb(0, 0, 0)",
+    "headerText": "rgb(255, 255, 255)",
+    "body": "rgb(8, 8, 8)",
+    "text": "rgb(240, 240, 240)",
+    "active": "rgb(0, 122, 255)",
+    "button": "rgb(0, 122, 255)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Ocean",
+    "header": "rgb(32, 32, 44)",
+    "headerText": "rgb(255, 255, 255)",
+    "body": "rgb(38, 38, 53)",
+    "text": "rgb(255, 255, 255)",
+    "active": "rgb(51, 153, 255)",
+    "button": "rgb(51, 153, 255)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Bump",
+    "header": "rgb(36, 40, 52)",
+    "headerText": "rgb(230, 232, 238)",
+    "body": "rgb(44, 50, 64)",
+    "text": "rgb(175, 180, 192)",
+    "active": "rgb(240, 113, 103)",
+    "button": "rgb(240, 113, 103)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Bling",
+    "header": "rgb(25, 20, 40)",
+    "headerText": "rgb(228, 225, 240)",
+    "body": "rgb(35, 28, 55)",
+    "text": "rgb(170, 165, 190)",
+    "active": "rgb(80, 200, 155)",
+    "button": "rgb(80, 200, 155)",
+    "buttonText": "rgb(16, 12, 28)"
+  },
+  {
+    "name": "Moon",
+    "header": "rgb(26, 32, 42)",
+    "headerText": "rgb(210, 225, 230)",
+    "body": "rgb(34, 42, 54)",
+    "text": "rgb(150, 170, 180)",
+    "active": "rgb(0, 188, 194)",
+    "button": "rgb(0, 188, 194)",
+    "buttonText": "rgb(16, 20, 26)"
+  },
+  {
+    "name": "Atticus",
+    "header": "rgb(38, 36, 33)",
+    "headerText": "rgb(228, 222, 212)",
+    "body": "rgb(48, 45, 40)",
+    "text": "rgb(175, 168, 155)",
+    "active": "rgb(130, 170, 90)",
+    "button": "rgb(130, 170, 90)",
+    "buttonText": "rgb(38, 36, 33)"
+  },
+  {
+    "name": "Tomyris",
+    "header": "rgb(32, 18, 28)",
+    "headerText": "rgb(235, 225, 232)",
+    "body": "rgb(45, 26, 38)",
+    "text": "rgb(185, 170, 178)",
+    "active": "rgb(232, 75, 145)",
+    "button": "rgb(232, 75, 145)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Menes",
+    "header": "rgb(28, 32, 40)",
+    "headerText": "rgb(225, 230, 240)",
+    "body": "rgb(36, 42, 52)",
+    "text": "rgb(140, 155, 175)",
+    "active": "rgb(72, 210, 120)",
+    "button": "rgb(72, 210, 120)",
+    "buttonText": "rgb(18, 22, 30)"
+  },
+  {
+    "name": "Obsidian",
+    "header": "rgb(28, 27, 31)",
+    "headerText": "rgb(232, 228, 220)",
+    "body": "rgb(38, 37, 42)",
+    "text": "rgb(185, 180, 172)",
+    "active": "rgb(212, 175, 55)",
+    "button": "rgb(212, 175, 55)",
+    "buttonText": "rgb(28, 27, 31)"
+  },
+  {
+    "name": "Ember",
+    "header": "rgb(32, 24, 20)",
+    "headerText": "rgb(240, 228, 210)",
+    "body": "rgb(45, 35, 28)",
+    "text": "rgb(200, 185, 165)",
+    "active": "rgb(217, 130, 60)",
+    "button": "rgb(217, 130, 60)",
+    "buttonText": "rgb(32, 24, 20)"
+  },
+  {
+    "name": "Dusk",
+    "header": "rgb(20, 18, 35)",
+    "headerText": "rgb(215, 210, 235)",
+    "body": "rgb(30, 27, 50)",
+    "text": "rgb(160, 155, 185)",
+    "active": "rgb(167, 105, 220)",
+    "button": "rgb(167, 105, 220)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Carbon",
+    "header": "rgb(22, 22, 24)",
+    "headerText": "rgb(235, 235, 240)",
+    "body": "rgb(32, 32, 35)",
+    "text": "rgb(155, 155, 165)",
+    "active": "rgb(55, 142, 240)",
+    "button": "rgb(55, 142, 240)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Mint",
+    "header": "rgb(250, 253, 252)",
+    "headerText": "rgb(28, 42, 38)",
+    "body": "rgb(240, 248, 245)",
+    "text": "rgb(72, 92, 85)",
+    "active": "rgb(4, 120, 87)",
+    "button": "rgb(4, 120, 87)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Sandstone",
+    "header": "rgb(252, 248, 242)",
+    "headerText": "rgb(60, 45, 35)",
+    "body": "rgb(244, 238, 228)",
+    "text": "rgb(110, 90, 70)",
+    "active": "rgb(192, 92, 52)",
+    "button": "rgb(192, 92, 52)",
+    "buttonText": "rgb(255, 255, 255)"
+  },
+  {
+    "name": "Blossom",
+    "header": "rgb(254, 250, 251)",
+    "headerText": "rgb(48, 38, 42)",
+    "body": "rgb(248, 240, 243)",
+    "text": "rgb(100, 80, 88)",
+    "active": "rgb(190, 75, 115)",
+    "button": "rgb(190, 75, 115)",
+    "buttonText": "rgb(255, 255, 255)"
+  }
+]

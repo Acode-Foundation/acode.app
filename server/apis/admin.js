@@ -20,6 +20,7 @@ const { createDashboardAnalytics, createDashboardStats } = require('../lib/admin
 const { getAdminExchangeRateResponse } = require('../lib/adminExchangeRate');
 const { getPluginSalesInr } = require('../lib/adminDashboardMetrics');
 const { getSponsorWhereClause } = require('../lib/sponsorScope');
+const { summarizeEvents } = require('../lib/proEvents');
 const { setPluginFeatured } = require('../lib/featuredPlugins');
 const { isPluginStatusFilter } = require('../lib/pluginSearch');
 const { getVerificationCandidates } = require('../lib/verificationCandidates');
@@ -468,6 +469,15 @@ router.post('/earnings-holds/:userId/:year/:month/recalculate', async (req, res)
     }
     console.error('Failed to recalculate earnings:', error);
     res.status(500).send({ error: 'Failed to recalculate earnings' });
+  }
+});
+
+router.get('/pro-events', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json(summarizeEvents());
+  } catch (error) {
+    next(error);
   }
 });
 

@@ -24,6 +24,7 @@ it.each([
   ['plugin stats', module.exports.pluginStatsLimiter, 600],
   ['OG images', module.exports.ogImageLimiter, 600],
   ['sponsor registration', module.exports.sponsorRegisterLimiter, 20],
+  ['Pro events', module.exports.proEventLimiter, 120],
 ])('limits %s requests without session lookups or header-based bypasses', async (_label, limiter, limit) => {
   const downstream = vi.fn();
   const send = async (ip, headers = {}, method = 'GET', extension = 'svg') => {

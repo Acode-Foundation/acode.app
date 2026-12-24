@@ -56,7 +56,7 @@ Android capabilities:
 
 - [Homepage](https://acode.app): Product overview and features
 - [Plugin Directory](https://acode.app/plugins): Browse 250+ community plugins — AI assistants, themes, language packs
-- [Acode Pro](https://acode.app/pro): Premium features and Pro subscription
+- [Acode Pro](https://acode.app/pro): One-time purchase that removes ads and unlocks more app themes and the Pro app icon
 - [FAQs](https://acode.app/faqs): Frequently asked questions about Acode
 - [Sponsors](https://acode.app/sponsors): Support Acode development
 - [Documentation](https://docs.acode.app): Developer docs — plugin API, user guide, tutorials

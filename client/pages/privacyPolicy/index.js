@@ -15,6 +15,10 @@ export default function PrivacyPolicy() {
         collect your bank account details or PayPal email address if you add them to receive payments for your plugin sales and download count. Our
         app does not collect personal data, however, third-party services like Google In-App Purchases and Ad Mob may collect personal data.
       </p>
+      <p>
+        The app counts how often its Acode Pro page is opened, how often the buy button is tapped, and how many purchases follow. We store only daily
+        totals for each platform and for the part of the app that led to the page. These totals contain no user, device, or IP address information.
+      </p>
       <h2>Use of Information</h2>
       <p>
         We use your personal information to provide you with our services, manage your account, and process payments for your plugin sales. We do not
