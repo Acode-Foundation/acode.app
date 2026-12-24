@@ -1,0 +1,47 @@
+.carousel {
+  --fade: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  display: flex;
+  padding: 4px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  // Lets the first and last items reach the center.
+  &::before,
+  &::after {
+    content: '';
+    flex: 0 0 calc(50% - var(--size) / 2);
+  }
+
+  .carousel-slot {
+    display: flex;
+    flex: 0 0 var(--size);
+    justify-content: center;
+    min-width: 0;
+    scroll-snap-align: center;
+    cursor: pointer;
+
+    // A ring just outside the item.
+    > * {
+      box-sizing: content-box;
+      flex-shrink: 0;
+      width: var(--size);
+      height: var(--size);
+      margin: 0;
+      padding: 2px;
+      border: 3px solid transparent;
+      background-clip: content-box;
+    }
+
+    > .selected {
+      border-color: var(--page-accent);
+    }
+  }
+}
