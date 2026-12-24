@@ -12,13 +12,15 @@ import Tabs from 'components/tabs';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import { createChartSafely, drawBarValueLabels, drawDoughnutPercentLabels } from 'lib/dashboardCharts';
-import { convertInrToUsd, formatCompactNumber, formatCompactUsd, formatExactNumber, formatExactUsd } from 'lib/formatNumber';
+import { formatCompactNumber, formatExactNumber } from 'lib/formatNumber';
 import { downloadFile, getLoggedInUser } from 'lib/helpers';
 import Router from 'lib/Router';
 import { since } from 'lib/relativeTime';
 import moment from 'moment';
 import { getPaymentMethodType, PAYMENT_METHOD_LABELS } from '../../../shared/paymentMethods';
+import Card from './card';
 import EarningsHolds from './earningsHolds';
+import ProStats from './proStats';
 import Verification from './verification';
 
 export default async function Admin({ queries = {} }) {
@@ -99,6 +101,13 @@ export default async function Admin({ queries = {} }) {
             icon: 'bullhorn',
             label: 'Promotions',
             content: <Promotions signal={lifecycle.signal} />,
+          },
+          {
+            id: 'pro',
+            icon: 'star',
+            description: 'How many people open the Pro page in the app, tap to buy, and finish buying.',
+            label: 'Pro',
+            content: <ProStats signal={lifecycle.signal} />,
           },
           {
             id: 'sponsors',
@@ -1024,27 +1033,6 @@ const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'Jul
  * @param {number|null} [props.usdRate]
  * @param {string} props.icon
  */
-function Card({ title, value, currency = false, usdRate = null, icon }) {
-  const compactValue = formatCompactNumber(value, { currency });
-  const exactValue = formatExactNumber(value, { currency });
-  const usdValue = currency ? convertInrToUsd(value, usdRate) : null;
-  const compactUsdValue = usdValue === null ? null : formatCompactUsd(usdValue);
-  const exactUsdValue = usdValue === null ? null : formatExactUsd(usdValue);
-  const tooltip = exactUsdValue ? `${title}: ${exactValue} (≈ ${exactUsdValue} USD)` : `${title}: ${exactValue}`;
-  return (
-    <div className='card'>
-      <div className='card-header'>
-        <span className='title'>{title}</span>
-        <span className={`card-icon icon ${icon}`} aria-hidden='true' />
-      </div>
-      <span className='content card-values' title={tooltip}>
-        <span className='primary-value'>{compactValue}</span>
-        {compactUsdValue && <span className='secondary-currency'>≈ {compactUsdValue}</span>}
-      </span>
-    </div>
-  );
-}
-
 function AppSettings() {
   const priceRef = Ref();
   const thresholdRef = Ref();

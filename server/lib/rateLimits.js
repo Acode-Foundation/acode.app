@@ -63,6 +63,10 @@ module.exports = {
   promotionRedirectLimiter: limiter(120, 1, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),
   }),
+  // Anonymous counts from the app, which often shares carrier IPs.
+  proEventLimiter: limiter(120, 1, {
+    keyGenerator: (req) => ipKeyGenerator(req.ip),
+  }),
   // Sponsor pages load many logos at once, and the app loads them from shared carrier IPs.
   sponsorImageLimiter: limiter(600, 1, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),
