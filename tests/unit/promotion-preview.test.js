@@ -1,8 +1,28 @@
 // @vitest-environment jsdom
+import Chart from 'chart.js/auto';
 import confirm from '../../client/components/dialogs/confirm';
 import Promotions from '../../client/pages/admin/promotions';
 
 vi.mock('../../client/components/dialogs/confirm', () => ({ default: vi.fn() }));
+vi.mock('chart.js/auto', () => {
+  const instances = new Map();
+  return {
+    default: class {
+      constructor(canvas, config) {
+        this.canvas = canvas;
+        this.config = config;
+        this.setDatasetVisibility = vi.fn();
+        this.update = vi.fn();
+        instances.set(canvas, this);
+      }
+      destroy() {
+        instances.delete(this.canvas);
+      }
+      static getChart = (canvas) => instances.get(canvas);
+      static count = () => instances.size;
+    },
+  };
+});
 vi.mock('../../client/components/input', async () => {
   const { readFileSync } = await import('node:fs');
   const { runInNewContext } = await import('node:vm');
@@ -40,14 +60,17 @@ const promotion = {
   link_text: 'A useful app',
   archived: 0,
   analytics: {
-    total: 9,
-    recent: 9,
-    daily: [],
+    total: { requests: 90, impressions: 30, clicks: 9 },
+    recent: { requests: 90, impressions: 30, clicks: 9 },
+    daily: [
+      { day: '2026-10-22', requests: null, impressions: null, clicks: 4 },
+      { day: '2026-10-23', requests: 90, impressions: 30, clicks: 5 },
+    ],
     origins: [
-      { name: 'https://localhost', count: 4 },
-      { name: 'https://acode.app', count: 3 },
-      { name: 'acode://localhost', count: 1 },
-      { name: 'https://other.example', count: 1 },
+      { name: 'https://localhost', requests: 20, impressions: 7, clicks: 4 },
+      { name: 'https://acode.app', requests: 20, impressions: 7, clicks: 3 },
+      { name: 'acode://localhost', requests: 20, impressions: 7, clicks: 1 },
+      { name: 'https://other.example', requests: 20, impressions: 7, clicks: 1 },
     ],
   },
 };
@@ -101,18 +124,44 @@ it('toggles additional mobile analytics without hiding sources or making request
   expect(writes()).toHaveLength(0);
 });
 
-it('prioritizes recent clicks and shows lifetime clicks only when different, including an inactive period', async () => {
+it('compares the three metrics on one line chart and toggles each line', async () => {
+  const chart = () => Chart.getChart(root.querySelector('canvas'));
+  const first = chart();
+  expect(first.config.type).toBe('line');
+  expect(first.config.data.datasets.map(({ label, data }) => [label, data])).toEqual([
+    ['Requests', [null, 90]],
+    ['Impressions', [null, 30]],
+    ['Clicks', [4, 5]],
+  ]);
+  const requests = () => root.querySelector('[data-metric=requests]');
+  expect(requests().getAttribute('aria-pressed')).toBe('true');
+  requests().click();
+  expect(requests().getAttribute('aria-pressed')).toBe('false');
+  expect(first.setDatasetVisibility).toHaveBeenCalledWith(0, false);
+  root.refreshButton.click();
+  await vi.waitFor(() => expect(chart()).not.toBe(first));
+  expect(Chart.count()).toBe(1);
+  expect(chart().config.data.datasets.map(({ hidden }) => hidden)).toEqual([true, false, false]);
+  requests().click();
+  expect(chart().setDatasetVisibility).toHaveBeenCalledWith(0, true);
+  lifecycle.abort();
+  expect(Chart.count()).toBe(0);
+});
+
+it('shows recent counts, and lifetime counts only when different, including an inactive period', async () => {
   vi.useFakeTimers();
-  expect(root.querySelector('.promotion-metrics strong').textContent).toBe('9');
-  expect(root.querySelector('.promotion-metrics span')).toBeNull();
+  const clicks = () => root.querySelector('[data-metric=clicks]');
+  expect(clicks().querySelector('strong').textContent).toBe('9');
+  expect(clicks().querySelector('small')).toBeNull();
   for (const recent of [4, 0]) {
     fetch.mockResolvedValueOnce({
       ok: true,
-      json: async () => [{ ...promotion, analytics: { ...promotion.analytics, recent } }],
+      json: async () => [{ ...promotion, analytics: { ...promotion.analytics, recent: { requests: 0, impressions: 0, clicks: recent } } }],
     });
     root.refreshButton.click();
-    await vi.waitFor(() => expect(root.querySelector('.promotion-metrics strong').textContent).toBe(String(recent)));
-    expect(root.querySelector('.promotion-metrics span').textContent).toBe('9 all time');
+    await vi.waitFor(() => expect(clicks().querySelector('strong').textContent).toBe(String(recent)));
+    expect(clicks().querySelector('small').textContent).toBe('9 all time');
+    expect(root.querySelectorAll('canvas')).toHaveLength(recent ? 1 : 0);
     await vi.advanceTimersByTimeAsync(500);
     expect(root.refreshButton.dataset.state).toBe('success');
     await vi.advanceTimersByTimeAsync(5000);

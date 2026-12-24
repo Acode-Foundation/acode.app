@@ -59,6 +59,22 @@ export default function AnnouncementBanner() {
       if (closed || !Array.isArray(items) || !items.length) return;
       const promotions = items.slice(0, 3);
       let index = 0;
+      const counted = new Set();
+      // One impression per promotion per page load, once the visitor can see it.
+      const countImpression = ({ id }) => {
+        if (closed || !id || counted.has(id)) return;
+        if (document.hidden) {
+          document.addEventListener('visibilitychange', () => countImpression({ id }), { once: true });
+          return;
+        }
+        counted.add(id);
+        fetch('/api/promotions/impressions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id }),
+          keepalive: true,
+        }).catch(() => {});
+      };
       const show = () => {
         const promotion = promotions[index];
         link.href = promotion.url;
@@ -66,6 +82,7 @@ export default function AnnouncementBanner() {
         icon.src = promotion.icon;
         title.textContent = promotion.label;
         description.textContent = promotion.link_text;
+        countImpression(promotion);
       };
       show();
       root.classList.remove('hidden');

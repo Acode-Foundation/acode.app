@@ -20,6 +20,7 @@ vm.runInNewContext(fs.readFileSync(new URL('../../server/lib/rateLimits.js', imp
 
 it.each([
   ['promotion', module.exports.promotionRedirectLimiter, 120],
+  ['promotion impressions', module.exports.promotionImpressionLimiter, 600],
   ['OAuth callback', module.exports.createOAuthCallbackLimiter((_req, res) => res.status(429).send({ error: 'Rate limited' })), 120],
   ['plugin stats', module.exports.pluginStatsLimiter, 600],
   ['OG images', module.exports.ogImageLimiter, 600],
@@ -107,4 +108,18 @@ describe('rate limit keys', () => {
     const failing = createUserOrIpKey(() => Promise.reject(new Error('db busy')));
     expect(await failing({ cookies: { token: 'valid' }, ip: '203.0.113.5' })).not.toMatch(/^user:/);
   });
+});
+
+it('keeps serving promotions past the request limit, without counting them', async () => {
+  const send = async () => {
+    const req = { ip: '203.0.113.60', method: 'GET', headers: {}, path: '/' };
+    const res = { setHeader: vi.fn(), append: vi.fn(), status: vi.fn() };
+    const next = vi.fn();
+    await module.exports.promotionRequestLimiter(req, res, next);
+    expect(next).toHaveBeenCalledExactlyOnceWith();
+    expect(res.status).not.toHaveBeenCalled();
+    return Boolean(req.skipPromotionCount);
+  };
+  for (let i = 0; i < 600; i++) expect(await send()).toBe(false);
+  expect(await send()).toBe(true);
 });
