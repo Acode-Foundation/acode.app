@@ -217,25 +217,29 @@ function analytics(id, db = require('./db'), now = new Date()) {
   const days = Array.from({ length: 30 }, (_, index) =>
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29 + index)).toISOString().slice(0, 10),
   );
-  const allRows = db
-    .prepare(`SELECT day,origin,device,os,0 AS requests,0 AS impressions,clicks FROM promotion_click_day WHERE promotion_id=?
-      UNION ALL SELECT day,origin,device,os,requests,impressions,0 AS clicks FROM promotion_view_day WHERE promotion_id=?`)
-    .all(id, id)
+  const rows = db
+    .prepare(`SELECT day,origin,device,os,0 AS requests,0 AS impressions,clicks FROM promotion_click_day WHERE promotion_id=? AND day>=? AND day<=?
+      UNION ALL SELECT day,origin,device,os,requests,impressions,0 AS clicks FROM promotion_view_day WHERE promotion_id=? AND day>=? AND day<=?`)
+    .all(id, days[0], days[29], id, days[0], days[29])
     .map(correctIosRow);
-  const rows = allRows.filter((row) => row.day >= days[0] && row.day <= days[29]);
+  const { clicks } = db.prepare('SELECT COALESCE(SUM(clicks),0) AS clicks FROM promotion_click_day WHERE promotion_id=?').get(id);
   // Clicks were counted first. A day before a newer metric's first count is unknown, not zero.
-  const firstDay = (metric) => allRows.reduce((first, row) => (row[metric] && (!first || row.day < first) ? row.day : first), '');
-  const since = { requests: firstDay('requests'), impressions: firstDay('impressions') };
+  const { requests, impressions, ...since } = db
+    .prepare(`SELECT COALESCE(SUM(requests),0) AS requests, COALESCE(SUM(impressions),0) AS impressions,
+      MIN(CASE WHEN requests>0 THEN day END) AS requestsSince, MIN(CASE WHEN impressions>0 THEN day END) AS impressionsSince
+      FROM promotion_view_day WHERE promotion_id=?`)
+    .get(id);
   const group = (field) =>
     [...new Set(rows.map((row) => row[field]))]
       .map((name) => ({ name, ...sumMetrics(rows.filter((row) => row[field] === name)) }))
       .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions || b.requests - a.requests);
   return {
-    total: sumMetrics(allRows),
+    total: { requests, impressions, clicks },
     recent: sumMetrics(rows),
     daily: days.map((day) => {
       const sums = sumMetrics(rows.filter((row) => row.day === day));
-      for (const metric of ['requests', 'impressions']) if (!since[metric] || day < since[metric]) sums[metric] = null;
+      if (!since.requestsSince || day < since.requestsSince) sums.requests = null;
+      if (!since.impressionsSince || day < since.impressionsSince) sums.impressions = null;
       return { day, ...sums };
     }),
     devices: group('device'),
