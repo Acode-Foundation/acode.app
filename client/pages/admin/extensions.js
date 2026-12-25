@@ -13,7 +13,7 @@ export function parseExtensions(regex) {
 }
 
 export function buildRegex(extensions) {
-  const parts = extensions.map((extension) => extension.replace(/[.+]/g, '\\$&'));
+  const parts = extensions.map((extension) => extension.replace(/[\\.+]/g, '\\$&'));
   if (!parts.length) return '';
   return parts.length === 1 ? `^${parts[0]}$` : `^(${parts.join('|')})$`;
 }

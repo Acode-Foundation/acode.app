@@ -10,6 +10,12 @@ it.each([[['csv']], [['kt', 'kts']], [['c++', 'd.ts', 'Makefile', 'x-y']]])('kee
   expect(matches(regex, 'other')).toBe(false);
 });
 
+it('escapes backslashes', () => {
+  const regex = buildRegex(['a\\']);
+  expect(regex).toBe('^a\\\\$');
+  expect(matches(regex, 'a\\')).toBe(true);
+});
+
 it.each(['(?:a|b).*', '^a|b$', 'csv', '^(a|b*)$', '^.$', '^()$', ''])('leaves %j to be edited as text', (regex) => {
   expect(parseExtensions(regex)).toBeNull();
 });
