@@ -111,7 +111,7 @@ document.addEventListener('DOMContentLoaded', () => {
   Router.on('navigate', (path) => {
     const navMenuToggler = tag.get('#nav-menu-toggler');
     const userMenuToggler = tag.get('#user-menu-toggler');
-    if (navMenuToggler.checked) {
+    if (navMenuToggler?.checked) {
       navMenuToggler.checked = false;
     }
     if (userMenuToggler.checked) {

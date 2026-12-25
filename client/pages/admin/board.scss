@@ -1,0 +1,301 @@
+// Cards, charts and lists of the admin tabs, packed by masonry.js.
+#admin {
+  .board {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    gap: var(--ui-gap);
+    margin-bottom: 20px;
+
+    > .admin-loading {
+      min-height: 160px;
+    }
+
+  }
+
+  // The places and sizes come from masonry.js.
+  .masonry {
+    position: relative;
+
+    > * {
+      position: absolute;
+      box-sizing: border-box;
+      max-width: none;
+      margin: 0;
+    }
+
+    > .panel {
+      .chart-container {
+        // Fills the height of its row or column.
+        flex: 1 0 auto;
+
+        canvas {
+          position: absolute;
+          inset: 0;
+        }
+      }
+
+      // Longer lists beside it leave some space, which goes between the rows.
+      :is(.bar-list, .feed) {
+        flex: 1 0 auto;
+        align-content: space-between;
+
+        &:has(> .empty-cell) {
+          align-content: center;
+        }
+      }
+    }
+
+    // The numbers of a row are in line, with or without a note below them.
+    > .card .card-values {
+      flex: 1 0 auto;
+      justify-content: flex-start;
+    }
+  }
+
+  .pagination + .board {
+    margin-top: 28px;
+  }
+
+  .board-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .segments,
+  .admin-plugins > .table-container {
+    scroll-margin-top: 72px;
+  }
+
+  :is(.bar-list, .feed) {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.86rem;
+    text-align: left;
+
+    a {
+      margin: 0;
+      color: inherit;
+      text-decoration: none;
+
+      &:hover {
+        color: #7cc0ff;
+      }
+    }
+  }
+
+  .bar-list li:not(.empty-cell) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 10px;
+
+    &:has(> img) {
+      grid-template-columns: 24px minmax(0, 1fr) auto;
+    }
+
+    img {
+      border-radius: 6px;
+      object-fit: contain;
+    }
+
+    .bar-list-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .bar-list-value {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+
+      small {
+        margin-left: 8px;
+        color: var(--page-muted);
+        font-size: 0.78rem;
+        font-weight: 400;
+      }
+    }
+
+    .share {
+      grid-column: 1 / -1;
+      margin: 0;
+
+      > span {
+        min-width: 2px;
+      }
+    }
+  }
+
+  .feed li:not(.empty-cell) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+
+    a {
+      overflow: hidden;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    time {
+      color: var(--page-muted);
+      font-size: 0.78rem;
+    }
+
+    span {
+      grid-column: 1 / -1;
+      display: -webkit-box;
+      overflow: hidden;
+      color: var(--page-muted);
+      font-size: 0.8rem;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+  }
+
+  .user-verified {
+    margin-left: 6px;
+    color: #39f;
+  }
+
+  .app-settings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+    gap: var(--ui-gap);
+
+    .setting-input {
+      display: flex;
+      align-items: end;
+      gap: 10px;
+
+      .custom-input {
+        flex: 1;
+        width: auto;
+        min-width: 0;
+        margin: 8px 0 0;
+      }
+
+      input {
+        height: var(--ui-control);
+      }
+    }
+
+    .setting-status {
+      color: var(--ui-good);
+      font-size: 0.85rem;
+
+      &.is-problem {
+        color: var(--ui-bad);
+      }
+
+      &:empty {
+        display: none;
+      }
+    }
+  }
+
+  .plugin-cell {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 2px 12px;
+    margin: 0;
+    text-align: left;
+    text-decoration: none;
+
+    img {
+      grid-row: 1 / span 3;
+      border-radius: 9px;
+      object-fit: contain;
+    }
+
+    strong {
+      font-weight: 600;
+    }
+
+    > span {
+      color: var(--page-muted);
+      font-size: 0.8rem;
+
+      > span:not(.icon) {
+        margin-left: 6px;
+      }
+    }
+  }
+
+  // Shown while the page is pulled down, and until the tab is refreshed.
+  .pull-indicator {
+    position: fixed;
+    top: 56px;
+    left: 50%;
+    z-index: 6;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin: -48px 0 0 -20px;
+    border-radius: 50%;
+    background: #262a33;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    color: var(--page-muted);
+    font-size: 1.3rem;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(var(--pull, 0));
+    transition: transform 0.2s ease, opacity 0.2s ease, visibility 0.2s;
+
+    .icon {
+      transform: rotate(calc(var(--pull, 0px) / 1px * 3deg));
+    }
+
+    &.is-pulling,
+    &.is-loading {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    &.is-pulling {
+      transition: none;
+    }
+
+    &.is-ready {
+      color: #7cc0ff;
+    }
+
+    &.is-loading .icon {
+      animation: pull-turn 0.9s linear infinite;
+    }
+  }
+}
+
+@keyframes pull-turn {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+// Pulling refreshes the tab instead of reloading the page.
+#app:has(#admin) {
+  overscroll-behavior-y: contain;
+}
+
+// Pulling down takes the place of the button on touch screens. It stays there for screen readers and keyboards.
+@media (max-width: 959.98px) and (pointer: coarse) {
+  #admin-actions .refresh-button:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

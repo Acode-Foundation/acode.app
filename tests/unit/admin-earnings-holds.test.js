@@ -36,6 +36,7 @@ beforeEach(() => {
     express: { Router },
     '../lib/helpers': { getWebLoggedInUser: async () => admin },
     '../lib/earningsReview': reviews,
+    '../lib/adminInsights': { createInsights: () => ({}) },
     '../lib/earningsHoldDetails': async (holds) => holds,
     '../lib/recalculateEarnings': (...args) => recalculate(...args),
   });
@@ -205,6 +206,7 @@ it('answers 404 for a payment method that does not exist', async () => {
   Object.assign(dependencies, {
     'node:path': path,
     express: { Router },
+    '../lib/adminInsights': { createInsights: () => ({}) },
     '../entities/paymentMethod': { ID: 'id', get: async ([, id]) => (id === '1' ? [{ id: 1 }] : []) },
   });
   const module = { exports: {} };

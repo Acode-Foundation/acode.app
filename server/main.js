@@ -2,6 +2,7 @@
 require('dotenv').config();
 
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const express = require('express');
 const cookieParser = require('cookie-parser');
@@ -16,11 +17,14 @@ const { isAccountRoute, isAdFreeRoute } = require('../shared/adPolicy');
 const { getMetadata, getPluginsMetadata, FALLBACK_TITLE } = require('./routeMetadata');
 const Plugin = require('./entities/plugin');
 const User = require('./entities/user');
-const { getLoggedInUser } = require('./lib/helpers');
+const { getLoggedInUser, getWebLoggedInUser } = require('./lib/helpers');
 const { redirectPromotionHost } = require('./lib/promotionHost');
 const { promotionRedirectLimiter, sponsorImageLimiter, ogImageLimiter } = require('./lib/rateLimits');
 const { redirectSignedIn } = require('./lib/guestOnly');
 const storeRedirect = require('./lib/storeRedirect');
+const { traffic } = require('./lib/traffic');
+const { TOPICS } = require('./lib/adminTopics');
+const { createAdminLive } = require('./lib/adminLive');
 const apis = require('./routes/apis');
 const oauth = require('./apis/oauth');
 const aiOAuthCallback = require('./lib/aiOAuthCallback');
@@ -99,6 +103,9 @@ async function main() {
   app.set('trust proxy', 1);
 
   await setAuth();
+
+  // First, so that it also counts redirects and refused requests.
+  app.use(traffic.middleware);
 
   app.use((_req, res, next) => {
     if (_req.method === 'OPTIONS' && /^\/api\/plugin-stats(?:\/|$)/i.test(_req.path)) {
@@ -554,7 +561,11 @@ async function start() {
   await pluginApi.sweepStagedFiles().catch((error) => console.error('Failed to sweep staged plugin files:', error));
   require('./crons');
   await main();
-  app.listen(PORT, () => {
+  traffic.start();
+  const adminLive = createAdminLive({ topics: TOPICS, authenticate: getWebLoggedInUser });
+  const server = http.createServer({ shouldUpgradeCallback: adminLive.shouldUpgrade }, app);
+  server.on('upgrade', adminLive.handleUpgrade);
+  server.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });
 }

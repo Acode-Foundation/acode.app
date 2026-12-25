@@ -5,7 +5,7 @@ import { transformAsync } from '@babel/core';
 import Handlebars from 'handlebars';
 import { JSDOM } from 'jsdom';
 import { safeAccountRedirect } from '../../client/lib/appSource';
-import { isAccountRoute, isAdFreeRoute, isPromotionFreeRoute } from '../../shared/adPolicy';
+import { isAccountRoute, isAdFreeRoute, isAdminRoute, isPromotionFreeRoute } from '../../shared/adPolicy';
 import landingPages from '../../shared/landingPages.json';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -181,7 +181,7 @@ describe('page startup', () => {
     const { default: router } = await loadClient(
       'client/lib/Router.js',
       {
-        '../../shared/adPolicy': { isAdFreeRoute, isAccountRoute, isPromotionFreeRoute },
+        '../../shared/adPolicy': { isAdFreeRoute, isAccountRoute, isAdminRoute, isPromotionFreeRoute },
         '../../shared/landingPages.json': landingPages,
         './appSource': {},
       },
@@ -506,7 +506,7 @@ describe('ad-free routes and account flows', () => {
     const setProperty = vi.fn();
     const tag = vi.fn();
     const setInterval = vi.fn();
-    for (const pathname of [...accountPaths, ...sponsorPaths]) {
+    for (const pathname of [...accountPaths, ...sponsorPaths, '/admin', '/admin/sponsors']) {
       const banner = await loadClient(
         'client/components/announcementBanner/index.js',
         { './style.scss': {}, 'res/shellular-logo.png': '', '../../../shared/adPolicy': { isPromotionFreeRoute } },
@@ -528,17 +528,20 @@ describe('ad-free routes and account flows', () => {
     ['/', '/index.html', '/plugins'],
     ['/plugins', '/plugin/example', '/'],
     ['/plugins', '/plugin/example', '/admin?tab=promotions'],
-    ['/admin', '/index.html', '/plugins'],
+    ['/', '/index.html', '/admin'],
     ['/', '/index.html', '/login?redirect=app&state=StateValue'],
     ['/login', '/register?redirect=app&state=StateValue', '/'],
     ['/plugins', '/plugin/example', '/sponsors'],
     ['/', '/index.html', '/sponsors'],
+    // The same ads and banners, but another header.
+    ['/sponsors', '/sponsors?src=ios', '/admin'],
+    ['/admin', '/admin?tab=users', '/sponsors'],
     ['/plugins', '/plugin/example', '/add-payment-method/paypal'],
     ...[...companyPaths, ...faqPaths].flatMap((pathname) => [
       ['/plugins', '/plugin/example', pathname],
       [pathname, '/index.html', '/plugins'],
     ]),
-  ])('reloads when ad or account policy changes, including history navigation from %s', async (initialPath, samePolicyPath, destination) => {
+  ])('reloads when ads or the header change, including history navigation from %s', async (initialPath, samePolicyPath, destination) => {
     const location = new URL(initialPath, 'https://acode.app');
     location.reload = vi.fn();
     const history = {
@@ -551,7 +554,7 @@ describe('ad-free routes and account flows', () => {
         'client/lib/Router.js',
         {
           './appSource': { withAppSource: (href) => href },
-          '../../shared/adPolicy': { isAccountRoute, isAdFreeRoute, isPromotionFreeRoute },
+          '../../shared/adPolicy': { isAccountRoute, isAdFreeRoute, isAdminRoute, isPromotionFreeRoute },
           '../../shared/landingPages.json': landingPages,
         },
         { location, window: { location, history }, document: { title: 'Acode' }, CustomEvent, URL },
@@ -563,6 +566,8 @@ describe('ad-free routes and account flows', () => {
     router.add('/faqs', render);
     router.add('/index.html', render);
     router.add('/register', render);
+    router.add('/sponsors', render);
+    router.add('/admin', render);
 
     router.loadUrl(samePolicyPath);
     expect(render).toHaveBeenCalledOnce();
@@ -603,7 +608,7 @@ describe('ad-free routes and account flows', () => {
         'client/lib/Router.js',
         {
           './appSource': { withAppSource: (href) => href },
-          '../../shared/adPolicy': { isAccountRoute, isAdFreeRoute, isPromotionFreeRoute },
+          '../../shared/adPolicy': { isAccountRoute, isAdFreeRoute, isAdminRoute, isPromotionFreeRoute },
           '../../shared/landingPages.json': landingPages,
         },
         { location, window: { location, history }, document: { title: 'Acode' }, CustomEvent, URL },

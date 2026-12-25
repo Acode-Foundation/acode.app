@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import Chart from 'chart.js/auto';
 import confirm from '../../client/components/dialogs/confirm';
+import watchLive from '../../client/pages/admin/live';
+import { clickRate } from '../../client/pages/admin/promotionAnalytics';
 import Promotions from '../../client/pages/admin/promotions';
 
 vi.mock('../../client/components/dialogs/confirm', () => ({ default: vi.fn() }));
+vi.mock('../../client/pages/admin/live', () => ({ default: vi.fn() }));
 vi.mock('chart.js/auto', () => {
   const instances = new Map();
   return {
@@ -11,6 +14,7 @@ vi.mock('chart.js/auto', () => {
       constructor(canvas, config) {
         this.canvas = canvas;
         this.config = config;
+        this.data = config.data;
         this.setDatasetVisibility = vi.fn();
         this.update = vi.fn();
         instances.set(canvas, this);
@@ -52,6 +56,16 @@ vi.mock('../../client/components/input', async () => {
 let root;
 let lifecycle;
 let failSave;
+let requestCounts;
+const requests = {
+  total: { requests: 500 },
+  recent: { requests: 450 },
+  daily: [
+    { day: '2026-10-22', requests: null },
+    { day: '2026-10-23', requests: 450 },
+  ],
+  origins: [{ name: 'https://localhost', requests: 450 }],
+};
 const promotion = {
   id: 'test-promotion',
   label: 'Example',
@@ -60,23 +74,24 @@ const promotion = {
   link_text: 'A useful app',
   archived: 0,
   analytics: {
-    total: { requests: 90, impressions: 30, clicks: 9 },
-    recent: { requests: 90, impressions: 30, clicks: 9 },
+    total: { impressions: 30, clicks: 9 },
+    recent: { impressions: 30, clicks: 9 },
     daily: [
-      { day: '2026-10-22', requests: null, impressions: null, clicks: 4 },
-      { day: '2026-10-23', requests: 90, impressions: 30, clicks: 5 },
+      { day: '2026-10-22', impressions: null, clicks: 4 },
+      { day: '2026-10-23', impressions: 30, clicks: 5 },
     ],
     origins: [
-      { name: 'https://localhost', requests: 20, impressions: 7, clicks: 4 },
-      { name: 'https://acode.app', requests: 20, impressions: 7, clicks: 3 },
-      { name: 'acode://localhost', requests: 20, impressions: 7, clicks: 1 },
-      { name: 'https://other.example', requests: 20, impressions: 7, clicks: 1 },
+      { name: 'https://localhost', impressions: 7, clicks: 4 },
+      { name: 'https://acode.app', impressions: 7, clicks: 3 },
+      { name: 'acode://localhost', impressions: 7, clicks: 1 },
+      { name: 'https://other.example', impressions: 7, clicks: 1 },
     ],
   },
 };
 
 beforeEach(async () => {
   failSave = false;
+  requestCounts = requests;
   confirm.mockReset();
   vi.stubGlobal(
     'fetch',
@@ -85,6 +100,7 @@ beforeEach(async () => {
         if (failSave) return { ok: false, json: async () => ({ error: 'Save failed' }) };
         return { ok: true, json: async () => ({ promotion: { ...JSON.parse(options.body).promotion, id: promotion.id } }) };
       }
+      if (url.endsWith('/requests')) return { ok: Boolean(requestCounts), json: async () => structuredClone(requestCounts) };
       return { ok: true, json: async () => (url.includes('archived') ? [] : [structuredClone(promotion)]) };
     }),
   );
@@ -124,28 +140,62 @@ it('toggles additional mobile analytics without hiding sources or making request
   expect(writes()).toHaveLength(0);
 });
 
-it('compares the three metrics on one line chart and toggles each line', async () => {
-  const chart = () => Chart.getChart(root.querySelector('canvas'));
+it('compares impressions with clicks on one line chart and toggles each line', async () => {
+  const chart = () => Chart.getChart(root.querySelector('.promotion-card canvas'));
   const first = chart();
   expect(first.config.type).toBe('line');
   expect(first.config.data.datasets.map(({ label, data }) => [label, data])).toEqual([
-    ['Requests', [null, 90]],
     ['Impressions', [null, 30]],
     ['Clicks', [4, 5]],
   ]);
-  const requests = () => root.querySelector('[data-metric=requests]');
-  expect(requests().getAttribute('aria-pressed')).toBe('true');
-  requests().click();
-  expect(requests().getAttribute('aria-pressed')).toBe('false');
+  // Only the day on which impressions were counted: 5 of 30.
+  expect(root.querySelector('.promotion-card .promotion-rate strong').textContent).toBe('16.7%');
+  expect(root.querySelector('.promotion-card').textContent).not.toContain('Requests');
+  const impressions = () => root.querySelector('[data-metric=impressions]');
+  expect(impressions().getAttribute('aria-pressed')).toBe('true');
+  impressions().click();
+  expect(impressions().getAttribute('aria-pressed')).toBe('false');
   expect(first.setDatasetVisibility).toHaveBeenCalledWith(0, false);
   root.refreshButton.click();
   await vi.waitFor(() => expect(chart()).not.toBe(first));
-  expect(Chart.count()).toBe(1);
-  expect(chart().config.data.datasets.map(({ hidden }) => hidden)).toEqual([true, false, false]);
-  requests().click();
+  expect(Chart.count()).toBe(2);
+  expect(chart().config.data.datasets.map(({ hidden }) => hidden)).toEqual([true, false]);
+  impressions().click();
   expect(chart().setDatasetVisibility).toHaveBeenCalledWith(0, true);
   lifecycle.abort();
   expect(Chart.count()).toBe(0);
+});
+
+it('shows the shared list requests once, outside the promotion cards', async () => {
+  const shared = () => root.querySelector('.promotion-requests');
+  expect(shared().closest('.promotion-card')).toBeNull();
+  expect(shared().querySelector('strong').textContent).toBe('450');
+  expect(shared().textContent).toContain('500 all time');
+  expect(Chart.getChart(shared().querySelector('canvas')).config.data.datasets.map(({ label }) => label)).toEqual(['Requests']);
+  requestCounts = null;
+  root.refreshButton.click();
+  await vi.waitFor(() => expect(shared().textContent).toContain('Request counts could not be loaded.'));
+  expect(root.querySelectorAll('.promotion-card')).toHaveLength(1);
+});
+
+it('explains a click rate that leaves out clicks from before impressions were counted', async () => {
+  const rate = () => root.querySelector('.promotion-rate');
+  const show = async (daily, expected) => {
+    const analytics = { total: {}, recent: { impressions: 21, clicks: 646 }, daily };
+    const replies = { '/api/admin/promotions/requests': requests, '/api/admin/promotions': [{ ...promotion, analytics }] };
+    fetch.mockImplementation(async (url) => ({ ok: true, json: async () => replies[url] || [] }));
+    root.refreshButton.click();
+    await vi.waitFor(() => expect(rate().querySelector('strong').textContent).toBe(expected));
+  };
+  await show(
+    [
+      { day: '2026-12-23', impressions: null, clicks: 645 },
+      { day: '2026-12-24', impressions: 21, clicks: 1 },
+    ],
+    '4.76%',
+  );
+  expect(rate().querySelector('small').textContent).toMatch(/^since .*24/);
+  expect(clickRate({ daily: [{ impressions: 2, clicks: 3 }] })).toBeNull();
 });
 
 it('shows recent counts, and lifetime counts only when different, including an inactive period', async () => {
@@ -156,12 +206,13 @@ it('shows recent counts, and lifetime counts only when different, including an i
   for (const recent of [4, 0]) {
     fetch.mockResolvedValueOnce({
       ok: true,
-      json: async () => [{ ...promotion, analytics: { ...promotion.analytics, recent: { requests: 0, impressions: 0, clicks: recent } } }],
+      json: async () => [{ ...promotion, analytics: { ...promotion.analytics, recent: { impressions: 0, clicks: recent } } }],
     });
     root.refreshButton.click();
     await vi.waitFor(() => expect(clicks().querySelector('strong').textContent).toBe(String(recent)));
     expect(clicks().querySelector('small').textContent).toBe('9 all time');
-    expect(root.querySelectorAll('canvas')).toHaveLength(recent ? 1 : 0);
+    // Without data the chart stays, so the card keeps its layout.
+    expect(root.querySelectorAll('.promotion-card canvas')).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(500);
     expect(root.refreshButton.dataset.state).toBe('success');
     await vi.advanceTimersByTimeAsync(5000);
@@ -183,7 +234,7 @@ it('starts with a summary and readable source labels, and cancels edits without 
   input.value = 'Changed';
   input.dispatchEvent(new Event('input'));
   click('Cancel');
-  expect(root.querySelector('h3').textContent).toBe('Example');
+  expect(root.querySelector('.promotion-card h3').textContent).toBe('Example');
   expect(root.querySelector('.promotion-fields').hidden).toBe(true);
   expect(writes()).toHaveLength(0);
 });
@@ -221,8 +272,8 @@ it('requires confirmation before archiving, preserves failed status, and restore
   failSave = false;
   click('Archive Example');
   await vi.waitFor(() => expect(root.textContent).toContain('Promotion archived.'));
-  expect(root.querySelector('details .promotion-state').textContent).toBe('Archived');
-  expect(root.querySelector('details').open).toBe(true);
+  expect(root.querySelector('.promotion-archive .promotion-state').textContent).toBe('Archived');
+  expect(root.querySelector('.promotion-archive').open).toBe(true);
   expect(root.refreshButton.disabled).toBe(false);
   expect(document.activeElement.textContent).toBe('Restore');
   expect(root.textContent).toContain('0 / 3 slots');
@@ -245,6 +296,33 @@ it('keeps edits open when a successful response does not contain the saved promo
   expect(root.querySelector('.promotion-save').disabled).toBe(false);
 });
 
+it('shows pushed counts in place without closing an editor or losing its text', () => {
+  const live = watchLive.mock.lastCall[0];
+  expect(live.isActive()).toBe(true);
+  click('Edit Example');
+  const input = root.querySelector('input[name=label]');
+  input.value = 'Unsaved title';
+  input.dispatchEvent(new Event('input'));
+  input.focus();
+  const chart = Chart.getChart(root.querySelector('.promotion-card canvas'));
+  const analytics = {
+    ...promotion.analytics,
+    total: { impressions: 31, clicks: 10 },
+    recent: { impressions: 31, clicks: 10 },
+    daily: [{ day: '2026-10-23', impressions: 31, clicks: 10 }],
+  };
+  live.onData({ requests: { ...requests, recent: { requests: 451 } }, promotions: [{ id: promotion.id, analytics }] });
+  expect(root.querySelector('[data-metric=impressions] strong').textContent).toBe('31');
+  expect(root.querySelector('.promotion-requests strong').textContent).toBe('451');
+  expect(Chart.getChart(root.querySelector('.promotion-card canvas'))).toBe(chart);
+  expect(chart.data.datasets.map(({ data }) => data)).toEqual([[31], [10]]);
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('Unsaved title');
+  click('Cancel');
+  expect(root.querySelector('[data-metric=impressions] strong').textContent).toBe('31');
+  expect(root.querySelector('.promotion-card h3').textContent).toBe('Example');
+});
+
 it('opens new drafts for editing and removes cancelled drafts without a request', () => {
   click('Add promotion');
   expect(root.querySelectorAll('.promotion-fields')[1].hidden).toBe(false);
@@ -253,7 +331,7 @@ it('opens new drafts for editing and removes cancelled drafts without a request'
   expect(document.activeElement).toBe(draft.querySelector('input'));
   [...draft.querySelectorAll('button')].find((button) => button.textContent === 'Cancel').click();
   expect(root.querySelectorAll('.promotion-card')).toHaveLength(1);
-  expect(document.activeElement.getAttribute('aria-label')).toBe('Add promotion');
+  expect(document.activeElement.textContent).toBe('Add promotion');
   expect(writes()).toHaveLength(0);
 });
 
@@ -309,16 +387,16 @@ it('refreshes only on click, keeps content still, and preserves expanded analyti
   );
   window.dispatchEvent(new Event('focus'));
   document.dispatchEvent(new Event('visibilitychange'));
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
   root.refreshButton.click();
   root.refreshButton.click();
-  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(fetch).toHaveBeenCalledTimes(6);
   expect(root.querySelector('.promotion-card')).toBe(card);
   expect(root.querySelector('.promotion-edit').disabled).toBe(true);
   expect(root.textContent).not.toContain('Loading promotions');
   finish({ ok: true, json: async () => [{ ...promotion, label: 'Updated' }] });
   await vi.waitFor(() => expect(root.refreshButton.dataset.state).toBe('success'));
-  expect(root.querySelector('h3').textContent).toBe('Updated');
+  expect(root.querySelector('.promotion-card h3').textContent).toBe('Updated');
   expect(root.querySelector('.promotion-analytics-toggle').getAttribute('aria-expanded')).toBe('true');
 });
 
@@ -329,12 +407,12 @@ it('disables refresh while editing and enables it after cancelling', async () =>
   input.dispatchEvent(new Event('input'));
   expect(root.refreshButton.disabled).toBe(true);
   root.refreshButton.click();
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
   expect(input.value).toBe('Unsaved draft');
   click('Cancel');
   expect(root.refreshButton.disabled).toBe(false);
   root.refreshButton.click();
-  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(fetch).toHaveBeenCalledTimes(6);
 });
 
 it('does not refresh during archive confirmation', async () => {
@@ -348,9 +426,9 @@ it('does not refresh during archive confirmation', async () => {
   click('Archive Example');
   expect(root.refreshButton.disabled).toBe(true);
   root.refreshButton.click();
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
   answer(true);
-  await vi.waitFor(() => expect(root.querySelector('details .promotion-card')).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector('.promotion-archive .promotion-card')).not.toBeNull());
   expect(root.querySelector('.promotion-toolbar').textContent).toContain('0 / 3 slots');
   expect(root.refreshButton.disabled).toBe(false);
 });

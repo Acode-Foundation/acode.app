@@ -1,7 +1,8 @@
 const { Router } = require('express');
 require('../entities/promotionClickDay');
 require('../entities/promotionViewDay');
-const { listPromotions, recordImpression, recordRequests, promotionSource, trackingOrigin } = require('../lib/promotions');
+require('../entities/promotionRequestDay');
+const { listPromotions, recordImpression, recordRequest, promotionSource, trackingOrigin } = require('../lib/promotions');
 const { promotionImpressionLimiter, promotionRequestLimiter } = require('../lib/rateLimits');
 const router = Router();
 router.get('/', promotionRequestLimiter, (req, res, next) => {
@@ -11,12 +12,7 @@ router.get('/', promotionRequestLimiter, (req, res, next) => {
     const source = promotionSource(req);
     const promotions = listPromotions();
     try {
-      if (!req.skipPromotionCount) {
-        recordRequests(
-          promotions.map(({ id }) => id),
-          req,
-        );
-      }
+      if (promotions.length && !req.skipPromotionCount) recordRequest(req);
     } catch (error) {
       console.error('Promotion request recording failed:', error.message);
     }

@@ -1,10 +1,11 @@
-import { isAccountRoute, isAdFreeRoute, isPromotionFreeRoute } from '../../shared/adPolicy';
+import { isAccountRoute, isAdFreeRoute, isAdminRoute, isPromotionFreeRoute } from '../../shared/adPolicy';
 import landingPages from '../../shared/landingPages.json';
 import { withAppSource } from './appSource';
 
 class Router {
   #adFreeDocument = isAdFreeRoute(location.pathname);
   #accountDocument = isAccountRoute(location.pathname);
+  #adminDocument = isAdminRoute(location.pathname);
   #promotionFreeDocument = isPromotionFreeRoute(location.pathname);
   #thisSite = new RegExp(`(^https?://(www.)?${location.hostname}(/.*)?)|(^/)`);
   #customEvent = new CustomEvent('locationchange');
@@ -293,7 +294,7 @@ class Router {
   }
 
   /**
-   * The ad SDK, promotional banner and account-page header are decided once per document,
+   * The ad SDK, promotional banner and the header of account and admin pages are decided once per document,
    * so moving to a page with a different policy needs a reload.
    * @param {string} pathname
    */
@@ -301,6 +302,7 @@ class Router {
     return (
       isAdFreeRoute(pathname) !== this.#adFreeDocument ||
       isAccountRoute(pathname) !== this.#accountDocument ||
+      isAdminRoute(pathname) !== this.#adminDocument ||
       isPromotionFreeRoute(pathname) !== this.#promotionFreeDocument
     );
   }

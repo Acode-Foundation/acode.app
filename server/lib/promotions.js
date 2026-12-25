@@ -4,7 +4,7 @@ const { getPublicOrigin } = require('./publicMetadata');
 const MAX_PROMOTIONS = 3;
 const ANDROID_APP_ORIGIN = 'https://localhost';
 const IOS_APP_ORIGIN = 'acode://localhost';
-const METRICS = ['requests', 'impressions', 'clicks'];
+const DAYS = 30;
 class PromotionValidationError extends Error {}
 function trackingOrigin() {
   const value = process.env.PROMOTION_TRACKING_ORIGIN;
@@ -192,12 +192,12 @@ function recordClick(id, req, db = require('./db'), now = new Date()) {
   if (req.method !== 'GET' || isAutomated(req)) return;
   increment('promotion_click_day', 'clicks', id, req, db, now);
 }
-/** Counts one request for every promotion sent in a list response. */
-function recordRequests(ids, req, db = require('./db'), now = new Date()) {
-  if (req.method !== 'GET' || !ids.length || isAutomated(req)) return;
-  db.transaction(() => {
-    for (const id of ids) increment('promotion_view_day', 'requests', id, req, db, now);
-  }).immediate();
+/** Counts one request for the list, however many promotions it returns. */
+function recordRequest(req, db = require('./db'), now = new Date()) {
+  if (req.method !== 'GET' || isAutomated(req)) return;
+  const { origin, os, device } = clickContext(req);
+  db.prepare(`INSERT INTO promotion_request_day(day,origin,device,os,requests) VALUES(?,?,?,?,1)
+    ON CONFLICT(day,origin,device,os) DO UPDATE SET requests=requests+1`).run(now.toISOString().slice(0, 10), origin, device, os);
 }
 /**
  * Counts a promotion the website or the app put on screen. Archived ones count too, since the app shows a cached list.
@@ -208,44 +208,56 @@ function recordImpression(id, req, db = require('./db'), now = new Date()) {
   if (!isAutomated(req)) increment('promotion_view_day', 'impressions', id, req, db, now);
   return true;
 }
-function sumMetrics(rows) {
-  const sums = { requests: 0, impressions: 0, clicks: 0 };
-  for (const row of rows) for (const metric of METRICS) sums[metric] += row[metric];
-  return sums;
-}
-function analytics(id, db = require('./db'), now = new Date()) {
-  const days = Array.from({ length: 30 }, (_, index) =>
-    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29 + index)).toISOString().slice(0, 10),
+function recentDays(now) {
+  return Array.from({ length: DAYS }, (_, index) =>
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - DAYS + 1 + index)).toISOString().slice(0, 10),
   );
-  const rows = db
-    .prepare(`SELECT day,origin,device,os,0 AS requests,0 AS impressions,clicks FROM promotion_click_day WHERE promotion_id=? AND day>=? AND day<=?
-      UNION ALL SELECT day,origin,device,os,requests,impressions,0 AS clicks FROM promotion_view_day WHERE promotion_id=? AND day>=? AND day<=?`)
-    .all(id, days[0], days[29], id, days[0], days[29])
-    .map(correctIosRow);
-  const { clicks } = db.prepare('SELECT COALESCE(SUM(clicks),0) AS clicks FROM promotion_click_day WHERE promotion_id=?').get(id);
-  // Clicks were counted first. A day before a newer metric's first count is unknown, not zero.
-  const { requests, impressions, ...since } = db
-    .prepare(`SELECT COALESCE(SUM(requests),0) AS requests, COALESCE(SUM(impressions),0) AS impressions,
-      MIN(CASE WHEN requests>0 THEN day END) AS requestsSince, MIN(CASE WHEN impressions>0 THEN day END) AS impressionsSince
-      FROM promotion_view_day WHERE promotion_id=?`)
-    .get(id);
+}
+/**
+ * @param {object[]} rows Counts of the last 30 days
+ * @param {string[]} metrics Names of the counts, the first one ordering the groups
+ * @param {Record<string, string | null>} since Day of the first count, for metrics that were added later
+ */
+function summarize(rows, days, metrics, since) {
+  const sum = (part) => Object.fromEntries(metrics.map((metric) => [metric, part.reduce((total, row) => total + row[metric], 0)]));
   const group = (field) =>
     [...new Set(rows.map((row) => row[field]))]
-      .map((name) => ({ name, ...sumMetrics(rows.filter((row) => row[field] === name)) }))
-      .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions || b.requests - a.requests);
+      .map((name) => ({ name, ...sum(rows.filter((row) => row[field] === name)) }))
+      .sort((a, b) => metrics.reduce((order, metric) => order || b[metric] - a[metric], 0));
   return {
-    total: { requests, impressions, clicks },
-    recent: sumMetrics(rows),
+    recent: sum(rows),
     daily: days.map((day) => {
-      const sums = sumMetrics(rows.filter((row) => row.day === day));
-      if (!since.requestsSince || day < since.requestsSince) sums.requests = null;
-      if (!since.impressionsSince || day < since.impressionsSince) sums.impressions = null;
+      const sums = sum(rows.filter((row) => row.day === day));
+      // A day before a newer metric's first count is unknown, not zero.
+      for (const metric of Object.keys(since)) if (!since[metric] || day < since[metric]) sums[metric] = null;
       return { day, ...sums };
     }),
     devices: group('device'),
     operatingSystems: group('os'),
     origins: group('origin'),
   };
+}
+/** Impressions and clicks of one promotion. */
+function analytics(id, db = require('./db'), now = new Date()) {
+  const days = recentDays(now);
+  const rows = db
+    .prepare(`SELECT day,origin,device,os,0 AS impressions,clicks FROM promotion_click_day WHERE promotion_id=? AND day>=? AND day<=?
+      UNION ALL SELECT day,origin,device,os,impressions,0 AS clicks FROM promotion_view_day WHERE promotion_id=? AND impressions>0 AND day>=? AND day<=?`)
+    .all(id, days[0], days.at(-1), id, days[0], days.at(-1))
+    .map(correctIosRow);
+  const { clicks } = db.prepare('SELECT COALESCE(SUM(clicks),0) AS clicks FROM promotion_click_day WHERE promotion_id=?').get(id);
+  const { impressions, since } = db
+    .prepare(`SELECT COALESCE(SUM(impressions),0) AS impressions, MIN(CASE WHEN impressions>0 THEN day END) AS since
+      FROM promotion_view_day WHERE promotion_id=?`)
+    .get(id);
+  return { total: { impressions, clicks }, ...summarize(rows, days, ['clicks', 'impressions'], { impressions: since }) };
+}
+/** Requests for the promotion list, which all active promotions share. */
+function requestAnalytics(db = require('./db'), now = new Date()) {
+  const days = recentDays(now);
+  const rows = db.prepare('SELECT * FROM promotion_request_day WHERE day>=? AND day<=?').all(days[0], days.at(-1)).map(correctIosRow);
+  const { requests, since } = db.prepare('SELECT COALESCE(SUM(requests),0) AS requests, MIN(day) AS since FROM promotion_request_day').get();
+  return { total: { requests }, ...summarize(rows, days, ['requests'], { requests: since }) };
 }
 module.exports = {
   MAX_PROMOTIONS,
@@ -259,7 +271,8 @@ module.exports = {
   promotionSource,
   clickContext,
   recordClick,
-  recordRequests,
+  recordRequest,
   recordImpression,
   analytics,
+  requestAnalytics,
 };

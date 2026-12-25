@@ -7,18 +7,22 @@ import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import moment from 'moment';
 import createRefreshButton from '../../client/components/refreshButton';
+import * as formatNumber from '../../client/lib/formatNumber';
+import * as ui from '../../client/pages/admin/ui';
 
-const source = fs.readFileSync('client/pages/admin/index.js', 'utf8');
-const { code } = transformSync(
-  `${source.slice(source.indexOf('function Sponsors('), source.indexOf('/** Updates to published plugins'))}\n${source.slice(source.indexOf('function Users('), source.indexOf('async function clickHandler('))}\nmodule.exports = { Sponsors, Plugins, Users };`,
-  {
+// Render the actual lists without the styles, charts and dialogs that they import.
+const compile = (name) =>
+  transformSync(fs.readFileSync(`client/pages/admin/${name}.js`, 'utf8'), {
     configFile: false,
     babelrc: false,
+    presets: [['@babel/preset-env', { targets: { node: 'current' }, modules: 'commonjs' }]],
     plugins: ['html-tag-js/jsx/jsx-to-tag.js', 'html-tag-js/jsx/syntax-parser.js'],
-  },
-);
+  }).code;
+const code = { Sponsors: compile('sponsors'), Plugins: compile('plugins'), Users: compile('users') };
+const segments = compile('segments');
 let lifecycle;
 let components;
+let insights;
 const sponsor = { id: 1, name: 'Sponsor', tier: 1, email: 'sponsor@example.com', status: 0 };
 const plugin = {
   id: 'example.plugin',
@@ -42,32 +46,50 @@ beforeEach(() => {
       return response({ plugins: [plugin], pages: 2, total: 11 });
     }),
   );
-  const module = { exports: {} };
-  vm.runInNewContext(code, {
-    module,
-    tag,
-    Ref,
-    Reactive,
+  insights = vi.fn(async () => true);
+  const Input = ({ type, options, label: _label, inputRef, ...props }) => {
+    if (type !== 'select') return tag('input', { type, ...props });
+    const field = tag(
+      'select',
+      props,
+      (options || []).map((option) => tag('option', { value: option.value, textContent: option.label })),
+    );
+    if (inputRef) inputRef.el = field;
+    if (props.value != null) field.value = props.value;
+    return field;
+  };
+  const run = (source, modules) => {
+    const module = { exports: {} };
+    vm.runInNewContext(source, {
+      module,
+      exports: module.exports,
+      require: (name) => {
+        const mocked = modules[name];
+        return mocked ? { __esModule: true, default: mocked, ...mocked } : { __esModule: true, default: vi.fn() };
+      },
+      tag,
+      AbortController,
+      console,
+      setTimeout: (...args) => setTimeout(...args),
+      clearTimeout: (...args) => clearTimeout(...args),
+      fetch: (...args) => fetch(...args),
+    });
+    return module.exports.default;
+  };
+  const modules = {
     moment,
-    createRefreshButton,
-    Input: ({ type, options, label: _label, ...props }) => {
-      if (type !== 'select') return tag('input', { type, ...props });
-      const field = tag(
-        'select',
-        props,
-        (options || []).map((option) => tag('option', { value: option.value, textContent: option.label })),
-      );
-      if (props.value != null) field.value = props.value;
-      return field;
-    },
-    clickHandler: vi.fn(),
-    AbortController,
-    console,
-    setTimeout: (...args) => setTimeout(...args),
-    clearTimeout: (...args) => clearTimeout(...args),
-    fetch: (...args) => fetch(...args),
-  });
-  components = module.exports;
+    'html-tag-js/ref': Ref,
+    'html-tag-js/reactive': Reactive,
+    'components/refreshButton': createRefreshButton,
+    'components/input': Input,
+    'lib/formatNumber': formatNumber,
+    './segments': run(segments, {}),
+    './ui': ui,
+    './board': () => ({ root: document.createElement('div'), update: vi.fn() }),
+    './userGrowth': () => vi.fn(),
+    './listInsights': Object.assign(() => insights, { showList: vi.fn() }),
+  };
+  components = Object.fromEntries(Object.entries(code).map(([name, source]) => [name, run(source, modules)]));
 });
 afterEach(() => {
   lifecycle.abort();
@@ -86,7 +108,7 @@ async function mount(name) {
 
 it('refreshes the current sponsor page without clearing the table during the request', async () => {
   const root = await mount('Sponsors');
-  root.querySelector('[title="next page"]').click();
+  root.querySelector('[title="Next page"]').click();
   await vi.waitFor(() => expect(root.querySelector('.pagination').textContent).toMatch(/2\s*\/\s*2/));
   const row = root.querySelector('tbody tr');
   let finish;
@@ -118,14 +140,15 @@ it('shows cancellation and its reason even after a sponsor term expires', async 
   );
   const root = await mount('Sponsors');
   const rows = root.querySelectorAll('tbody tr');
-  expect(rows[0].children[4].textContent).toBe('Canceled');
-  expect(rows[0].children[5].textContent).toBe('Refunded or revoked by Apple');
-  expect(rows[0].querySelector('.status-expired')).toBeNull();
-  expect(rows[1].children[4].textContent).toBe('Expired');
-  expect(rows[1].children[5].textContent).toBe('—');
-  expect(rows[2].children[4].textContent).toBe('Pending');
-  expect(rows[3].children[4].textContent).toBe('Pending');
-  expect(rows[4].children[4].textContent).toBe('Active');
+  expect(rows[0].children[4].textContent.trim()).toBe('Canceled');
+  expect(rows[0].children[5].textContent.trim()).toBe('Refunded or revoked by Apple');
+  expect(rows[0].querySelector('.ui-badge').dataset.tone).toBeUndefined();
+  expect(rows[1].children[4].textContent.trim()).toBe('Expired');
+  expect(rows[1].querySelector('.ui-badge').dataset.tone).toBe('bad');
+  expect(rows[1].children[5].textContent.trim()).toBe('—');
+  expect(rows[2].children[4].textContent.trim()).toBe('Pending');
+  expect(rows[3].children[4].textContent.trim()).toBe('Pending');
+  expect(rows[4].children[4].textContent.trim()).toBe('Active');
 });
 
 it('refreshes plugins with the current search, status, and page and keeps existing rows visible', async () => {
@@ -196,7 +219,7 @@ it('refreshes users on the current page with both search fields without clearing
     input.dispatchEvent(new Event('input'));
   }
   await vi.waitFor(() => expect(fetch.mock.calls.at(-1)[0]).toContain('email=example%40example.com'));
-  root.querySelector('[title="next page"]').click();
+  root.querySelector('[title="Next page"]').click();
   await vi.waitFor(() => expect(root.querySelector('.pagination').textContent).toMatch(/2\s*\/\s*2/));
   const row = root.querySelector('tbody tr');
   let finish;
@@ -217,10 +240,10 @@ it('shows an actionable initial plugin error and recovers on refresh', async () 
   fetch.mockResolvedValueOnce({ ok: false, status: 503 });
   const root = await mount('Plugins');
   expect(root.querySelector('.error-cell').textContent).toContain('503');
-  expect(root.querySelector('.summary-text').textContent).toBe('');
+  expect(root.querySelector('.pagination small').textContent).toBe('');
   root.refreshButton.click();
   await vi.waitFor(() => expect(root.querySelector('tbody').textContent).toContain('Example'));
-  expect(root.querySelector('.summary-text').textContent).toContain('Showing');
+  expect(root.querySelector('.pagination small').textContent).toContain('Showing');
 });
 
 it('cancels the pending plugin search when the status filter changes', async () => {
@@ -288,4 +311,43 @@ it.each(listCases)('shows 0/0 when a refreshed %s list becomes empty', async (na
   root.refreshButton.click();
   await vi.waitFor(() => expect(root.querySelector('.pagination').textContent).toMatch(/0\s*\/\s*0/));
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['Users', 'Pro', '/api/admin/users?page=1&limit=10&filter=pro'],
+  ['Sponsors', 'Expired', '/api/admin/sponsors?page=1&limit=10&status=expired'],
+])('filters %s from the first page', async (name, label, url) => {
+  const root = await mount(name);
+  root.querySelector('.navigate_next').click();
+  await vi.waitFor(() => expect(root.querySelector('.pagination').textContent).toMatch(/2\s*\/\s*2/));
+  const button = [...root.querySelectorAll('.segments button')].find(({ textContent }) => textContent.trim() === label);
+  button.click();
+  expect(fetch.mock.calls.at(-1)[0]).toBe(url);
+  expect(button.getAttribute('aria-pressed')).toBe('true');
+  await vi.waitFor(() => expect(root.querySelector('.pagination').textContent).toMatch(/1\s*\/\s*2/));
+});
+
+it('shows when an amount is only the price of the tier', async () => {
+  fetch.mockResolvedValueOnce(
+    response({
+      sponsors: [
+        { ...sponsor, amount: 1000, estimated: true },
+        { ...sponsor, id: 2, amount: 500, estimated: false },
+        { ...sponsor, id: 3 },
+      ],
+      pages: 1,
+    }),
+  );
+  const root = await mount('Sponsors');
+  expect([...root.querySelectorAll('.amount-cell')].map(({ textContent }) => textContent)).toEqual(['≈ ₹1,000', '₹500', '—']);
+});
+
+it('refreshes the statistics with the list and reports when they fail', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const root = await mount('Users');
+  expect(insights).toHaveBeenCalledOnce();
+  insights.mockResolvedValueOnce(false);
+  root.refreshButton.click();
+  await vi.waitFor(() => expect(root.refreshButton.dataset.state).toBe('error'));
+  expect(root.querySelector('tbody').textContent).toContain('Example user');
 });

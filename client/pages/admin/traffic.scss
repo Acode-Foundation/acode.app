@@ -1,0 +1,102 @@
+#admin .traffic {
+  text-align: left;
+
+  .traffic-live {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .traffic-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--page-muted);
+    font-size: 0.82rem;
+
+    &::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #0aac23;
+    }
+
+    &[data-paused='true']::before {
+      background: #7c8493;
+    }
+  }
+
+  .notice {
+    margin-bottom: 14px;
+  }
+
+  td:first-child {
+    font-size: 0.86rem;
+
+    @media (min-width: 700.02px) {
+      min-width: 260px;
+    }
+  }
+
+  .traffic-country {
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
+    text-align: left;
+  }
+
+  button.traffic-country {
+    &:focus-visible {
+      outline: 2px solid var(--page-accent);
+      outline-offset: 2px;
+    }
+
+    &::after {
+      content: '';
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin-left: 10px;
+      border: solid var(--page-muted);
+      border-width: 0 1.5px 1.5px 0;
+      vertical-align: 2px;
+      transform: rotate(45deg);
+    }
+
+    &[aria-expanded='true']::after {
+      vertical-align: -1px;
+      transform: rotate(225deg);
+    }
+  }
+
+  .traffic-region td {
+    color: var(--page-muted);
+
+    &:first-child {
+      padding-left: 36px;
+    }
+  }
+
+  @media (max-width: 700px) {
+    .segments,
+    .traffic-live {
+      width: 100%;
+    }
+
+    .segments button {
+      flex: 1;
+      padding: 0 6px;
+    }
+
+    .traffic-live {
+      justify-content: space-between;
+    }
+  }
+}

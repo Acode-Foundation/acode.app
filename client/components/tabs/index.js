@@ -6,6 +6,7 @@ import Ref from 'html-tag-js/ref';
  * @typedef {Object} TabDefinition
  * @property {string} id - Unique tab identifier
  * @property {string} label - Display text
+ * @property {string} [group] - Heading shown above the first tab of each group in vertical layouts
  * @property {string} [icon] - Icon class name (e.g. 'shopping_bag')
  * @property {boolean} [visible=true] - Whether this tab is shown
  * @property {function|HTMLElement} [content] - Content element or factory returning element (sync or async)
@@ -44,20 +45,27 @@ export default async function Tabs({ variant = 'pill', defaultActive, tabs, onCh
           if (!btn) return;
           switchTab(btn.dataset.tab);
         }}
+        on:keydown={onKeydown}
       >
         {variant === 'pill' && <span className='tabs-indicator' />}
-        {visibleTabs.map((tab) => (
+        {visibleTabs.map((tab, index) => [
+          tab.group && tab.group !== visibleTabs[index - 1]?.group && (
+            <span className='tabs-group' role='presentation'>
+              {tab.group}
+            </span>
+          ),
           <button
             type='button'
             role='tab'
             data-tab={tab.id}
             className={`tab-btn${tab.id === initialTab ? ' active' : ''}`}
             aria-selected={String(tab.id === initialTab)}
+            tabIndex={tab.id === initialTab ? 0 : -1}
           >
             {tab.icon && <span className={`icon ${tab.icon}`} aria-hidden='true' />}
             {tab.label}
-          </button>
-        ))}
+          </button>,
+        ])}
       </div>
       <div ref={contentRef} className='tabs-content' />
     </div>
@@ -66,6 +74,7 @@ export default async function Tabs({ variant = 'pill', defaultActive, tabs, onCh
   const nav = wrapper.querySelector('.tabs-nav');
   setTimeout(() => {
     updateLayout();
+    revealActiveTab();
     initContent();
   }, 0);
 
@@ -85,6 +94,30 @@ export default async function Tabs({ variant = 'pill', defaultActive, tabs, onCh
     const vertical = getComputedStyle(nav).flexDirection.startsWith('column');
     nav.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
     if (variant === 'pill') updateIndicator();
+  }
+
+  /** Scrolls a horizontal tab bar, and not the page, to the active tab. */
+  function revealActiveTab() {
+    const btn = nav.querySelector(`[data-tab="${activeTab.value}"]`);
+    if (btn && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = btn.offsetLeft - (nav.clientWidth - btn.offsetWidth) / 2;
+  }
+
+  function onKeydown(e) {
+    // Shortcuts of the browser, such as Alt and an arrow to go back.
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const buttons = [...nav.querySelectorAll('.tab-btn')];
+    const index = buttons.indexOf(e.target.closest('.tab-btn'));
+    const vertical = nav.getAttribute('aria-orientation') === 'vertical';
+    const target = {
+      [vertical ? 'ArrowDown' : 'ArrowRight']: buttons[(index + 1) % buttons.length],
+      [vertical ? 'ArrowUp' : 'ArrowLeft']: buttons.at(index - 1),
+      Home: buttons[0],
+      End: buttons.at(-1),
+    }[e.key];
+    if (index === -1 || !target) return;
+    e.preventDefault();
+    target.focus();
+    switchTab(target.dataset.tab);
   }
 
   function updateIndicator() {
@@ -107,11 +140,13 @@ export default async function Tabs({ variant = 'pill', defaultActive, tabs, onCh
         const active = btn.dataset.tab === tabId;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-selected', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
 
       if (variant === 'pill') {
         updateIndicator();
       }
+      revealActiveTab();
     }
 
     const contentEl = contentRef.el;
@@ -124,6 +159,8 @@ export default async function Tabs({ variant = 'pill', defaultActive, tabs, onCh
           loadedContent[tabId] = typeof tab.content === 'function' ? tab.content() : tab.content;
         }
         const content = await Promise.resolve(loadedContent[tabId]);
+        // Another tab may have been opened while this one loaded.
+        if (activeTab.value !== tabId) return;
         if (content) contentEl.append(content);
       }
     }
@@ -138,6 +175,7 @@ export default async function Tabs({ variant = 'pill', defaultActive, tabs, onCh
     if (!tab || tab.content === undefined) return;
     loadedContent[initialTab] = typeof tab.content === 'function' ? tab.content() : tab.content;
     const content = await Promise.resolve(loadedContent[initialTab]);
+    if (activeTab.value !== initialTab) return;
     if (content) el.append(content);
 
     if (variant === 'pill') {

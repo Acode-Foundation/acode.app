@@ -92,6 +92,28 @@ it('keeps the pill indicator aligned after resizing and font loading', async () 
   expect(indicator.style).toMatchObject({ transform: 'translateX(140px)', width: '170px' });
 });
 
+it('leaves shortcuts of the browser alone', async () => {
+  const wrapper = await Tabs({ tabs: ['one', 'two'].map((id) => ({ id, label: id })) });
+  await vi.runAllTimersAsync();
+  const nav = wrapper.querySelector('.tabs-nav');
+  const buttons = nav.querySelectorAll('.tab-btn');
+  for (const button of buttons) {
+    button.closest = () => button;
+    button.focus = vi.fn();
+    button.dataset = { tab: button['data-tab'] };
+    button.classList = { toggle: vi.fn() };
+  }
+  const press = (keys) => {
+    const event = { key: 'ArrowRight', target: buttons[0], preventDefault: vi.fn(), ...keys };
+    nav.on.keydown[0](event);
+    return event.preventDefault.mock.calls.length;
+  };
+  for (const key of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) expect(press({ [key]: true })).toBe(0);
+  expect(buttons[1].focus).not.toHaveBeenCalled();
+  expect(press({})).toBe(1);
+  expect(buttons[1].focus).toHaveBeenCalledOnce();
+});
+
 function element(name, ...args) {
   const props = args.find((value) => value && typeof value === 'object' && !Array.isArray(value)) || {};
   const node = {
@@ -105,6 +127,9 @@ function element(name, ...args) {
     offsetWidth: 100,
     setAttribute(key, value) {
       this[key] = value;
+    },
+    getAttribute(key) {
+      return this[key];
     },
     querySelector(selector) {
       return this.querySelectorAll(selector)[0] || null;
