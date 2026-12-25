@@ -136,3 +136,21 @@ it('polls when a connection hangs before it opens, and tries again later', async
   expect(sockets).toHaveLength(2);
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it('polls longer traffic ranges as rarely as the server sends them', async () => {
+  param = '30d';
+  await vi.advanceTimersByTimeAsync(1000);
+  sockets[0].drop();
+  await vi.advanceTimersByTimeAsync(295000);
+  expect(fetch).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(fetch).toHaveBeenCalledOnce();
+  param = '24h';
+  await vi.advanceTimersByTimeAsync(50000);
+  expect(fetch).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  param = 'live';
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(fetch.mock.calls.length).toBeGreaterThan(4);
+});

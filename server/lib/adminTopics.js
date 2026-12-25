@@ -8,6 +8,7 @@ const { getSponsorWhereClause } = require('./sponsorScope');
 const { summarizeEvents } = require('./proEvents');
 const promotions = require('./promotions');
 const { traffic } = require('./traffic');
+const { trafficInterval } = require('../../shared/trafficIntervals');
 
 async function getDashboardStats() {
   const sponsorCutoff = new Date().toISOString();
@@ -36,9 +37,8 @@ function getPromotionCounts() {
  * What the admin panel can watch. `interval` is the number of ms between updates, which are only sent when
  * something changed. `read` returns null for an invalid parameter.
  */
-const TRAFFIC_INTERVALS = { live: 5000, '30d': 300000 };
 const TOPICS = {
-  traffic: { interval: (range) => TRAFFIC_INTERVALS[range] || 60000, read: (range) => traffic.report(range) },
+  traffic: { interval: trafficInterval, read: (range) => traffic.report(range) },
   promotions: { interval: () => 10000, read: getPromotionCounts },
   subscriptions: { interval: () => 10000, read: () => summarizeEvents() },
   dashboard: { interval: () => 30000, read: getDashboardStats },
