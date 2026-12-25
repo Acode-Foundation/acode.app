@@ -59,7 +59,7 @@ export default function Plugins({ signal }) {
 
   function renderInsights(data) {
     insights = data;
-    const { status, downloads, reviews } = data;
+    const { status, downloads, reviews, votes } = data;
     const statusCard = (id, props) => ({ id: `status${id}`, node: <Card {...props} pressed={statusFilter === id} onclick={() => openStatus(id)} /> });
     cards.update([
       statusCard('1', { title: 'Published', value: status.approved, icon: 'extension', note: `${data.free} free, ${data.paid} paid` }),
@@ -97,11 +97,10 @@ export default function Plugins({ signal }) {
       {
         id: 'votes',
         node: barList({
-          title: 'Votes in reviews',
+          title: 'Votes',
           rows: countRows([
-            { name: 'Up', count: reviews.up },
-            { name: 'Down', count: reviews.down },
-            { name: 'None', count: reviews.total - reviews.up - reviews.down },
+            { name: 'Up', count: votes.up },
+            { name: 'Down', count: votes.down },
           ]),
         }),
       },

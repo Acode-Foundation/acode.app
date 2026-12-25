@@ -251,7 +251,7 @@ export default function Dashboard({ signal }) {
           rows: recent.reviews.map(({ id, name, author, comment, vote, createdAt }) => ({
             name,
             href: `/plugin/${id}`,
-            text: `${voteMark(vote)}${author}${comment.trim() ? `: ${comment}` : ''}`,
+            text: `${voteMark(vote)}${author}: ${comment}`,
             time: since(createdAt),
           })),
         }),

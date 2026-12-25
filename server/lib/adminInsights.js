@@ -1,4 +1,5 @@
 const { TIER_ORDER } = require('../../shared/sponsorTiers');
+const hasText = require('./writtenReview');
 
 /**
  * Statistics for the admin tabs, one function per tab. Days are UTC. Dates are stored both as
@@ -38,8 +39,11 @@ function createInsights(db, { tiers, now = Date.now }) {
   const daysAgo = (days) => isoDay(now() - days * DAY);
 
   /** Rows of `table` per day, oldest first. */
-  function perDay(table, since = '') {
-    return all(`SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count FROM ${table} WHERE created_at >= ? GROUP BY day ORDER BY day`, since);
+  function perDay(table, since = '', condition = '1') {
+    return all(
+      `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count FROM ${table} WHERE created_at >= ? AND ${condition} GROUP BY day ORDER BY day`,
+      since,
+    );
   }
 
   /** The last `days` days including today, next to the same number of days before them. */
@@ -209,7 +213,9 @@ function createInsights(db, { tiers, now = Date.now }) {
       daysAgo(365),
     );
     const downloads = perDay('download', daysAgo(59));
-    const reviews = get('SELECT COUNT(*) AS total, SUM(vote > 0) AS up, SUM(vote < 0) AS down FROM comment');
+    // Most votes come without a text, and only those with one are reviews.
+    const written = hasText('comment');
+    const reviews = get(`SELECT SUM(${written}) AS total, SUM(vote > 0) AS up, SUM(vote < 0) AS down FROM comment`);
     const names = 'SELECT p.id, p.name, p.status';
     return {
       status: { pending: status[0] || 0, approved: status[1] || 0, rejected: status[2] || 0, deleted: status[3] || 0 },
@@ -225,7 +231,8 @@ function createInsights(db, { tiers, now = Date.now }) {
         month: compare(downloads, 30),
         daily: lastDays(downloads, 30),
       },
-      reviews: { total: reviews.total, up: reviews.up || 0, down: reviews.down || 0, month: compare(perDay('comment', daysAgo(59)), 30) },
+      reviews: { total: reviews.total || 0, month: compare(perDay('comment', daysAgo(59), written), 30) },
+      votes: { up: reviews.up || 0, down: reviews.down || 0 },
       editors: all('SELECT supported_editor AS editor, COUNT(*) AS count FROM plugin WHERE status = 1 GROUP BY editor ORDER BY count DESC').map(
         ({ editor, count }) => ({ name: EDITORS[editor] || editor, count }),
       ),
@@ -297,7 +304,7 @@ function createInsights(db, { tiers, now = Date.now }) {
       ),
       reviews: all(
         `SELECT p.id, p.name, c.comment, c.vote, u.name AS author, replace(substr(c.created_at, 1, 19), 'T', ' ') AS createdAt FROM comment c
-         JOIN plugin p ON p.id = c.plugin_id JOIN user u ON u.id = c.user_id ORDER BY c.created_at DESC, c.id DESC LIMIT 5`,
+         JOIN plugin p ON p.id = c.plugin_id JOIN user u ON u.id = c.user_id WHERE ${hasText('c.comment')} ORDER BY c.created_at DESC, c.id DESC LIMIT 5`,
       ).map((row) => ({ ...row, comment: row.comment.slice(0, 160) })),
     };
   }

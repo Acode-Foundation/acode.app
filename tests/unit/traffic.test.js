@@ -66,10 +66,12 @@ it('reports live requests, bandwidth, errors and load in 5-second steps', () => 
   expect(report('live').totals).toMatchObject({ seconds: 300, api: 0, p95: null });
 });
 
-it('saves whole minutes, keeps idle ones and adds to a minute after a restart', () => {
+it('saves a minute every few seconds, keeps idle ones and adds to a minute after a restart', () => {
   traffic.record(entry);
   advance(30);
-  expect(db.prepare('SELECT COUNT(*) AS count FROM traffic_minute').get().count).toBe(0);
+  expect(db.prepare('SELECT minute, api FROM traffic_minute').all()).toEqual([{ minute: START / 1000, api: 1 }]);
+  // Reports leave out the minute that is not over yet.
+  expect(report('1h').totals.api).toBe(0);
   advance(90);
   expect(db.prepare('SELECT minute, api FROM traffic_minute').all()).toEqual([
     { minute: START / 1000, api: 1 },
@@ -117,7 +119,35 @@ it('retries minutes that could not be saved and deletes old rows', () => {
   expect(log).toHaveBeenCalled();
   db = working;
   advance(5);
-  expect(db.prepare('SELECT minute, api FROM traffic_minute').all()).toEqual([{ minute: START / 1000, api: 1 }]);
+  expect(db.prepare('SELECT minute, api FROM traffic_minute').all()).toEqual([
+    { minute: START / 1000, api: 1 },
+    { minute: START / 1000 + 60, api: 0 },
+  ]);
+});
+
+it('keeps the requests of a minute in which the server restarts, and counts none twice', () => {
+  const other = create('two');
+  for (let i = 0; i < 4; i += 1) {
+    traffic.record(entry);
+    other.record(entry);
+    advance(5, [traffic, other]);
+  }
+  // Both stop here without any notice.
+  time = START + 25000;
+  traffic = create('three');
+  traffic.record(entry);
+  advance(60);
+  expect(report('1h').totals.api).toBe(9);
+  expect(report('1h').routes).toMatchObject([{ requests: 9, bytesOut: 9000 }]);
+});
+
+it('averages the load over the whole minute, although it is saved in parts', () => {
+  let cpu = 0;
+  traffic = createTraffic({ now: () => time, getDb: () => db, sampleLoad: () => ({ cpu, memory: 60 }), worker: 'one' });
+  advance(30);
+  cpu = 100;
+  advance(30);
+  expect(db.prepare('SELECT cpu, memory FROM traffic_minute').get()).toEqual({ cpu: 50, memory: 60 });
 });
 
 it('estimates percentiles from the histogram', () => {

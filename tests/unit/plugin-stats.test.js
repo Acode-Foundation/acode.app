@@ -9,6 +9,7 @@ import pluginStatsCors from '../../server/lib/pluginStatsCors';
 import * as rateLimits from '../../server/lib/rateLimits';
 import { acodeLogo } from '../../shared/acodeLogo';
 
+const writtenReview = require('../../server/lib/writtenReview');
 const fixture = {
   id: 'test.plugin',
   name: 'Test Plugin',
@@ -281,6 +282,7 @@ it.each(['getPublicStats', 'getPublicOgData'])('requires approved status and bin
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     module,
     require(name) {
+      if (name === '../lib/writtenReview') return writtenReview;
       if (name !== './entity') throw new Error(`Unmocked import: ${name}`);
       return Entity;
     },

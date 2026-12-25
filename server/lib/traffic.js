@@ -6,7 +6,7 @@ const { locate, groupLocations } = require('./trafficLocations');
 /**
  * Counts requests, bandwidth, response times, countries and server load for the admin Traffic tab.
  * The server runs as a cluster, so every worker saves its counts to a shared SQLite file: 5-second steps for the
- * live view and whole minutes for a month. Reports add up all workers, whichever one answers.
+ * live view and totals per minute for a month. Reports add up all workers, whichever one answers.
  */
 
 const STEP_MS = 5000;
@@ -99,6 +99,8 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
     const currentMinute = minuteOf(time);
     const finishedSteps = [...steps].filter(([step]) => step < currentStep);
     const finishedMinutes = [...minutes].filter(([minute]) => minute < currentMinute);
+    // The minute that is still going is saved in parts, so that a restart, such as by a deploy, loses only seconds.
+    const current = minutes.get(currentMinute);
     const day = Math.floor(currentMinute / DAY);
     try {
       const db = getDb();
@@ -113,11 +115,14 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
         db.prepare('DELETE FROM traffic_live WHERE step<?').run(currentStep - LIVE_STEPS - 1);
         db.prepare('DELETE FROM traffic_worker WHERE seen_at<?').run(time - WORKER_TIMEOUT_MS);
         for (const [minute, bucket] of finishedMinutes) saveMinute(db, minute, bucket);
+        if (current) saveMinute(db, currentMinute, current);
         if (finishedMinutes.length && prunedDay !== day) prune(db, currentMinute);
       }).immediate();
       if (finishedMinutes.length) prunedDay = day;
       for (const [step] of finishedSteps) steps.delete(step);
       for (const [minute] of finishedMinutes) minutes.delete(minute);
+      // Counts are added to the saved ones, but the load is an average of the whole minute.
+      if (current) minutes.set(currentMinute, { ...createBucket(), cpu: current.cpu, memory: current.memory, samples: current.samples });
     } catch (error) {
       console.error('Failed to save traffic:', error.message);
       for (const [step] of finishedSteps) if (step < currentStep - LIVE_STEPS) steps.delete(step);
@@ -243,7 +248,7 @@ function readHistory(db, { step, length, align = step }, currentMinute) {
 
 function saveMinute(db, minute, bucket) {
   const saved = db.prepare('SELECT latency FROM traffic_minute WHERE minute=?').get(minute);
-  // Other workers, or this one before a restart, may have saved the same minute.
+  // Other workers, or this one a few seconds ago, may have saved the same minute.
   const latency = [...bucket.latency];
   if (saved) mergeLatency(latency, JSON.parse(saved.latency));
   db.prepare(`INSERT INTO traffic_minute(minute,api,web,client_errors,server_errors,bytes_in,bytes_out,latency,cpu,memory)

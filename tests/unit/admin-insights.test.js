@@ -173,6 +173,22 @@ describe('plugins and payouts', () => {
     expect(result.mostDownloaded.map(({ id }) => id)).toEqual(['b', 'a']);
   });
 
+  it('counts and lists only written reviews, and votes apart from them', () => {
+    insert('user', [{ id: 1, name: 'Ann' }]);
+    insert('plugin', [{ id: 'a', name: 'A', status: 1 }]);
+    const review = { plugin_id: 'a', user_id: 1, vote: 1, created_at: '2026-12-20 00:00:00' };
+    insert('comment', [
+      { ...review, comment: 'Great' },
+      { ...review, comment: '' },
+      { ...review, comment: ' \n\u00a0' },
+      { ...review, comment: null },
+      { ...review, comment: 'Broken', vote: -1, created_at: '2026-11-20 00:00:00' },
+      { ...review, comment: 'A question', vote: 0 },
+    ]);
+    expect(insights.plugins()).toMatchObject({ reviews: { total: 3, month: { count: 2, previous: 1 } }, votes: { up: 4, down: 1 } });
+    expect(insights.recent().reviews.map(({ comment }) => comment)).toEqual(['A question', 'Great', 'Broken']);
+  });
+
   it('adds up the balance of each developer before comparing it with the minimum payout', () => {
     insert('user_earnings', [
       { user_id: 1, amount: 600 },
