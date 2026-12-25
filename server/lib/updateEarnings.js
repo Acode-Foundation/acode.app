@@ -58,20 +58,31 @@ function previous(year, month) {
 }
 
 /**
- * Update earnings for given month and year
- * @param {number} year YYYY year (default: current year)
- * @param {number} month month (0-11)
- * @param {object} [options]
- * @param {() => Promise<void>} [options.prepare] done first, as a part of the run
+ * Marks a run as active, without doing anything else yet.
+ * @param {number} [year] default: the year of last month
+ * @param {number} [month] month (0-11), default: last month
  */
-async function updateEarnings(year, month, { prepare } = {}) {
+function begin(year, month) {
   if (year === undefined || month === undefined) {
     const now = moment();
     [year, month] = previous(now.year(), now.month());
   }
+  return { year, month, run: ActiveRun.start(ActiveRun.EARNINGS, `${year}:${month}`) };
+}
+
+/**
+ * Update earnings for given month and year
+ * @param {number} [yearArg] YYYY year (default: the year of last month)
+ * @param {number} [monthArg] month (0-11) (default: last month)
+ * @param {object} [options]
+ * @param {() => Promise<void>} [options.prepare] done first, as a part of the run
+ * @param {ReturnType<typeof begin>} [options.started] a run that was marked already; its month is used
+ */
+async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
   // Before anything is read, so that transfers and recalculations in every process wait from here on.
-  const run = ActiveRun.start(ActiveRun.EARNINGS, `${year}:${month}`);
+  const { year, month, run } = started ?? begin(yearArg, monthArg);
   let reachedUsers = false;
+  // Set when a month could neither be saved nor held. The run is then left as interrupted, and the next check holds it.
   let abandoned = false;
   try {
     // Holds developers that an earlier run missed, before this one could pay them without that month.
@@ -237,6 +248,7 @@ async function updateEarnings(year, month, { prepare } = {}) {
         await earningsReview.hold(userId, year, month, earningsReview.RUN_FAILED);
       } catch (error) {
         console.error('Failed to hold earnings of user %s:', userId, error);
+        abandoned = true;
         failures.push(`User ${userId} could NOT be held; run ${year}-${month + 1} again before the next payout.`);
       }
     }
@@ -246,7 +258,8 @@ async function updateEarnings(year, month, { prepare } = {}) {
     if (!reachedUsers) await holdEveryone(error);
     throw error;
   } finally {
-    if (!abandoned) run.finish();
+    if (abandoned) run.abandon();
+    else run.finish();
   }
 
   // The run failed for all developers at once, and the next one would pay them without this month.
@@ -258,8 +271,6 @@ async function updateEarnings(year, month, { prepare } = {}) {
       }
     } catch (holdError) {
       console.error('Failed to hold the developers of a failed earnings run:', holdError);
-      // Left as interrupted, so that the next check holds them.
-      run.abandon();
       abandoned = true;
       error.message += `. The developers could NOT be held yet; run ${year}-${month + 1} again before the next payout.`;
     }
@@ -280,5 +291,7 @@ function summarize(messages, limit = 20) {
  * line. Call it inside an immediate transaction, or a run in another process may start right after the answer.
  */
 updateEarnings.isRunning = () => ActiveRun.isActive(ActiveRun.EARNINGS);
+
+updateEarnings.begin = begin;
 
 module.exports = updateEarnings;

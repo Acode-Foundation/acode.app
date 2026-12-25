@@ -23,10 +23,16 @@ class CronRun extends Entity {
   /**
    * @param {string} job
    * @param {string} scheduledAt UTC, ISO 8601
-   * @returns {boolean} whether this process got the run; false when another one has it
+   * @param {() => any} [onClaim] runs in the same transaction, only when this process got the run
+   * @returns {{ started: any } | null} what `onClaim` returned; null when another process has the run
    */
-  claim(job, scheduledAt) {
-    return db.prepare('INSERT OR IGNORE INTO cron_run (job, scheduled_at, pid) VALUES (?, ?, ?)').run(job, scheduledAt, process.pid).changes === 1;
+  claim(job, scheduledAt, onClaim) {
+    return db
+      .transaction(() => {
+        const { changes } = db.prepare('INSERT OR IGNORE INTO cron_run (job, scheduled_at, pid) VALUES (?, ?, ?)').run(job, scheduledAt, process.pid);
+        return changes === 1 ? { started: onClaim?.() } : null;
+      })
+      .immediate();
   }
 
   /** Records the result, and deletes old rows of the job. */

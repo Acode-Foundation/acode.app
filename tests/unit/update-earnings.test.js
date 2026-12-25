@@ -51,7 +51,8 @@ beforeEach(() => {
   const activeRun = {
     start: vi.fn((name) => {
       activeRuns.push(name);
-      return { keepAlive: vi.fn(), finish: () => activeRuns.splice(activeRuns.indexOf(name), 1) };
+      const end = () => activeRuns.splice(activeRuns.indexOf(name), 1);
+      return { keepAlive: vi.fn(), finish: end, abandon: end };
     }),
     isActive: (name) => activeRuns.includes(name),
   };

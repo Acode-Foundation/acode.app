@@ -17,9 +17,8 @@ schedule('daily', '0 1 * * *', async () => {
     .catch((error) => console.error('Failed to sweep staged plugin files:', error));
 });
 
-schedule('monthly-earnings', '0 0 16 * *', async () => {
-  await updateEarnings();
-});
+// Marked as active together with the claim, so that a run that stops at any point is found and its developers are held.
+schedule('monthly-earnings', '0 0 16 * *', updateEarnings, updateEarnings.begin);
 
 // A run counts as interrupted when it gave no sign of life for 5 minutes.
 schedule('interrupted-earnings', '7-59/15 * * * *', async () => {

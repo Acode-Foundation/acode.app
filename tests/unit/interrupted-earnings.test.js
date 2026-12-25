@@ -53,7 +53,12 @@ beforeEach(async () => {
       `Dev ${id}`,
       `dev${id}@example.com`,
     );
-    db.prepare("INSERT INTO plugin (id, sku, name, version, user_id) VALUES (?, ?, ?, '1.0.0', ?)").run(`p${id}`, `s${id}`, `P${id}`, id);
+    db.prepare("INSERT INTO plugin (id, sku, name, version, user_id, created_at) VALUES (?, ?, ?, '1.0.0', ?, '2026-01-01 00:00:00')").run(
+      `p${id}`,
+      `s${id}`,
+      `P${id}`,
+      id,
+    );
   }
 });
 afterEach(() => {
@@ -197,9 +202,9 @@ describe('a run that fails before it reaches a developer', () => {
     expect(calcEarnings.total).not.toHaveBeenCalled();
   });
 
-  it('skips developers whose month is saved, and accounts from after that month', async () => {
+  it('skips developers whose month is saved, and those who had no plugin yet', async () => {
     db.prepare('INSERT INTO user_earnings (user_id, amount, month, year) VALUES (101, 5, 9, 2026)').run();
-    db.prepare("UPDATE user SET created_at = '2026-11-01 00:00:00' WHERE id = 103").run();
+    db.prepare("UPDATE plugin SET created_at = '2026-11-01 00:00:00' WHERE user_id = 103").run();
     downloadReport.mockRejectedValueOnce(new Error('Google is down'));
     await expect(run(2026, 9)).rejects.toThrow('for 1 developers');
     expect(holds()).toEqual([hold(102)]);
@@ -215,6 +220,71 @@ describe('a run that fails before it reaches a developer', () => {
     wait();
     await settle();
     expect(holds()).toEqual(DEVELOPERS.map(hold));
+    expect(runs()).toEqual([]);
+  });
+});
+
+it('follows ownership in that month, not today', async () => {
+  // 103 got its only plugin from 104 in November, so only 104 earned with it in October.
+  db.prepare("INSERT INTO user (id, name, email, password) VALUES (104, 'Dev 104', 'dev104@example.com', 'x')").run();
+  db.prepare(
+    `INSERT INTO plugin_transfer (plugin_id, plugin_name, from_user_id, to_user_id, agreement_version, created_at)
+     VALUES ('p103', 'P103', 104, 103, '1', '2026-11-05 00:00:00')`,
+  ).run();
+  downloadReport.mockRejectedValueOnce(new Error('Google is down'));
+  await expect(run(2026, 9)).rejects.toThrow('for 3 developers');
+  expect(holds()).toEqual([hold(101), hold(102), hold(104)]);
+});
+
+it('holds a developer later when their month could neither be saved nor held', async () => {
+  calcEarnings.total.mockImplementation(async (_year, _month, user) => {
+    if (user.id === 102) throw new Error('Corrupt row');
+    return 100;
+  });
+  const review = load('lib/earningsReview.js');
+  vi.spyOn(review, 'hold').mockRejectedValueOnce(new Error('database is locked'));
+  await expect(run(2026, 9)).rejects.toThrow('User 102 could NOT be held');
+  expect(holds()).toEqual([]);
+  wait();
+  await settle();
+  expect(holds()).toEqual([hold(102)]);
+  expect(runs()).toEqual([]);
+});
+
+describe('the scheduled run', () => {
+  const slot = new Date('2026-11-16T00:00:00Z');
+  const begin = () => load('lib/updateEarnings.js').begin(2026, 9);
+
+  it('is found even if the process stops right after claiming it', async () => {
+    const { runOnce } = load('crons/schedule.js');
+    // Never gets to do anything.
+    runOnce('monthly-earnings', slot, () => new Promise(() => {}), begin);
+    await vi.waitFor(() => expect(runs()).toEqual([{ detail: '2026:9' }]));
+    wait();
+    await settle();
+    expect(holds()).toEqual(DEVELOPERS.map(hold));
+  });
+
+  it('is not claimed when it cannot be marked, so it is tried again', () => {
+    const cronRun = load('entities/cronRun.js');
+    const planned = '2026-11-16T00:00:00Z';
+    expect(() =>
+      cronRun.claim('monthly-earnings', planned, () => {
+        throw new Error('disk full');
+      }),
+    ).toThrow('disk full');
+    const { started } = cronRun.claim('monthly-earnings', planned, begin);
+    expect(cronRun.claim('monthly-earnings', planned, begin)).toBeNull();
+    expect(runs()).toHaveLength(1);
+    started.run.finish();
+  });
+
+  it('uses the month it was marked with, and leaves nothing behind', async () => {
+    const { runOnce } = load('crons/schedule.js');
+    const job = load('crons/updateEarnings.js');
+    expect(job.begin).toBe(load('lib/updateEarnings.js').begin);
+    await runOnce('monthly-earnings', slot, job, begin);
+    expect(saved()).toEqual(DEVELOPERS);
     expect(runs()).toEqual([]);
   });
 });

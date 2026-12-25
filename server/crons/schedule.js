@@ -10,16 +10,19 @@ const RETRY_MS = [1000, 2000, 4000, 8000];
  * A run that fails or is interrupted is not repeated: the earnings run may already have saved some of its work.
  * @param {string} job
  * @param {Date} scheduledAt the planned time, which is the same in every worker, not the current time
- * @param {() => Promise<void>} task
+ * @param {(started?: any) => Promise<void>} task gets what `onClaim` returned
+ * @param {() => any} [onClaim] writes to the database in the same transaction as the claim, so that a process that
+ * stops right after it still leaves a trace of the run
  * @returns {Promise<boolean>} whether this process ran it
  */
-async function runOnce(job, scheduledAt, task) {
+async function runOnce(job, scheduledAt, task, onClaim) {
   const slot = scheduledAt.toISOString().replace(/\.\d+Z$/, 'Z');
-  if (!(await claim(job, slot))) return false;
+  const claimed = await claim(job, slot, onClaim);
+  if (!claimed) return false;
 
   let failure = null;
   try {
-    await task();
+    await task(claimed.started);
   } catch (error) {
     failure = error?.message || String(error);
     throw error;
@@ -33,10 +36,10 @@ async function runOnce(job, scheduledAt, task) {
   return true;
 }
 
-async function claim(job, slot) {
+async function claim(job, slot, onClaim) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return CronRun.claim(job, slot);
+      return CronRun.claim(job, slot, onClaim);
     } catch (error) {
       if (attempt >= RETRY_MS.length) throw new Error(`Could not claim cron job ${job} (${slot}), so it was not run here: ${error.message}`);
       await new Promise((resolve) => setTimeout(resolve, RETRY_MS[attempt]));
@@ -47,15 +50,16 @@ async function claim(job, slot) {
 /**
  * @param {string} job name in the cron_run table; renaming it during a rolling restart can run it twice
  * @param {string} cronTime
- * @param {() => Promise<void>} task
+ * @param {(started?: any) => Promise<void>} task
+ * @param {() => any} [onClaim] see `runOnce`
  */
-function schedule(job, cronTime, task) {
+function schedule(job, cronTime, task, onClaim) {
   let planned;
   const cron = new CronJob(cronTime, async () => {
     // Remembered from when the timer was set, so a worker that is late still claims the run it was meant for.
     const scheduledAt = planned;
     planned = cron.nextDate().toJSDate();
-    await runOnce(job, scheduledAt, task);
+    await runOnce(job, scheduledAt, task, onClaim);
   });
   planned = cron.nextDate().toJSDate();
   cron.start();
