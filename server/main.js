@@ -23,6 +23,7 @@ const { promotionRedirectLimiter, sponsorImageLimiter, ogImageLimiter } = requir
 const { redirectSignedIn } = require('./lib/guestOnly');
 const storeRedirect = require('./lib/storeRedirect');
 const { traffic } = require('./lib/traffic');
+const { resume: resumeRequest } = require('./lib/failedRequests');
 const { TOPICS } = require('./lib/adminTopics');
 const { createAdminLive } = require('./lib/adminLive');
 const apis = require('./routes/apis');
@@ -199,6 +200,7 @@ async function main() {
     express.json({ limit: '50mb' })(req, res, next);
   });
 
+  app.use(resumeRequest);
   app.get('/ai/oauth/openrouter', aiOAuthCallback);
 
   app.get('/sitemap.xml', (_req, res) => {

@@ -76,6 +76,83 @@
     }
   }
 
+  .failures {
+    scroll-margin-top: 80px;
+
+    .segments {
+      margin-bottom: 8px;
+    }
+
+    .disclosure {
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+
+      &:first-child {
+        border-top: 0;
+      }
+
+      > summary {
+        width: 100%;
+        padding: 10px 0;
+      }
+
+      &[open] > summary {
+        margin-bottom: 0;
+      }
+    }
+  }
+
+  .failure {
+    display: grid;
+    flex: 1;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 12px;
+    font-size: 0.8rem;
+
+    strong {
+      display: block;
+      color: var(--page-text);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+  }
+
+  .failure-text {
+    overflow-wrap: anywhere;
+  }
+
+  .failure-count {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .failure-examples {
+    display: grid;
+    gap: 12px;
+    margin: 0 0 14px;
+    padding: 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--page-muted);
+    font-size: 0.8rem;
+    list-style: none;
+
+    code {
+      display: block;
+      padding: 0;
+      background: none;
+      color: var(--page-text);
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .failure-detail {
+      margin-top: 4px;
+      color: var(--ui-bad);
+    }
+  }
+
   .traffic-region td {
     color: var(--page-muted);
 
