@@ -8,10 +8,10 @@ const UserEarnings = require('../entities/userEarnings');
 const PaymentMethod = require('../entities/paymentMethod');
 const sendEmail = require('./sendEmail');
 const AppConfig = require('../entities/appConfig');
+const ActiveRun = require('../entities/activeRun');
 const earningsReview = require('./earningsReview');
+const settleInterruptedEarnings = require('./interruptedEarnings');
 const { PAYMENT_METHOD_LABELS, PAYPAL, getPaymentMethodType, isPaymentMethodTypeAvailable } = require('../../shared/paymentMethods');
-
-let activeRuns = 0;
 
 if (require.main === module) runFromCommandLine(process.argv[2], process.argv[3]);
 
@@ -61,14 +61,22 @@ function previous(year, month) {
  * Update earnings for given month and year
  * @param {number} year YYYY year (default: current year)
  * @param {number} month month (0-11)
+ * @param {object} [options]
+ * @param {() => Promise<void>} [options.prepare] done first, as a part of the run
  */
-async function updateEarnings(year, month) {
-  activeRuns += 1;
+async function updateEarnings(year, month, { prepare } = {}) {
   if (year === undefined || month === undefined) {
     const now = moment();
     [year, month] = previous(now.year(), now.month());
   }
+  // Before anything is read, so that transfers and recalculations in every process wait from here on.
+  const run = ActiveRun.start(ActiveRun.EARNINGS, `${year}:${month}`);
+  let reachedUsers = false;
+  let abandoned = false;
   try {
+    // Holds developers that an earlier run missed, before this one could pay them without that month.
+    await settleInterruptedEarnings({ duringRun: true });
+    await prepare?.();
     const [previousYear, previousMonth] = previous(year, month);
     const report = await downloadReport(year, month + 1);
     const reportOfPreviousMonth = await downloadReport(previousYear, previousMonth + 1);
@@ -91,7 +99,9 @@ async function updateEarnings(year, month) {
     const failures = [];
     const threshold = await AppConfig.getPaymentThreshold();
 
+    reachedUsers = true;
     for (const user of users) {
+      run.keepAlive();
       const progress = { saved: false };
       try {
         await processUser(user, progress);
@@ -233,9 +243,26 @@ async function updateEarnings(year, month) {
   } catch (error) {
     // Let the cron wrapper send its existing failure alert without terminating the server.
     console.error(error);
+    if (!reachedUsers) await holdEveryone(error);
     throw error;
   } finally {
-    activeRuns -= 1;
+    if (!abandoned) run.finish();
+  }
+
+  // The run failed for all developers at once, and the next one would pay them without this month.
+  async function holdEveryone(error) {
+    try {
+      const { length } = await settleInterruptedEarnings.holdUnsaved(year, month);
+      if (length) {
+        error.message += `. The month is not saved for ${length} developers, so their payouts are on hold. Run it again on the server: node server/lib/updateEarnings ${year} ${month}`;
+      }
+    } catch (holdError) {
+      console.error('Failed to hold the developers of a failed earnings run:', holdError);
+      // Left as interrupted, so that the next check holds them.
+      run.abandon();
+      abandoned = true;
+      error.message += `. The developers could NOT be held yet; run ${year}-${month + 1} again before the next payout.`;
+    }
   }
 }
 
@@ -248,7 +275,10 @@ function summarize(messages, limit = 20) {
   return [...urgent, ...others].slice(0, limit).join(' ') + (rest > 0 ? ` And ${rest} more, see the server log.` : '');
 }
 
-/** Whether a run of this process is calculating and paying earnings right now. */
-updateEarnings.isRunning = () => activeRuns > 0;
+/**
+ * Whether a run is calculating and paying earnings right now, in any process: another cluster worker or the command
+ * line. Call it inside an immediate transaction, or a run in another process may start right after the answer.
+ */
+updateEarnings.isRunning = () => ActiveRun.isActive(ActiveRun.EARNINGS);
 
 module.exports = updateEarnings;

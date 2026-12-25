@@ -210,8 +210,8 @@ async function replaceWithRollback({ livePath, backupPath, fromPath, commit, rem
 /**
  * Run tasks one at a time per key, in arrival order. Publishing a plugin moves
  * files and updates its row in several steps, so two uploads (or an upload and
- * an approval) for the same plugin must not interleave. The site runs as a
- * single Node process, so an in-memory queue is enough.
+ * an approval) for the same plugin must not interleave. The queue is in memory,
+ * so it only orders tasks of the same process, not of other cluster workers.
  */
 function createKeyedLock() {
   const tails = new Map();

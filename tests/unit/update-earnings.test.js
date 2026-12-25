@@ -18,6 +18,8 @@ let method;
 let paypalEnabled;
 let sendEmail;
 let getUsersWithPlugin;
+let activeRuns;
+let settleInterrupted;
 
 beforeEach(() => {
   configuredThreshold = 1000;
@@ -44,6 +46,15 @@ beforeEach(() => {
     update: vi.fn(),
   };
   payment = { initiate: vi.fn() };
+  activeRuns = [];
+  settleInterrupted = vi.fn(async () => {});
+  const activeRun = {
+    start: vi.fn((name) => {
+      activeRuns.push(name);
+      return { keepAlive: vi.fn(), finish: () => activeRuns.splice(activeRuns.indexOf(name), 1) };
+    }),
+    isActive: (name) => activeRuns.includes(name),
+  };
   exit = vi.fn();
   review = {
     CALCULATION_CODES: ['INVALID_GOOGLE_REPORT', 'MISSING_RAZORPAY_INR', 'EARNINGS_RUN_FAILED'],
@@ -65,6 +76,8 @@ beforeEach(() => {
     '../entities/userEarnings': earnings,
     '../entities/paymentMethod': { ID: 'id', get: async () => [method] },
     './sendEmail': sendEmail,
+    './interruptedEarnings': Object.assign((...args) => settleInterrupted(...args), { holdUnsaved: async () => [] }),
+    '../entities/activeRun': activeRun,
     '../entities/appConfig': { getPaymentThreshold: async () => configuredThreshold, isPayPalEnabled: async () => paypalEnabled },
     '../../shared/paymentMethods': paymentMethods,
   };
@@ -95,6 +108,16 @@ it('holds only the affected developer and reports holds to the cron wrapper afte
   expect(earnings.update).not.toHaveBeenCalled();
   expect(payment.initiate).not.toHaveBeenCalled();
   expect(exit).not.toHaveBeenCalled();
+});
+
+it('settles an interrupted run before anything else', async () => {
+  settleInterrupted = vi.fn(async () => expect(getUsersWithPlugin).not.toHaveBeenCalled());
+  await expect(updateEarnings(2026, 9)).rejects.toThrow('holds for users: 1');
+  expect(settleInterrupted).toHaveBeenCalledOnce();
+  calcEarnings.total.mockClear();
+  settleInterrupted = vi.fn().mockRejectedValue(new Error('Database unavailable'));
+  await expect(updateEarnings(2026, 10)).rejects.toThrow('Database unavailable');
+  expect(calcEarnings.total).not.toHaveBeenCalled();
 });
 
 it('includes developers who transferred a plugin away during the month', async () => {
@@ -332,6 +355,8 @@ describe('command line', () => {
       'node:crypto',
     ])
       dependencies[name] = {};
+    dependencies['./interruptedEarnings'] = Object.assign(async () => {}, { holdUnsaved: async () => [] });
+    dependencies['../entities/activeRun'] = { start: () => ({ keepAlive() {}, finish() {} }) };
     const load = (name) => {
       if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
       return dependencies[name];

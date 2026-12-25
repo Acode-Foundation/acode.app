@@ -1,48 +1,68 @@
+const CronAlert = require('../entities/cronAlert');
 const sendEmail = require('./sendEmail');
 
+/**
+ * Emails the admin after several failures in a row, and once more when the job works again. The count is kept in the
+ * database, because the runs of one job are spread over the cluster workers.
+ */
 class CronNotifier {
   constructor(label, { threshold = 3, cooldownMs = 24 * 60 * 60 * 1000 } = {}) {
     this.label = label;
     this.threshold = threshold;
     this.cooldownMs = cooldownMs;
-    this.failures = 0;
-    this.lastEmailTime = 0;
-    this.lastErrorMessage = '';
+    // Only used while the database can't be written, which must not silence the alert.
+    this.localFailures = 0;
+    this.localEmailTime = 0;
     this.adminEmail = process.env.ADMIN_EMAIL || 'me@ajitkumar.dev';
     this.adminName = process.env.ADMIN_NAME || 'Admin';
   }
 
   success() {
-    if (this.failures >= this.threshold) {
+    this.localFailures = 0;
+    let failures;
+    try {
+      failures = CronAlert.reset(this.label);
+    } catch (error) {
+      console.error(`[${this.label}] Failed to reset the failure count:`, error);
+      return;
+    }
+    if (failures >= this.threshold) {
       sendEmail(
         this.adminEmail,
         this.adminName,
         `${this.label} cron recovered`,
-        `The <strong>${this.label}</strong> cron job has recovered and is now running successfully after ${this.failures} consecutive failures.`,
+        `The <strong>${this.label}</strong> cron job has recovered and is now running successfully after ${failures} consecutive failures.`,
       ).catch(() => {});
     }
-    this.failures = 0;
-    this.lastErrorMessage = '';
   }
 
   failure(error) {
-    this.failures++;
     const message = error?.message || String(error);
-    this.lastErrorMessage = message;
+    const { failures, mayEmail } = this.#count();
 
-    console.error(`[${this.label}] Failure #${this.failures}: ${message}`);
+    console.error(`[${this.label}] Failure #${failures}: ${message}`);
 
-    if (this.failures >= this.threshold) {
+    if (mayEmail) {
+      sendEmail(
+        this.adminEmail,
+        this.adminName,
+        `${this.label} cron failing`,
+        `The <strong>${this.label}</strong> cron job has failed <strong>${failures}</strong> times in a row.<br><br>Latest error: ${message}`,
+      ).catch(() => {});
+    }
+  }
+
+  #count() {
+    this.localFailures++;
+    try {
+      const failures = CronAlert.addFailure(this.label);
+      return { failures, mayEmail: failures >= this.threshold && CronAlert.claimEmail(this.label, this.cooldownMs) };
+    } catch (error) {
+      console.error(`[${this.label}] Failed to save the failure count:`, error);
       const now = Date.now();
-      if (now - this.lastEmailTime > this.cooldownMs) {
-        this.lastEmailTime = now;
-        sendEmail(
-          this.adminEmail,
-          this.adminName,
-          `${this.label} cron failing`,
-          `The <strong>${this.label}</strong> cron job has failed <strong>${this.failures}</strong> times in a row.<br><br>Latest error: ${message}`,
-        ).catch(() => {});
-      }
+      const mayEmail = this.localFailures >= this.threshold && now - this.localEmailTime > this.cooldownMs;
+      if (mayEmail) this.localEmailTime = now;
+      return { failures: this.localFailures, mayEmail };
     }
   }
 }

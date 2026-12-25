@@ -124,7 +124,13 @@ beforeEach(() => {
     '../lib/pluginScanner': { createKeyedLock, fileInDir: (dir, name) => path.join(dir, name) },
     '../lib/db': db,
     '../lib/earningsReview': { list: async (userId) => holds[userId] || [] },
-    '../lib/updateEarnings': { isRunning: () => earningsRunning },
+    '../lib/updateEarnings': {
+      isRunning() {
+        // Outside a transaction, a run in another worker could start right after the answer.
+        expect(db.inTransaction).toBe(true);
+        return earningsRunning;
+      },
+    },
     '../lib/pluginOwnership': loadOwnership(),
     '../lib/pluginLicense': { LICENSES: [], normalizeLicense: (license) => license },
     '../lib/pluginSearch': pluginSearch,
