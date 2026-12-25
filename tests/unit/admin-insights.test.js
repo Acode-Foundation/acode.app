@@ -131,8 +131,8 @@ describe('revenue', () => {
       { ...razorpay, razorpay_order_id: 'r3', product_type: 'acode_pro', amount_inr: 370, status: 'refunded' },
     ]);
     const revenue = insights.revenue();
-    expect(revenue).toMatchObject({ plugins: 270, orders: 2, pro: 370, proOrders: 1 });
-    expect(revenue.monthly.at(-1)).toEqual({ month: '2026-12', plugins: 270, pro: 370, sponsors: 0 });
+    expect(revenue).toMatchObject({ plugins: 170, googlePlay: 100, orders: 2, pro: 370, proOrders: 1 });
+    expect(revenue.monthly.at(-1)).toEqual({ month: '2026-12', plugins: 170, googlePlay: 100, pro: 370, sponsors: 0 });
     expect(insights.plugins().bestSelling).toEqual([{ id: 'a', name: 'A', status: 1, amount: 270, count: 2 }]);
   });
 });
@@ -181,5 +181,17 @@ describe('plugins and payouts', () => {
       { user_id: 3, amount: 5000, payment_id: 1 },
     ]);
     expect(insights.payouts('1000')).toMatchObject({ waiting: { developers: 2, amount: 2000 }, due: { developers: 1, amount: 1100 } });
+  });
+
+  it('takes negative months off a balance, like the payout does', () => {
+    insert('user_earnings', [
+      { user_id: 1, amount: 1500 },
+      { user_id: 1, amount: -700 },
+      { user_id: 2, amount: 100 },
+      { user_id: 2, amount: -300 },
+    ]);
+    const waiting = { developers: 1, amount: 800 };
+    expect(insights.payouts('1000')).toMatchObject({ waiting, due: { developers: 0, amount: 0 } });
+    expect(insights.payments().unpaid).toEqual(waiting);
   });
 });

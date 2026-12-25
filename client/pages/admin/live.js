@@ -9,6 +9,8 @@ const POLL_INTERVALS = { traffic: 5000, promotions: 30000, subscriptions: 30000,
 const MAX_RETRY_DELAY = 30000;
 /** The server sends something at least every 30 seconds. A connection can die without the browser noticing, so silence means it is gone. */
 const MAX_SILENCE = 75000;
+/** A connection can also hang before it opens, for a minute or longer in some browsers. */
+const MAX_CONNECT_TIME = 10000;
 
 const watchers = new Set();
 let socket = null;
@@ -17,6 +19,7 @@ let sent = '';
 let retryAt = 0;
 let failures = 0;
 let heardAt = 0;
+let startedAt = 0;
 
 /**
  * @param {object} options
@@ -47,6 +50,7 @@ export function isLiveConnected() {
 
 function check() {
   if (isLiveConnected() && Date.now() - heardAt > MAX_SILENCE) drop();
+  else if (socket && !isLiveConnected() && Date.now() - startedAt > MAX_CONNECT_TIME) giveUp();
   const active = document.hidden ? [] : [...watchers].filter((watcher) => watcher.isActive());
   if (isLiveConnected()) {
     const message = JSON.stringify({ watch: active.map(({ topic, param }) => ({ topic, param: param() })) });
@@ -69,13 +73,24 @@ function drop() {
   current.close();
 }
 
+/** Waits longer after every failed try. Until one succeeds, the numbers are requested over HTTP. */
+function giveUp() {
+  const current = socket;
+  socket = null;
+  failures += 1;
+  retryAt = Date.now() + Math.min(MAX_RETRY_DELAY, 1000 * 2 ** failures);
+  current.close();
+}
+
 function connect() {
   const url = new URL(PATH, location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const current = new WebSocket(url);
   socket = current;
   sent = '';
+  startedAt = Date.now();
   current.onopen = () => {
+    if (socket !== current) return;
     failures = 0;
     heardAt = Date.now();
     check();
@@ -87,10 +102,7 @@ function connect() {
     for (const watcher of watchers) deliver(watcher, message);
   };
   current.onclose = () => {
-    if (socket !== current) return;
-    socket = null;
-    failures += 1;
-    retryAt = Date.now() + Math.min(MAX_RETRY_DELAY, 1000 * 2 ** failures);
+    if (socket === current) giveUp();
   };
 }
 

@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import fs from 'node:fs';
+import vm from 'node:vm';
+import { transformSync } from '@babel/core';
+import tag from 'html-tag-js';
 import { Badge, Button, createPagination, Disclosure, Facts, IconButton, Legend, Notice, Panel, Toggle, Toolbar } from '../../client/pages/admin/ui';
 
 it('gives a panel its heading, controls, tone and content', () => {
@@ -103,4 +106,25 @@ it('keeps the tabs on the shared components', () => {
     expect({ file, own: own.filter((name) => !['traffic-country', 'icon'].includes(name)) }).toEqual({ file, own: [] });
     expect(source).not.toMatch(/chart-card|dashboard-grid|<details|className='pagination'|status-badge status-/);
   }
+});
+
+it('draws the bars of a list, with the part that is styled inside', () => {
+  const { code } = transformSync(fs.readFileSync('client/pages/admin/board.js', 'utf8'), {
+    configFile: false,
+    babelrc: false,
+    presets: [['@babel/preset-env', { targets: { node: 'current' }, modules: 'commonjs' }]],
+    plugins: ['html-tag-js/jsx/jsx-to-tag.js', 'html-tag-js/jsx/syntax-parser.js'],
+  });
+  const module = { exports: {} };
+  const require = (name) => (name === './ui' ? { Notice, Panel } : {});
+  vm.runInNewContext(code, { module, exports: module.exports, require, tag, document });
+  const list = module.exports.barList({
+    title: 'Sales',
+    rows: [
+      { name: 'A', value: 10, text: '10' },
+      { name: 'B', value: 5, text: '5' },
+      { name: 'C', value: 0, text: '0' },
+    ],
+  });
+  expect([...list.querySelectorAll('.share > span')].map((bar) => bar.style.width)).toEqual(['100%', '50%']);
 });

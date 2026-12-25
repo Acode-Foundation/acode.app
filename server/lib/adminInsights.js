@@ -12,7 +12,11 @@ const EDITORS = { cm: 'CodeMirror', ace: 'Ace', all: 'Both' };
 const SIGN_IN = { google: 'Google', email: 'Email', github: 'GitHub', apple: 'Apple' };
 const STORES = { web: 'Website', 'com.foxdebug.acode': 'Google Play (paid app)', 'com.foxdebug.acodefree': 'Google Play', 'app.acode': 'App Store' };
 
-/** What a plugin order was worth in INR. Orders in other currencies have it in their Razorpay order. */
+/**
+ * What a plugin order was worth in INR. Orders in other currencies have it in their Razorpay order.
+ * Orders on Google Play start with the price, but the monthly earnings run replaces it with what Google paid out, after
+ * its fee. The price is not kept, so they are never presented as an amount before fees.
+ */
 const ORDER_INR = `CASE WHEN po.provider = 'razorpay' AND UPPER(COALESCE(po.currency, 'INR')) <> 'INR'
   THEN COALESCE(ro.amount_inr, 0) ELSE po.amount END`;
 const PAID_ORDERS = `FROM purchase_order po
@@ -176,14 +180,20 @@ function createInsights(db, { tiers, now = Date.now }) {
 
   /** Paid orders only: a refund empties the amount of a plugin order and changes the status of the others. */
   function revenue() {
-    const plugins = all(`SELECT substr(po.created_at, 1, 7) AS month, SUM(${ORDER_INR}) AS total, COUNT(*) AS count ${PAID_ORDERS} GROUP BY month`);
+    const orders = (condition) =>
+      all(
+        `SELECT substr(po.created_at, 1, 7) AS month, SUM(${ORDER_INR}) AS total, COUNT(*) AS count ${PAID_ORDERS} AND ${condition} GROUP BY month`,
+      );
+    const plugins = orders("po.provider = 'razorpay'");
+    const googlePlay = orders("COALESCE(po.provider, '') <> 'razorpay'");
     const pro = all(`SELECT substr(created_at, 1, 7) AS month, SUM(amount_inr) AS total, COUNT(*) AS count FROM razorpay_order
       WHERE product_type = 'acode_pro' AND status = 'paid' GROUP BY month`);
     const sponsorMonths = sponsors().monthly.map(({ month, sponsors: total }) => ({ month, total }));
     return {
-      monthly: lastMonths({ plugins, pro, sponsors: sponsorMonths }),
+      monthly: lastMonths({ plugins, googlePlay, pro, sponsors: sponsorMonths }),
       plugins: sum(plugins, 'total'),
-      orders: sum(plugins, 'count'),
+      googlePlay: sum(googlePlay, 'total'),
+      orders: sum(plugins, 'count') + sum(googlePlay, 'count'),
       pro: sum(pro, 'total'),
       proOrders: sum(pro, 'count'),
     };
@@ -232,6 +242,15 @@ function createInsights(db, { tiers, now = Date.now }) {
     };
   }
 
+  /** What each developer is owed. Corrections can be negative, so months are added up first, like for a payout. */
+  function unpaidBalances() {
+    return all(
+      'SELECT ROUND(SUM(amount), 2) AS amount FROM user_earnings WHERE payment_id IS NULL GROUP BY user_id HAVING ROUND(SUM(amount), 2) > 0',
+    );
+  }
+
+  const waiting = (balances) => ({ developers: balances.length, amount: sum(balances, 'amount') });
+
   function payments() {
     const byStatus = (status) => get('SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS amount FROM payment WHERE status = ?', status);
     const paid = all('SELECT substr(created_at, 1, 7) AS month, SUM(amount) AS total FROM payment WHERE status = 1 GROUP BY month');
@@ -245,20 +264,18 @@ function createInsights(db, { tiers, now = Date.now }) {
         paid.filter(({ month }) => month.startsWith(year)),
         'total',
       ),
-      unpaid: get(
-        'SELECT COUNT(DISTINCT user_id) AS developers, COALESCE(SUM(amount), 0) AS amount FROM user_earnings WHERE payment_id IS NULL AND amount > 0',
-      ),
+      unpaid: waiting(unpaidBalances()),
       monthly: lastMonths({ payments: paid }),
     };
   }
 
   /** Balances that reach the minimum payout, and accounts that are paid by PayPal. */
   function payouts(threshold) {
-    const balances = all('SELECT SUM(amount) AS amount FROM user_earnings WHERE payment_id IS NULL AND amount > 0 GROUP BY user_id');
+    const balances = unpaidBalances();
     const due = balances.filter(({ amount }) => amount >= Number(threshold));
     return {
-      waiting: { developers: balances.length, amount: sum(balances, 'amount') },
-      due: { developers: due.length, amount: sum(due, 'amount') },
+      waiting: waiting(balances),
+      due: waiting(due),
       paypal: get(`SELECT COUNT(DISTINCT user_id) AS count FROM payment_method WHERE is_default = 1 AND is_deleted = 0 AND paypal_email <> ''`).count,
     };
   }

@@ -90,6 +90,7 @@ export default function Plugins({ signal }) {
         node: barList({
           title: 'Best selling',
           rows: pluginRows(data.bestSelling, ({ amount }) => formatRupees(amount), 'amount'),
+          note: 'Google Play orders count after its fee, once calculated.',
         }),
       },
       { id: 'editors', node: barList({ title: 'Supported editors', rows: countRows(data.editors) }) },

@@ -110,7 +110,9 @@ export function barList({ title, rows, tab, note }) {
               {text}
               {detail && <small>{detail}</small>}
             </span>
-            <span className='share' style={{ width: `${(value / most) * 100}%` }} />
+            <span className='share' aria-hidden='true'>
+              {value > 0 && <span style={{ width: `${(value / most) * 100}%` }} />}
+            </span>
           </li>
         ))}
         {!rows.length && <li className='empty-cell'>No data yet</li>}

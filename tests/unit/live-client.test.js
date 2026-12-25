@@ -116,3 +116,23 @@ it('replaces a connection that went silent and polls until the new one is open',
   expect(sockets).toHaveLength(2);
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it('polls when a connection hangs before it opens, and tries again later', async () => {
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(sockets).toHaveLength(1);
+  expect(fetch).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(sockets[0].close).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(sockets).toHaveLength(2);
+  // The one that was given up must not count any more.
+  sockets[0].open();
+  expect(sockets[0].send).not.toHaveBeenCalled();
+  sockets[1].open();
+  expect(lastWatch(sockets[1])).toHaveLength(1);
+  fetch.mockClear();
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(sockets).toHaveLength(2);
+  expect(fetch).not.toHaveBeenCalled();
+});

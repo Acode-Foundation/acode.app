@@ -22,7 +22,7 @@ const sources = Object.fromEntries(
 );
 const CHARTS = 5;
 const point = { start: '2026-12-01', count: 3, total: 10 };
-const month = { month: '2026-12', plugins: 100, pro: 200, sponsors: 300, payments: 50 };
+const month = { month: '2026-12', plugins: 60, googlePlay: 40, pro: 200, sponsors: 300, payments: 50 };
 const insights = {
   users: {
     today: 1,

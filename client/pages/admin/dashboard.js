@@ -8,7 +8,8 @@ import watchLive from './live';
 import createUserGrowth from './userGrowth';
 
 const REVENUE = [
-  { key: 'plugins', label: 'Plugins', color: '#3987e5' },
+  { key: 'plugins', label: 'Plugins (website)', color: '#3987e5' },
+  { key: 'googlePlay', label: 'Plugins (Google Play)', color: '#d95926' },
   { key: 'pro', label: 'Pro (website)', color: '#199e70' },
   { key: 'sponsors', label: 'Sponsors', color: '#c98500' },
 ];
@@ -23,7 +24,7 @@ export default function Dashboard({ signal }) {
   root.refreshButton = refresh.button;
   root.help = [
     'Tap a card or the title of a chart to open its section. Days and months are in UTC. A trend compares the last 30 days with the 30 days before.',
-    'Revenue is what customers paid, before store fees and developer payouts. Pro bought in the apps is not known to the server, and in-app sponsorships are counted at the price of their tier.',
+    'Revenue is what customers paid, before store fees and developer payouts. Plugin orders on Google Play are the exception: once the earnings of a month are calculated, they count with what Google paid out, after its fee. Pro bought in the apps is not known to the server, and in-app sponsorships are counted at the price of their tier.',
   ];
   watchLive({
     topic: 'dashboard',
@@ -72,7 +73,7 @@ export default function Dashboard({ signal }) {
       newUsers: { title: 'New users, 30 days', value: users.month.count, trend: users.month, icon: 'person', tab: 'users' },
       revenue: {
         title: 'Revenue this month',
-        value: month.plugins + month.pro + month.sponsors,
+        value: REVENUE.reduce((total, { key }) => total + month[key], 0),
         currency: true,
         usdRate,
         icon: 'attach_money',
@@ -188,6 +189,7 @@ export default function Dashboard({ signal }) {
           title: 'Best selling',
           tab: 'plugins',
           rows: pluginRows(plugins.bestSelling, ({ amount }) => formatRupees(amount), 'amount'),
+          note: 'Google Play orders count after its fee, once calculated.',
         }),
       },
       {
