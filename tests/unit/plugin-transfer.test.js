@@ -7,9 +7,9 @@ import JSZip from 'jszip';
 import moment from 'moment';
 import * as apiKeyLib from '../../server/lib/apiKey';
 import * as googlePurchaseLib from '../../server/lib/googlePurchase';
-import { createKeyedLock } from '../../server/lib/pluginScanner';
 import * as pluginSearch from '../../server/lib/pluginSearch';
 import * as repositoryUrl from '../../shared/repositoryUrl';
+import createLocalLock from './fixtures/localLock.cjs';
 
 const filename = path.resolve(import.meta.dirname, '../../server/apis/plugin.js');
 const source = fs.readFileSync(filename, 'utf8');
@@ -121,7 +121,8 @@ beforeEach(() => {
     '../lib/googlePurchase': googlePurchaseLib,
     '../lib/checkGooglePurchaseAccounting': vi.fn(),
     '../lib/modeRegex': {},
-    '../lib/pluginScanner': { createKeyedLock, fileInDir: (dir, name) => path.join(dir, name) },
+    '../lib/pluginScanner': { fileInDir: (dir, name) => path.join(dir, name) },
+    '../lib/processLock': { createProcessLock: createLocalLock },
     '../lib/db': db,
     '../lib/earningsReview': { list: async (userId) => holds[userId] || [] },
     '../lib/updateEarnings': { isRunning: () => earningsRunning },
