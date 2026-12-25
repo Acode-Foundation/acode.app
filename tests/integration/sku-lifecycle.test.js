@@ -1,30 +1,35 @@
-const path = require('node:path');
-const sqlite3 = require('better-sqlite3');
-const { google } = require('googleapis');
-const { registerSKU } = require('../../server/apis/plugin');
-const { getPluginSKU } = require('../../server/lib/helpers');
+import path from 'node:path';
+import { isEnabled, PACKAGES, restoreSnapshots, TEST_ID, TEST_TITLE, takeSnapshots } from './playTestProduct';
 
-const DB_FILE = path.join(process.cwd(), 'data/db.sqlite3');
-const db = sqlite3(DB_FILE);
+const plugin = { id: TEST_ID, name: TEST_TITLE };
+let androidpublisher;
+let registerSKU;
+let getPluginSKU;
 
-const androidpublisher = google.androidpublisher('v3');
-const PACKAGES = ['com.foxdebug.acode', 'com.foxdebug.acodefree'];
+// Changes live Google Play products, so it is skipped unless GOOGLE_PLAY_WRITE_TESTS=true.
+describe.skipIf(!isEnabled())('registerSKU on both packages', () => {
+  let snapshots;
 
-let plugin;
+  beforeAll(async () => {
+    // Loaded here, so that a skipped run doesn't even open the database.
+    const { google } = await import('googleapis');
+    ({ registerSKU } = (await import('../../server/apis/plugin')).default);
+    ({ getPluginSKU } = (await import('../../server/lib/helpers')).default);
+    const auth = new google.auth.GoogleAuth({
+      keyFile: path.join(process.cwd(), 'data/key.json'),
+      scopes: ['https://www.googleapis.com/auth/androidpublisher'],
+    });
+    google.options({ auth: await auth.getClient() });
+    androidpublisher = google.androidpublisher('v3');
+    snapshots = await takeSnapshots(androidpublisher, getPluginSKU(TEST_ID));
+    // The first run creates the product.
+    if ([...snapshots.values()].includes(null)) expect(await registerSKU(TEST_TITLE, TEST_ID, 50)).toEqual([]);
+  }, 30000);
 
-beforeAll(async () => {
-  const auth = new google.auth.GoogleAuth({
-    keyFile: path.join(process.cwd(), 'data/key.json'),
-    scopes: ['https://www.googleapis.com/auth/androidpublisher'],
-  });
-  const client = await auth.getClient();
-  google.options({ auth: client });
+  afterAll(async () => {
+    if (snapshots) await restoreSnapshots(androidpublisher, getPluginSKU(TEST_ID), snapshots);
+  }, 30000);
 
-  plugin = db.prepare('SELECT id, name, price FROM plugin WHERE price > 0 LIMIT 1').get();
-  if (!plugin) throw new Error('No paid plugin found in DB for testing');
-}, 15000);
-
-describe('registerSKU on both packages', () => {
   it('updates an existing plugin listing on both acode and acodefree', async () => {
     const originalName = plugin.name;
     const testName = `${originalName} [TEST ${Date.now()}]`;
