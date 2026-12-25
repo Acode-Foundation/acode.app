@@ -267,6 +267,19 @@ describe('replaceWithRollback', () => {
     expect(fs.readFileSync(paths.fromPath, 'utf8')).toBe('new');
   });
 
+  it('leaves the files alone when the lock was lost, because another process has settled them', async () => {
+    const paths = files();
+    fs.writeFileSync(paths.livePath, 'old');
+    fs.writeFileSync(paths.fromPath, 'new');
+    const commit = async () => {
+      fs.writeFileSync(paths.livePath, 'newer');
+      fs.rmSync(paths.backupPath);
+      throw Object.assign(new Error('lost'), { code: 'LOCK_LOST' });
+    };
+    await expect(replaceWithRollback({ ...paths, commit })).rejects.toThrow('lost');
+    expect(fs.readFileSync(paths.livePath, 'utf8')).toBe('newer');
+  });
+
   it('treats a failed backup removal after commit as success', async () => {
     const paths = files();
     fs.writeFileSync(paths.livePath, 'old');

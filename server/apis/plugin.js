@@ -42,7 +42,6 @@ const {
   sha256,
   fileInDir,
   replaceWithRollback,
-  createKeyedLock,
   planLiveZipRepair,
   pickOrphanedStagedFiles,
   stagedFilePattern,
@@ -50,6 +49,7 @@ const {
   transitionScan,
   supersedePendingScans,
 } = require('../lib/pluginScanner');
+const { createProcessLock } = require('../lib/processLock');
 
 const androidpublisher = google.androidpublisher('v3');
 
@@ -896,29 +896,41 @@ router.post('/', pluginUploadLimiter, async (req, res) => {
     const supportedEditor = req.body?.supported_editor && ['cm', 'all'].includes(req.body.supported_editor) ? req.body.supported_editor : 'cm';
     insert.push([Plugin.SUPPORTED_EDITOR, supportedEditor]);
 
-    // The owner check, Play registration and insert share one lock, so two ids with the same SKU can't both pass the check.
     let skuErrors = [];
-    const skuTaken = await withSkuLock(sku, async () => {
-      // Checked for free plugins too, since a later price change registers the same SKU.
-      if (await findSkuOwner(pluginId)) return true;
+    // In the plugin's queue until its zip is saved, so nothing else can publish or delete it halfway.
+    const refusal = await withPluginLock(pluginId, async (pluginLockHeld) => {
+      // The owner check, Play registration and insert share one lock, so two ids with the same SKU can't both pass the check.
+      const refused = await withSkuLock(sku, async (skuLockHeld) => {
+        // The same id may have been submitted while this one waited.
+        if (db.prepare('SELECT 1 FROM plugin WHERE id = ?').get(pluginId)) return `Plugin "${pluginId}" already exists.`;
+        // Checked for free plugins too, since a later price change registers the same SKU.
+        if (await findSkuOwner(pluginId)) return `Plugin ID "${pluginId}" can't be used. Please choose a different ID.`;
 
-      if (price) {
-        skuErrors = await registerSKU(name, pluginId, price);
-        if (skuErrors.length) {
-          console.error('Google Play SKU registration had errors:', skuErrors);
+        if (price) {
+          skuErrors = await registerSKU(name, pluginId, price, {
+            renew() {
+              skuLockHeld.renew();
+              pluginLockHeld.renew();
+            },
+          });
+          if (skuErrors.length) {
+            console.error('Google Play SKU registration had errors:', skuErrors);
+          }
         }
-      }
 
-      await Plugin.insert(...insert);
-      return false;
+        skuLockHeld.renew();
+        pluginLockHeld.renew();
+        await Plugin.insert(...insert);
+        return null;
+      });
+      if (!refused) await savePlugin(pluginId, pluginZip.data, icon);
+      return refused;
     });
 
-    if (skuTaken) {
-      res.status(400).send({ error: `Plugin ID "${pluginId}" can't be used. Please choose a different ID.` });
+    if (refusal) {
+      res.status(400).send({ error: refusal });
       return;
     }
-
-    await savePlugin(pluginId, pluginZip.data, icon);
 
     // A key that can publish updates keeps working for the plugin it just submitted.
     let keyWarning;
@@ -1103,7 +1115,7 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
     let skuErrors;
     if (packageChanged) {
       // One publish per plugin at a time: file swaps and row updates must not interleave.
-      const outcome = await withPluginLock(pluginId, async () => {
+      const outcome = await withPluginLock(pluginId, async (lock) => {
         const [current] = await Plugin.get([Plugin.USER_ID, Plugin.VERSION, Plugin.STATUS], [Plugin.ID, pluginId]);
         // The plugin may have been deleted, transferred, or another upload published, while this one waited.
         if (!current || current.status === Plugin.STATUS_DELETED || current.user_id !== user.id) return { missing: true };
@@ -1111,7 +1123,7 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
 
         const live = { ...row, version: current.version };
         if (current.status === Plugin.STATUS_APPROVED) {
-          return scanPublishedUpdate({ row: live, user, version, name, updates, zipBuffer: pluginZip.data, icon });
+          return scanPublishedUpdate({ lock, row: live, user, version, name, updates, zipBuffer: pluginZip.data, icon });
         }
 
         // Unpublished plugins are reviewed as a whole on approval; scan exactly these
@@ -1119,6 +1131,7 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
         const uploadPath = await writeUpload(pluginId, pluginZip.data);
         try {
           const scan = await scanUpload({ uploadPath });
+          lock.renew();
           const record = {
             pluginId,
             userId: user.id,
@@ -1129,7 +1142,7 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
             decision: decideUpdate(scan),
             zipBuffer: pluginZip.data,
           };
-          const published = await publishWithScanRecord(record, () => publishUpdate(pluginId, updates, name, { zipFrom: uploadPath, icon }));
+          const published = await publishWithScanRecord(record, () => publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon }));
           return { held: false, skuErrors: published };
         } finally {
           await fs.promises.rm(uploadPath, { force: true });
@@ -1156,10 +1169,10 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
       skuErrors = outcome.skuErrors;
     } else {
       // In the plugin's queue too, so a transfer accepted since the owner check above can't be overwritten.
-      const outcome = await withPluginLock(pluginId, async () => {
+      const outcome = await withPluginLock(pluginId, async (lock) => {
         const [current] = await Plugin.get([Plugin.USER_ID, Plugin.STATUS], [Plugin.ID, pluginId]);
         if (!current || current.status === Plugin.STATUS_DELETED || current.user_id !== user.id) return { missing: true };
-        return { skuErrors: await applyPluginUpdate(pluginId, updates, name) };
+        return { skuErrors: await applyPluginUpdate(lock, pluginId, updates, name) };
       });
       if (outcome.missing) {
         res.status(404).send({ error: 'Plugin not found' });
@@ -1341,7 +1354,7 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
     // in it too, so a review always sees a settled state: either a newer upload
     // already replaced this scan (the claim fails) or it runs after this review.
     let skuErrors = [];
-    const conflict = await withPluginLock(pluginId, async () => {
+    const conflict = await withPluginLock(pluginId, async (lock) => {
       if (!transitionScan(db, scan.id, PluginScan.STATUS_PENDING, claim)) {
         return 'This update was already reviewed or replaced by a newer upload.';
       }
@@ -1383,14 +1396,15 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
         try {
           const icon = fs.existsSync(staged.icon) ? (await fs.promises.readFile(staged.icon)).toString('base64') : null;
           // publishUpdate only throws before the swap or after rolling it back.
-          skuErrors = await publishUpdate(pluginId, changes, newName, { zipFrom: uploadPath, icon });
+          skuErrors = await publishUpdate(lock, pluginId, changes, newName, { zipFrom: uploadPath, icon });
           published = true;
         } finally {
           await fs.promises.rm(uploadPath, { force: true }).catch((error) => console.error('Failed to remove upload copy:', error));
         }
       } catch (error) {
-        // A no-op if the scan already reached a final status (e.g. superseded).
-        if (!published) transitionScan(db, scan.id, claim, PluginScan.STATUS_PENDING);
+        // A no-op if the scan already reached a final status (e.g. superseded). Not after losing the lock:
+        // the worker that took over settled the scan, and may be publishing it again.
+        if (!published && error.code !== 'LOCK_LOST') transitionScan(db, scan.id, claim, PluginScan.STATUS_PENDING);
         throw error;
       }
 
@@ -1867,7 +1881,7 @@ router.delete('/:id', pluginAdminLimiter, async (req, res) => {
       }
       const pluginId = plugin.id;
       // In the plugin's queue, so it can't interleave with a publish or review.
-      await withPluginLock(pluginId, async () => {
+      await withPluginLock(pluginId, async (lock) => {
         await Plugin.deletePermanently([Plugin.ID, pluginId]);
         await PluginScan.delete([PluginScan.PLUGIN_ID, pluginId]);
         // A waiting request must not carry over to a different plugin later published under the same id.
@@ -1877,10 +1891,13 @@ router.delete('/:id', pluginAdminLimiter, async (req, res) => {
           PluginTransferRequest.STATUS_PENDING,
         );
         try {
-          await discardAllStaged(pluginId);
+          await discardAllStaged(lock, pluginId);
+          // The rows are gone, so without the lock these may be the files of a new plugin with the same id.
+          lock.renew();
           fs.unlinkSync(livePath(pluginId));
           fs.unlinkSync(liveIconPath(pluginId));
         } catch (error) {
+          if (error.code === 'LOCK_LOST') throw error;
           // eslint-disable-next-line no-console
           console.log(error);
         }
@@ -1965,9 +1982,25 @@ const ICONS_DIR = path.resolve(__dirname, '../../data/icons');
 // Held updates wait here until an admin reviews them, one file per upload.
 const STAGING_DIR = path.join(PLUGINS_DIR, 'pending');
 
-const withPluginLock = createKeyedLock();
+// Both locks cover all cluster workers. When both are needed, the plugin lock is taken first.
+const pluginLock = createProcessLock('plugin');
 // Serializes new submissions by Play SKU, since different plugin ids can derive the same one.
-const withSkuLock = createKeyedLock();
+const withSkuLock = createProcessLock('sku');
+
+/**
+ * Run a task while no other request, in any worker, changes the plugin's zip or publishes it.
+ * @template T
+ * @param {string} pluginId
+ * @param {(lock: import('../lib/processLock').HeldLock) => Promise<T>} task
+ * @returns {Promise<T>}
+ */
+function withPluginLock(pluginId, task) {
+  return pluginLock(pluginId, async (lock) => {
+    // Publishes only run under this lock, so one that is still unfinished belongs to a worker that stopped.
+    await reconcilePlugin(pluginId).catch((error) => console.error(`Could not reconcile interrupted publishes for ${pluginId}:`, error));
+    return task(lock);
+  });
+}
 
 const livePath = (id) => fileInDir(PLUGINS_DIR, `${id}.zip`);
 const liveIconPath = (id) => fileInDir(ICONS_DIR, `${id}.png`);
@@ -1994,7 +2027,7 @@ async function writeUpload(pluginId, zipBuffer) {
  * failure) is staged and recorded as a pending update for admin review.
  * @returns {Promise<{ held: boolean, decision: ReturnType<typeof decideUpdate>, skuErrors: object[] }>}
  */
-async function scanPublishedUpdate({ row, user, version, name, updates, zipBuffer, icon }) {
+async function scanPublishedUpdate({ lock, row, user, version, name, updates, zipBuffer, icon }) {
   const pluginId = row.id;
   const uploadPath = await writeUpload(pluginId, zipBuffer);
 
@@ -2013,6 +2046,7 @@ async function scanPublishedUpdate({ row, user, version, name, updates, zipBuffe
       decision,
     };
 
+    lock.renew();
     // Whatever happens, older pending updates are replaced by this upload.
     for (const superseded of supersedePendingScans(db, pluginId)) {
       if (superseded.zip_sha256) {
@@ -2028,7 +2062,7 @@ async function scanPublishedUpdate({ row, user, version, name, updates, zipBuffe
       return { held: true, decision, skuErrors: [] };
     }
 
-    const skuErrors = await publishWithScanRecord(base, () => publishUpdate(pluginId, updates, name, { zipFrom: uploadPath, icon }));
+    const skuErrors = await publishWithScanRecord(base, () => publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon }));
     return { held: false, decision, skuErrors };
   } finally {
     await fs.promises.rm(uploadPath, { force: true });
@@ -2039,18 +2073,21 @@ async function scanPublishedUpdate({ row, user, version, name, updates, zipBuffe
  * Make a new zip live together with its plugin changes. The Play SKU call
  * (remote, can throw) runs before anything local changes, and the old zip is
  * restored if the database update fails, so live code and metadata never drift.
+ * @param {import('../lib/processLock').HeldLock} lock the plugin's lock
  * @param {string} pluginId
  * @param {Array<[string, any]>} updates
  * @param {string} name plugin name to register the SKU under
  * @param {{ zipFrom: string, icon?: string, iconFrom?: string }} source
  */
-async function publishUpdate(pluginId, updates, name, { zipFrom, icon, iconFrom }) {
-  const skuErrors = await registerPriceChange(pluginId, updates, name);
+async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom }) {
+  const skuErrors = await registerPriceChange(lock, pluginId, updates, name);
+  lock.renew();
   await replaceWithRollback({
     livePath: livePath(pluginId),
     backupPath: fileInDir(PLUGINS_DIR, `${pluginId}.${Date.now()}.${crypto.randomUUID()}.previous`),
     fromPath: zipFrom,
     commit: async () => {
+      lock.renew();
       // An UPDATE on a missing row "succeeds" with zero changes; refuse instead,
       // so the zip swap is rolled back rather than left without a plugin record.
       if (!db.prepare('SELECT 1 FROM plugin WHERE id = ?').get(pluginId)) {
@@ -2079,11 +2116,13 @@ async function discardStaged({ zip, icon }) {
   await fs.promises.rm(icon, { force: true });
 }
 
-async function discardAllStaged(pluginId) {
+async function discardAllStaged(lock, pluginId) {
   if (!fs.existsSync(STAGING_DIR)) return;
   const pattern = stagedFilePattern(pluginId);
   for (const name of await fs.promises.readdir(STAGING_DIR)) {
-    if (pattern.test(name)) await fs.promises.rm(fileInDir(STAGING_DIR, name), { force: true });
+    if (!pattern.test(name)) continue;
+    lock.renew();
+    await fs.promises.rm(fileInDir(STAGING_DIR, name), { force: true });
   }
 }
 
@@ -2124,25 +2163,39 @@ async function sweepStagedFiles() {
  * mid-publish (or the final status update failed). Runs at startup, before requests are served,
  * one plugin at a time: the live zip and its backups belong to the plugin, not
  * to any single scan.
+ *
+ * Every cluster worker runs this when it starts, so a plugin that another worker is publishing
+ * right now is skipped. It is looked at again in the background once that worker is done or gone.
+ * @returns {Promise<{ background: Promise<void[]> }>} `background` settles after the skipped plugins
  */
 async function reconcilePublishingScans() {
   const pluginIds = db
     .prepare('SELECT DISTINCT plugin_id FROM plugin_scan WHERE status IN (?, ?)')
     .all(PluginScan.STATUS_PUBLISHING, PluginScan.STATUS_APPROVING)
     .map((row) => row.plugin_id);
+  const failed = (pluginId, error) =>
+    console.error(`Could not reconcile interrupted publishes for ${pluginId}; leaving them for the next start:`, error);
+  const skipped = [];
   for (const pluginId of pluginIds) {
     try {
-      await withPluginLock(pluginId, () => reconcilePlugin(pluginId));
+      if (!(await pluginLock.ifFree(pluginId, () => reconcilePlugin(pluginId)))) skipped.push(pluginId);
     } catch (error) {
-      console.error(`Could not reconcile interrupted publishes for ${pluginId}; leaving them for the next start:`, error);
+      failed(pluginId, error);
     }
   }
+  return {
+    background: Promise.all(
+      skipped.map((pluginId) => pluginLock(pluginId, () => reconcilePlugin(pluginId)).catch((error) => failed(pluginId, error))),
+    ),
+  };
 }
 
+/** Settle the plugin's interrupted publishes, if it has any. Only call it while holding the plugin's lock. */
 async function reconcilePlugin(pluginId) {
   const rows = db
     .prepare('SELECT id, version, zip_sha256, status FROM plugin_scan WHERE plugin_id = ? AND status IN (?, ?) ORDER BY id')
     .all(pluginId, PluginScan.STATUS_PUBLISHING, PluginScan.STATUS_APPROVING);
+  if (!rows.length) return;
   const [plugin] = await Plugin.get([Plugin.VERSION], [Plugin.ID, pluginId]);
 
   // A publish sets the version only in its final row update, and versions only
@@ -2218,19 +2271,21 @@ async function listBackups(pluginId) {
 }
 
 /** Register the Play SKU when the price changed and is non-zero. */
-async function registerPriceChange(pluginId, updates, name) {
+async function registerPriceChange(lock, pluginId, updates, name) {
   const priceChange = updates.find(([column]) => column === Plugin.PRICE);
-  return priceChange?.[1] ? registerSKU(name, pluginId, priceChange[1]) : [];
+  return priceChange?.[1] ? registerSKU(name, pluginId, priceChange[1], lock) : [];
 }
 
 /**
  * Apply plugin column changes that don't touch the zip.
+ * @param {import('../lib/processLock').HeldLock} lock the plugin's lock
  * @param {string} pluginId
  * @param {Array<[string, any]>} updates
  * @param {string} name plugin name to register the SKU under
  */
-async function applyPluginUpdate(pluginId, updates, name) {
-  const skuErrors = await registerPriceChange(pluginId, updates, name);
+async function applyPluginUpdate(lock, pluginId, updates, name) {
+  const skuErrors = await registerPriceChange(lock, pluginId, updates, name);
+  lock.renew();
   await Plugin.update(updates, [Plugin.ID, pluginId]);
   return skuErrors;
 }
@@ -2251,7 +2306,10 @@ async function publishWithScanRecord(record, publish) {
   try {
     result = await publish();
   } catch (error) {
-    db.prepare('DELETE FROM plugin_scan WHERE id = ? AND status = ?').run(scanId, PluginScan.STATUS_PUBLISHING);
+    // After losing the lock, the record is left to the worker that took over: it may still need it to repair the zip.
+    if (error.code !== 'LOCK_LOST') {
+      db.prepare('DELETE FROM plugin_scan WHERE id = ? AND status = ?').run(scanId, PluginScan.STATUS_PUBLISHING);
+    }
     throw error;
   }
   // A single-row status change; if even this fails, the full report is still stored (as "publishing").
@@ -2525,7 +2583,7 @@ async function findSkuOwner(pluginId) {
   return rows.find((row) => row.id !== pluginId);
 }
 
-async function registerSKU(name, id, price) {
+async function registerSKU(name, id, price, lock) {
   const sku = getPluginSKU(id);
   if (!isValidPrice(price)) {
     throw new Error('Invalid price');
@@ -2560,8 +2618,10 @@ async function registerSKU(name, id, price) {
       if (isNew) {
         try {
           await androidpublisher.inappproducts.get({ packageName, sku });
+          lock?.renew();
           await androidpublisher.inappproducts.delete({ packageName, sku });
         } catch (err) {
+          if (err.code === 'LOCK_LOST') throw err;
           if (err.code !== 404) {
             console.warn(`Legacy product check/delete failed for ${packageName}/${sku}:`, err.message);
           }
@@ -2618,6 +2678,8 @@ async function registerSKU(name, id, price) {
         ];
       }
 
+      // Another worker may have taken over during the reads above, and set a newer price.
+      lock?.renew();
       await androidpublisher.monetization.onetimeproducts.patch({
         packageName,
         productId: sku,
@@ -2656,6 +2718,7 @@ async function registerSKU(name, id, price) {
         console.warn(`Activate purchase options failed for ${packageName}/${sku}: ${err.message}`);
       }
     } catch (error) {
+      if (error.code === 'LOCK_LOST') throw error;
       const details = error.errors?.map(({ message: msg }) => msg).join('\n') || error.message;
       console.error(`Failed to register SKU for ${packageName}: ${details}`, error);
       errors.push({ packageName, error: details });
