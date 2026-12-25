@@ -186,7 +186,7 @@ describe('plugins and payouts', () => {
       { ...review, comment: 'A question', vote: 0 },
     ]);
     expect(insights.plugins()).toMatchObject({ reviews: { total: 3, month: { count: 2, previous: 1 } }, votes: { up: 4, down: 1 } });
-    expect(insights.recent().reviews.map(({ comment }) => comment)).toEqual(['A question', 'Great', 'Broken']);
+    expect(insights.dashboard().recent.reviews.map(({ comment }) => comment)).toEqual(['A question', 'Great', 'Broken']);
   });
 
   it('adds up the balance of each developer before comparing it with the minimum payout', () => {
