@@ -2,41 +2,45 @@ import './promotions.scss';
 import confirm from '../../components/dialogs/confirm';
 import Input from '../../components/input';
 import createRefreshButton from '../../components/refreshButton';
-import PromotionAnalytics, { destroyCharts } from './promotionAnalytics';
+import { emptyState } from './empty';
+import watchLive from './live';
+import PromotionAnalytics, { destroyCharts, PromotionRequests } from './promotionAnalytics';
+import { Badge, Button, Disclosure, IconButton, Panel, Toolbar } from './ui';
 
 export default function Promotions({ signal } = {}) {
-  const root = document.createElement('section');
+  const root = document.createElement('div');
   root.className = 'promotion-manager';
   let active = [];
   let archived = [];
+  let requests = null;
   let ready = false;
   let busy = false;
   let changingStatus = false;
   const saved = new WeakMap();
   const editing = new WeakSet();
   const message = document.createElement('p');
+  message.className = 'status-text';
   message.setAttribute('role', 'status');
+  const requestsBox = document.createElement('div');
+  requestsBox.className = 'promotion-requests-box';
   const activeList = document.createElement('div');
+  activeList.className = 'panel-list';
   const archiveList = document.createElement('div');
-  const add = button('New', () => {
-    active.push({});
-    render();
-    activeList.lastElementChild?.querySelector('input')?.focus();
+  archiveList.className = 'panel-list';
+  const add = Button({
+    label: 'Add promotion',
+    icon: 'add',
+    variant: 'primary',
+    onclick: () => {
+      active.push({});
+      render();
+      activeList.lastElementChild?.querySelector('input')?.focus();
+    },
   });
-  add.setAttribute('aria-label', 'Add promotion');
-  const addIcon = document.createElement('span');
-  addIcon.className = 'icon add';
-  addIcon.setAttribute('aria-hidden', 'true');
-  add.prepend(addIcon, ' ');
   const count = document.createElement('span');
-  const actions = document.createElement('div');
-  actions.className = 'promotion-toolbar';
-  actions.append(count, add);
-  const history = document.createElement('details');
-  const summary = document.createElement('summary');
-  summary.textContent = 'Archived promotions';
-  history.append(summary, archiveList);
-  root.append(actions, message, activeList, history);
+  const actions = Toolbar({ className: 'promotion-toolbar' }, [count, add]);
+  const history = Disclosure({ summary: 'Archived promotions', className: 'promotion-archive' }, [archiveList]);
+  root.append(requestsBox, actions, message, activeList, history);
   const refresh = createRefreshButton({
     label: 'Refresh promotions',
     onRefresh: load,
@@ -44,17 +48,15 @@ export default function Promotions({ signal } = {}) {
     canRefresh: () => !busy && !changingStatus && !hasEdits(),
   });
   root.refreshButton = refresh.button;
+  root.help = [
+    'Select Impressions or Clicks on a promotion to hide or show its line in the chart.',
+    'Click rate is clicks per impression, on days when impressions were counted. Older app versions report clicks but no impressions.',
+  ];
   signal?.addEventListener('abort', () => destroyCharts(root), { once: true });
+  watchLive({ topic: 'promotions', isActive: () => ready && !busy && root.isConnected, onData: showCounts, signal });
   refresh.run(false);
   return root;
 
-  function button(label, action) {
-    const element = document.createElement('button');
-    element.type = 'button';
-    element.textContent = label;
-    element.onclick = action;
-    return element;
-  }
   function snapshot(promotion) {
     return JSON.stringify(['label', 'url', 'icon', 'link_text', 'archived'].map((key) => promotion[key] || ''));
   }
@@ -77,31 +79,61 @@ export default function Promotions({ signal } = {}) {
     add.disabled = !ready || busy || slotCount() >= 3;
     refresh.updateDisabled();
     destroyCharts(root);
+    if (ready) requestsBox.replaceChildren(PromotionRequests(requests));
     activeList.replaceChildren(...active.map((promotion) => card(promotion, false)));
     archiveList.replaceChildren(...archived.map((promotion) => card(promotion, true)));
-    if (ready && !active.length) activeList.textContent = 'No active promotions.';
+    if (ready && !active.length) {
+      activeList.replaceChildren(
+        emptyState({ icon: 'bullhorn', title: 'No active promotions', text: 'Add one to see its impressions, clicks and click rate here.' }),
+      );
+    }
     if (ready && !archived.length) archiveList.textContent = 'No archived promotions.';
+  }
+  /** Updates the numbers in place, so open editors and unsaved text are left alone. */
+  function showCounts(counts) {
+    requests = counts.requests;
+    const analytics = new Map(counts.promotions.map((row) => [row.id, row.analytics]));
+    for (const promotion of [...active, ...archived]) {
+      if (!analytics.has(promotion.id)) continue;
+      promotion.analytics = analytics.get(promotion.id);
+      // Cancelling an edit restores these values.
+      saved.get(promotion).values.analytics = promotion.analytics;
+      const section = articleFor(promotion)?.querySelector('.promotion-analytics');
+      if (section && !section.update(promotion.analytics)) section.replaceWith(PromotionAnalytics(promotion.analytics, promotion.id));
+    }
+    const shown = requestsBox.firstElementChild;
+    if (shown && !shown.update(requests)) {
+      destroyCharts(requestsBox);
+      requestsBox.replaceChildren(PromotionRequests(requests));
+    }
   }
   function card(promotion, isArchived) {
     const isEditing = !promotion.id || editing.has(promotion);
-    const article = document.createElement('article');
-    article.className = 'promotion-card';
-    const save = button('Save changes', () => persist(promotion, article));
-    save.className = 'promotion-primary promotion-save';
-    save.disabled = busy || !isDirty(promotion);
-    const cardActions = document.createElement('div');
-    cardActions.className = 'promotion-card-actions';
-    cardActions.hidden = !isEditing;
-    const cancel = button('Cancel', () => {
-      if (promotion.id) Object.assign(promotion, saved.get(promotion).values);
-      else active = active.filter((row) => row !== promotion);
-      editing.delete(promotion);
-      message.textContent = '';
-      render();
-      if (promotion.id) articleFor(promotion)?.querySelector('.promotion-edit')?.focus();
-      else add.focus();
+    const article = Panel({ tagName: 'article', className: 'promotion-card' });
+    const save = Button({
+      label: 'Save changes',
+      variant: 'primary',
+      className: 'promotion-save',
+      disabled: busy || !isDirty(promotion),
+      onclick: () => persist(promotion, article),
     });
-    cancel.disabled = busy;
+    const cardActions = document.createElement('div');
+    cardActions.className = 'actions';
+    cardActions.hidden = !isEditing;
+    const cancel = Button({
+      label: 'Cancel',
+      variant: 'quiet',
+      disabled: busy,
+      onclick: () => {
+        if (promotion.id) Object.assign(promotion, saved.get(promotion).values);
+        else active = active.filter((row) => row !== promotion);
+        editing.delete(promotion);
+        message.textContent = '';
+        render();
+        if (promotion.id) articleFor(promotion)?.querySelector('.promotion-edit')?.focus();
+        else add.focus();
+      },
+    });
     cardActions.append(cancel, save);
     const fields = document.createElement('div');
     fields.className = 'promotion-fields';
@@ -137,13 +169,11 @@ export default function Promotions({ signal } = {}) {
     identity.className = 'promotion-identity';
     const name = document.createElement('h3');
     name.textContent = promotion.label || 'New promotion';
-    const state = document.createElement('span');
-    state.className = 'promotion-state';
-    state.textContent = isArchived ? 'Archived' : 'Active';
-    if (!promotion.id) state.textContent = 'Unsaved draft';
+    let state = isArchived ? { text: 'Archived' } : { text: 'Active', tone: 'good' };
+    if (!promotion.id) state = { text: 'Unsaved draft', tone: 'warning' };
     const titleRow = document.createElement('div');
     titleRow.className = 'promotion-title-row';
-    titleRow.append(name, state);
+    titleRow.append(name, Badge({ ...state, className: 'promotion-state' }));
     identity.append(titleRow);
     cardHeader.append(preview, identity);
     for (const [key, title] of [
@@ -194,7 +224,7 @@ export default function Promotions({ signal } = {}) {
         render();
         articleFor(promotion)?.querySelector('input')?.focus();
       });
-      edit.className += ' promotion-edit';
+      edit.classList.add('promotion-edit');
       edit.disabled = busy;
       edit.hidden = isEditing;
       controls.append(edit);
@@ -213,7 +243,9 @@ export default function Promotions({ signal } = {}) {
           refresh.updateDisabled();
         }
       };
-      const action = isArchived ? button('Restore', changeStatus) : iconButton(`Archive ${promotion.label}`, 'archive', changeStatus);
+      const action = isArchived
+        ? Button({ label: 'Restore', small: true, onclick: changeStatus })
+        : iconButton(`Archive ${promotion.label}`, 'archive', changeStatus);
       action.disabled = busy || isEditing || (isArchived && slotCount() >= 3);
       if (isArchived && slotCount() >= 3) action.title = 'Archive an active promotion to free a slot first.';
       controls.append(action);
@@ -246,16 +278,22 @@ export default function Promotions({ signal } = {}) {
     return [...root.querySelectorAll('.promotion-card')].find((article) => article.dataset.promotionId === String(promotion.id));
   }
   function iconButton(label, icon, action) {
-    const element = button('', action);
-    element.className = 'promotion-icon-button';
-    element.title = label;
-    element.setAttribute('aria-label', label);
+    const element = IconButton({ label, onclick: action });
     const paths = {
       edit: '<path d="m16 3 5 5-12 12-6 1 1-6Z M14 5l5 5"/>',
       archive: '<path d="M4 8v13h16V8 M3 3h18v5H3Z M9 12h6"/>',
     };
     element.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[icon]}</svg>`;
     return element;
+  }
+  /** Promotions can still be managed without these counts. */
+  async function loadRequests() {
+    try {
+      const response = await fetch('/api/admin/promotions/requests', { signal });
+      return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    }
   }
   async function load() {
     busy = true;
@@ -269,12 +307,16 @@ export default function Promotions({ signal } = {}) {
       render();
     }
     try {
-      const responses = await Promise.all([fetch('/api/admin/promotions', { signal }), fetch('/api/admin/promotions?status=archived', { signal })]);
-      if (responses.some((response) => !response.ok)) throw new Error('Failed to load promotions. Use the refresh button to retry.');
+      const [responses, requestCounts] = await Promise.all([
+        Promise.all([fetch('/api/admin/promotions', { signal }), fetch('/api/admin/promotions?status=archived', { signal })]),
+        loadRequests(),
+      ]);
+      if (responses.some((response) => !response.ok)) throw new Error('Failed to load promotions. Refresh to try again.');
       const lists = await Promise.all(responses.map((response) => response.json()));
       if (!lists.every(Array.isArray)) throw new Error('Invalid promotion response');
       if (signal?.aborted) return false;
       [active, archived] = lists;
+      requests = requestCounts;
       ready = true;
       for (const promotion of [...active, ...archived]) remember(promotion);
       message.textContent = '';

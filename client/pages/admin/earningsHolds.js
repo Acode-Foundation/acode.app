@@ -1,8 +1,12 @@
-import './earningsHolds.scss';
 import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import createRefreshButton from 'components/refreshButton';
 import { formatExactNumber } from 'lib/formatNumber';
+import createBoard from './board';
+import Card from './card';
+import { emptyState } from './empty';
+import { Badge, Button, Facts, Notice, Panel, PanelHeading } from './ui';
+import './earningsHolds.scss';
 
 // Recalculating the month clears `recalculable` reasons, so clearing them by hand is a last resort.
 const GOOGLE_REVIEW = 'GOOGLE_PURCHASE_REVIEW_REQUIRED';
@@ -29,15 +33,22 @@ const REASONS = {
 
 const PAYOUT_LABELS = { none: 'In a payout not yet sent', paid: 'Already paid', initiated: 'Payout started', unknown: 'Payout status unknown' };
 
-export default function EarningsHolds({ signal }) {
+/**
+ * @param {object} props
+ * @param {(count: number) => void} [props.onCount] Called with the number of records to review whenever they are loaded
+ * @param {AbortSignal} props.signal
+ */
+export default function EarningsHolds({ onCount, signal }) {
   let requestController;
   signal.addEventListener('abort', () => requestController?.abort(), { once: true });
 
-  const summary = <p className='holds-summary' role='status' />;
-  const list = <ul className='holds-list' />;
-  const invalid = <div className='holds-invalid' hidden />;
+  const cards = createBoard({ signal });
+  const summary = <p className='holds-summary status-text' role='status' />;
+  const list = <ul className='panel-list' />;
+  const invalid = <Panel className='holds-invalid' tone='bad' hidden={true} />;
   const root = (
     <div className='earnings-holds'>
+      {cards.root}
       {summary}
       {list}
       {invalid}
@@ -59,10 +70,12 @@ export default function EarningsHolds({ signal }) {
       if (!res.ok || json.error) throw new Error(json.error || `Server error (${res.status})`);
       if (requestSignal.aborted) return false;
       render(json);
+      onCount?.(json.holds.length + json.invalidMarkers.length);
       return true;
     } catch (error) {
       if (requestSignal.aborted) return false;
       // Never leave an outdated list that looks current.
+      cards.update([]);
       list.replaceChildren();
       invalid.hidden = true;
       summary.textContent = error.message || 'Failed to load earnings holds';
@@ -79,6 +92,25 @@ export default function EarningsHolds({ signal }) {
     let amount = money(total);
     if (!known.length) amount = 'an unknown amount';
     else if (known.length < blocked.size) amount = `at least ${amount}`;
+    let blockedNote;
+    if (known.length && known.length < blocked.size) blockedNote = 'At least';
+    cards.update([
+      { id: 'developers', node: <Card title='Developers' value={blocked.size} icon='person' /> },
+      { id: 'months', node: <Card title='Held months' value={holds.length} icon='warning' /> },
+      {
+        id: 'blocked',
+        node: (
+          <Card
+            title='Blocked'
+            value={total}
+            currency={true}
+            icon='account_balance'
+            text={blocked.size && !known.length ? 'Unknown' : undefined}
+            note={blockedNote}
+          />
+        ),
+      },
+    ]);
     summary.textContent = holds.length
       ? `${count(blocked.size, 'developer')} will not be paid until their holds are cleared: ${amount} of unpaid earnings is blocked (${count(holds.length, 'held month')}).`
       : 'No earnings are on hold.';
@@ -86,10 +118,24 @@ export default function EarningsHolds({ signal }) {
 
     list.replaceChildren(...[...holds].sort((a, b) => a.year - b.year || a.month - b.month || a.userId - b.userId).map((hold) => <Hold {...hold} />));
 
+    if (!holds.length && !invalidMarkers.length) {
+      list.append(
+        emptyState({
+          tagName: 'li',
+          icon: 'verified',
+          title: 'Nothing to review',
+          text: 'A held month appears here with its reasons, the blocked amount and the ways to clear it.',
+        }),
+      );
+    }
+
     invalid.hidden = !invalidMarkers.length;
     invalid.replaceChildren(
-      <h3>Damaged records</h3>,
-      <p>These block payouts too, but cannot be cleared here. They have to be corrected in the database.</p>,
+      <PanelHeading
+        title='Damaged records'
+        icon='warning'
+        text='These block payouts too, but cannot be cleared here. They have to be corrected in the database.'
+      />,
       <ul>
         {invalidMarkers.map((marker) => (
           <li>
@@ -107,20 +153,14 @@ export default function EarningsHolds({ signal }) {
     const googleOrders = (hold.orders || []).filter((order) => order.code === GOOGLE_REVIEW);
     const warning = savedWarning(hold);
     const downloads = downloadsWarning(hold);
-    const button = (
-      <button type='button' className='clear-hold' onclick={() => clear(hold, button)}>
-        Clear hold
-      </button>
-    );
+    const button = <Button className='clear-hold' label='Clear hold' onclick={() => clear(hold, button)} />;
 
     const recalculateButton = canRecalculate(hold) && (
-      <button type='button' className='recalculate-hold' onclick={() => recalculate(hold, [button, recalculateButton])}>
-        Recalculate
-      </button>
+      <Button className='recalculate-hold' variant='primary' label='Recalculate' onclick={() => recalculate(hold, [button, recalculateButton])} />
     );
 
     return (
-      <li className='hold' data-user={userId}>
+      <Panel tagName='li' className='hold' data-user={userId}>
         <div className='hold-head'>
           <div className='hold-user'>
             <a href={`/profile/${userId}`}>{user?.name || `User ${userId}`}</a>
@@ -131,19 +171,25 @@ export default function EarningsHolds({ signal }) {
           </span>
         </div>
 
-        <dl className='hold-stakes'>
-          <div className='stake-blocked'>
-            <dt>Payouts blocked</dt>
-            <dd>{balance(unpaidBalance) == null ? 'Unknown' : money(unpaidBalance)}</dd>
-            <dd className='stake-note'>All unpaid earnings of this developer, until every hold is cleared</dd>
-          </div>
-          {google && <AtRisk orders={googleOrders} paidPlugins={hold.paidPlugins} />}
-          <div>
-            <dt>{period(hold)} earnings</dt>
-            <dd>{saved.length ? saved.map(({ amount }) => money(amount)).join(' / ') : 'Not saved'}</dd>
-            <dd className='stake-note'>{saved.length ? saved.map(payoutLabel).join(' / ') : 'Not paid yet'}</dd>
-          </div>
-        </dl>
+        <Facts
+          boxed={true}
+          className='hold-stakes'
+          items={[
+            {
+              name: 'Payouts blocked',
+              value: balance(unpaidBalance) == null ? 'Unknown' : money(unpaidBalance),
+              note: 'Until every hold is cleared',
+              tone: 'bad',
+              className: 'stake-blocked',
+            },
+            ...(google ? [atRisk(googleOrders, hold.paidPlugins)] : []),
+            {
+              name: `${period(hold)} earnings`,
+              value: saved.length ? saved.map(({ amount }) => money(amount)).join(' / ') : 'Not saved',
+              note: saved.length ? saved.map(payoutLabel).join(' / ') : 'Not paid yet',
+            },
+          ]}
+        />
 
         <ul className='hold-reasons'>
           {codes.map((code) =>
@@ -158,13 +204,13 @@ export default function EarningsHolds({ signal }) {
           )}
         </ul>
 
-        {warning && <p className='hold-warning'>{warning}</p>}
-        {downloads && <p className='hold-warning'>{downloads}</p>}
-        <div className='hold-actions'>
+        {warning && <Notice className='hold-warning' text={warning} />}
+        {downloads && <Notice className='hold-warning' text={downloads} />}
+        <div className='actions'>
           {button}
           {recalculateButton}
         </div>
-      </li>
+      </Panel>
     );
   }
 
@@ -254,7 +300,9 @@ function GoogleReview({ hold, orders }) {
               {(order.pluginName || order.pluginId) && <span>{order.pluginName || order.pluginId}</span>}
               <span>{order.createdAt ? `Placed ${String(order.createdAt).slice(0, 16)} UTC` : 'Original date unknown'}</span>
               {order.completedAt && <span>Completed {String(order.completedAt).slice(0, 16)} UTC</span>}
-              {ORDER_LABELS[order.state] && <span className={`order-state order-${order.state}`}>{ORDER_LABELS[order.state]}</span>}
+              {ORDER_LABELS[order.state] && (
+                <Badge className='order-state' tone={order.state === 'pending' ? 'warning' : 'bad'} text={ORDER_LABELS[order.state]} />
+              )}
               {hasSalePrice(order) && <span>{saleAmount(order)}</span>}
             </li>
           ))}
@@ -292,7 +340,7 @@ function GoogleReview({ hold, orders }) {
   );
 }
 
-function AtRisk({ orders, paidPlugins }) {
+function atRisk(orders, paidPlugins) {
   let value;
   let note;
   if (orders.length) {
@@ -313,21 +361,11 @@ function AtRisk({ orders, paidPlugins }) {
     value = 'One sale';
     note = 'The order is unknown and the developer has no paid plugins now.';
   }
-  return (
-    <div className='stake-risk'>
-      <dt>May be paid twice</dt>
-      <dd>{value}</dd>
-      <dd className='stake-note'>{note}</dd>
-    </div>
-  );
+  return { name: 'May be paid twice', value, note, tone: 'warning', className: 'stake-risk' };
 }
 
 function LogSearch({ text }) {
-  const button = (
-    <button type='button' className='copy-log' onclick={copy}>
-      Copy
-    </button>
-  );
+  const button = <Button className='copy-log' label='Copy' small={true} onclick={copy} />;
   const code = <code>{text}</code>;
   // Only this element is announced, not the search text beside it.
   const status = <span className='copy-status' role='status' />;

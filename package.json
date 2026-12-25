@@ -60,6 +60,7 @@
     "handlebars": "^4.7.10",
     "highlight.js": "^11.12.0",
     "html-tag-js": "^2.4.16",
+    "iso-3166": "^4.4.0",
     "jose": "^6.2.12",
     "jszip": "^3.10.2",
     "markdown-to-txt": "^2.0.1",
@@ -70,7 +71,8 @@
     "motion": "^14.3.0",
     "nodemailer": "^10.1.2",
     "razorpay": "^2.9.8",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "ws": "^8.23.4"
   },
   "scripts": {
     "prepare": "husky",

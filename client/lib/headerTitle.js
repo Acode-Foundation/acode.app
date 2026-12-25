@@ -1,6 +1,8 @@
 /** Show the full brand name only when the mobile header has room for it. */
 export function setupHeaderTitle(header) {
   const brand = header.querySelector('nav:first-of-type');
+  // The admin panel's header has a title of its own.
+  if (!brand?.querySelector('a.logo')) return;
   const logo = brand.querySelector('a.logo');
   const title = logo.querySelector('.text');
   const mobile = window.matchMedia('(max-width: 760px)');

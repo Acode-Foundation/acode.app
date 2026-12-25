@@ -39,6 +39,13 @@ export function formatExactNumber(value, { currency = false } = {}) {
   return (currency ? exactCurrency : exactNumber).format(number);
 }
 
+const wholeRupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 });
+
+/** An amount in INR without paise. */
+export function formatRupees(value) {
+  return wholeRupees.format(toFiniteNumber(value));
+}
+
 export function convertInrToUsd(value, rate) {
   const amount = Number(value);
   const usdRate = Number(rate);

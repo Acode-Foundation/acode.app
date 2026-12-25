@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import Database from 'better-sqlite3';
 import createRedirect from '../../server/lib/promotionRedirect';
 import store from '../../server/lib/promotions';
+import shareRequests from '../../server/migrations/022_share_promotion_requests';
 
 let db;
 const promo = (label = 'Example') => ({
@@ -29,7 +30,8 @@ function initializeEntities() {
   const Promotion = loadEntity('promotion', { './entity': Entity });
   const PromotionClickDay = loadEntity('promotionClickDay', { './entity': Entity, './promotion': Promotion });
   const PromotionViewDay = loadEntity('promotionViewDay', { './entity': Entity, './promotion': Promotion });
-  return { Promotion, PromotionClickDay, PromotionViewDay };
+  const PromotionRequestDay = loadEntity('promotionRequestDay', { './entity': Entity });
+  return { Promotion, PromotionClickDay, PromotionViewDay, PromotionRequestDay };
 }
 beforeEach(() => {
   db = new Database(':memory:');
@@ -87,36 +89,60 @@ it('separates origin and OS, aggregates atomically and fills zero days', () => {
   store.recordClick(id, req, db, now);
   store.recordClick(id, req, db, now);
   const analytics = store.analytics(id, db, now);
-  expect(analytics.total).toEqual({ requests: 0, impressions: 0, clicks: 2 });
-  expect(analytics.recent).toEqual({ requests: 0, impressions: 0, clicks: 2 });
+  expect(analytics.total).toEqual({ impressions: 0, clicks: 2 });
+  expect(analytics.recent).toEqual({ impressions: 0, clicks: 2 });
   expect(analytics.daily).toHaveLength(30);
   expect(analytics.daily.at(-1).clicks).toBe(2);
   expect(analytics.daily[0].clicks).toBe(0);
-  expect(analytics.operatingSystems).toEqual([{ name: 'iOS', requests: 0, impressions: 0, clicks: 2 }]);
+  expect(analytics.operatingSystems).toEqual([{ name: 'iOS', impressions: 0, clicks: 2 }]);
   expect(store.clickContext(request({}, 'garbage'))).toEqual({ origin: 'unknown', os: 'Unknown', device: 'Unknown' });
 });
-it('counts requests and impressions next to clicks, leaving days before the first count unknown', () => {
+it('compares impressions with clicks, leaving days before the first impression unknown', () => {
   const [a, b] = store.savePromotions([promo('a'), promo('b')], db);
   const yesterday = new Date('2026-10-22T12:00:00Z');
   const today = new Date('2026-10-23T12:00:00Z');
   const app = request({ origin: 'https://localhost', 'user-agent': 'Android Mobile' });
-  const web = request({}, 'web');
   store.recordClick(a.id, app, db, yesterday);
-  store.recordRequests([a.id, b.id], app, db, today);
-  store.recordRequests([a.id, b.id], app, db, today);
   expect(store.recordImpression(a.id, { ...app, method: 'POST' }, db, today)).toBe(true);
-  store.recordRequests([a.id], web, db, today);
+  store.recordImpression(a.id, request({}, 'web'), db, today);
   const analytics = store.analytics(a.id, db, today);
-  expect(analytics.recent).toEqual({ requests: 3, impressions: 1, clicks: 1 });
-  expect(analytics.daily.at(-2)).toEqual({ day: '2026-10-22', requests: null, impressions: null, clicks: 1 });
-  expect(analytics.daily.at(-1)).toEqual({ day: '2026-10-23', requests: 3, impressions: 1, clicks: 0 });
-  expect(analytics.origins[0]).toEqual({ name: 'https://localhost', requests: 2, impressions: 1, clicks: 1 });
+  expect(analytics.recent).toEqual({ impressions: 2, clicks: 1 });
+  expect(analytics.daily.at(-2)).toEqual({ day: '2026-10-22', impressions: null, clicks: 1 });
+  expect(analytics.daily.at(-1)).toEqual({ day: '2026-10-23', impressions: 2, clicks: 0 });
+  expect(analytics.origins[0]).toEqual({ name: 'https://localhost', impressions: 1, clicks: 1 });
   expect(analytics.origins).toHaveLength(2);
-  expect(store.analytics(b.id, db, today).recent).toEqual({ requests: 2, impressions: 0, clicks: 0 });
+  expect(store.analytics(b.id, db, today).recent).toEqual({ impressions: 0, clicks: 0 });
   // Old counts leave the 30-day window but stay in the totals.
   const later = store.analytics(a.id, db, new Date('2027-01-01T00:00:00Z'));
-  expect(later.recent).toEqual({ requests: 0, impressions: 0, clicks: 0 });
-  expect(later.total).toEqual({ requests: 3, impressions: 1, clicks: 1 });
+  expect(later.recent).toEqual({ impressions: 0, clicks: 0 });
+  expect(later.total).toEqual({ impressions: 2, clicks: 1 });
+});
+it('counts a list request once however many promotions it returns', () => {
+  store.savePromotions([promo('a'), promo('b'), promo('c')], db);
+  const today = new Date('2026-10-23T12:00:00Z');
+  const app = request({ 'user-agent': 'Android Mobile' });
+  store.recordRequest(app, db, today);
+  store.recordRequest(app, db, today);
+  store.recordRequest(request({}, 'web'), db, today);
+  const analytics = store.requestAnalytics(db, today);
+  expect(analytics.total).toEqual({ requests: 3 });
+  expect(analytics.recent).toEqual({ requests: 3 });
+  expect(analytics.daily).toHaveLength(30);
+  expect(analytics.daily.at(-1)).toEqual({ day: '2026-10-23', requests: 3 });
+  expect(analytics.daily.at(-2)).toEqual({ day: '2026-10-22', requests: null });
+  expect(analytics.origins[0]).toEqual({ name: 'https://localhost', requests: 2 });
+});
+it('moves earlier per-promotion requests to the shared count without multiplying them', () => {
+  const [a, b] = store.savePromotions([promo('a'), promo('b')], db);
+  const insert = db.prepare('INSERT INTO promotion_view_day(promotion_id,day,origin,device,os,requests,impressions) VALUES(?,?,?,?,?,?,?)');
+  insert.run(a.id, '2026-10-23', 'https://localhost', 'Mobile', 'Android', 10, 4);
+  insert.run(b.id, '2026-10-23', 'https://localhost', 'Mobile', 'Android', 8, 3);
+  insert.run(a.id, '2026-10-23', 'https://acode.app', 'Desktop', 'macOS', 0, 1);
+  shareRequests.up(db);
+  expect(db.prepare('SELECT * FROM promotion_request_day').all()).toEqual([
+    { day: '2026-10-23', origin: 'https://localhost', device: 'Mobile', os: 'Android', requests: 10 },
+  ]);
+  expect(store.analytics(a.id, db).total.impressions).toBe(5);
 });
 it('accepts impressions for archived promotions, rejects unknown IDs and ignores bots', () => {
   const [{ id }] = store.savePromotions([promo()], db);
@@ -125,9 +151,10 @@ it('accepts impressions for archived promotions, rejects unknown IDs and ignores
   for (const invalid of [undefined, 'missing', { id }, 1]) expect(store.recordImpression(invalid, request(), db)).toBe(false);
   const bot = request({ 'user-agent': 'Googlebot' });
   store.recordImpression(id, bot, db);
-  store.recordRequests([id], bot, db);
-  store.recordRequests([id], { ...request(), method: 'HEAD' }, db);
-  expect(store.analytics(id, db).total).toEqual({ requests: 0, impressions: 1, clicks: 0 });
+  store.recordRequest(bot, db);
+  store.recordRequest({ ...request(), method: 'HEAD' }, db);
+  expect(store.analytics(id, db).total).toEqual({ impressions: 1, clicks: 0 });
+  expect(store.requestAnalytics(db).total).toEqual({ requests: 0 });
 });
 it.each([
   ['iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', 'Mobile'],
@@ -161,10 +188,11 @@ it('shows older iOS app rows under the iOS app without changing them', () => {
 it('counts CUBOT phones, which are not bots', () => {
   const [{ id }] = store.savePromotions([promo()], db);
   const phone = request({ 'user-agent': 'Mozilla/5.0 (Linux; Android 11; CUBOT KINGKONG 5) Mobile' });
-  store.recordRequests([id], phone, db);
+  store.recordRequest(phone, db);
   store.recordImpression(id, phone, db);
   store.recordClick(id, phone, db);
-  expect(store.analytics(id, db).total).toEqual({ requests: 1, impressions: 1, clicks: 1 });
+  expect(store.analytics(id, db).total).toEqual({ impressions: 1, clicks: 1 });
+  expect(store.requestAnalytics(db).total).toEqual({ requests: 1 });
 });
 it('does not count HEAD, prefetch or recognized bot requests', () => {
   const [{ id }] = store.savePromotions([promo()], db);
@@ -265,7 +293,7 @@ it('public API preserves legacy fields, emits tracking URLs and never exposes an
   let impressionHandler;
   const limiter = () => {};
   const requestLimiter = () => {};
-  const recordRequests = vi.fn((ids, req) => store.recordRequests(ids, req, db));
+  const recordRequest = vi.fn((req) => store.recordRequest(req, db));
   const router = {
     get: (path, middleware, callback) => {
       expect(path).toBe('/');
@@ -284,13 +312,14 @@ it('public API preserves legacy fields, emits tracking URLs and never exposes an
     require: (name) => {
       if (name === '../entities/promotionClickDay') return initializeEntities().PromotionClickDay;
       if (name === '../entities/promotionViewDay') return initializeEntities().PromotionViewDay;
+      if (name === '../entities/promotionRequestDay') return initializeEntities().PromotionRequestDay;
       if (name === '../lib/rateLimits') return { promotionImpressionLimiter: limiter, promotionRequestLimiter: requestLimiter };
       if (name === 'express') return { Router: () => router };
       if (name === '../lib/promotions')
         return {
           ...store,
           listPromotions: () => store.listPromotions(false, db),
-          recordRequests,
+          recordRequest,
           recordImpression: (id, req) => store.recordImpression(id, req, db),
         };
       throw new Error(`Unexpected dependency: ${name}`);
@@ -305,20 +334,20 @@ it('public API preserves legacy fields, emits tracking URLs and never exposes an
   expect(row.label).toBe(promo().label);
   expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
   expect(next).not.toHaveBeenCalled();
-  expect(store.analytics(row.id, db).total.requests).toBe(1);
+  expect(store.requestAnalytics(db).total.requests).toBe(1);
 
   handler(request({ origin: 'https://localhost' }, 'app_acode'), res, next);
   expect(res.json.mock.calls[1][0][0].url).toMatch(/\?source=app_acode$/);
 
   // Over the rate limit, promotions are served without a write.
-  recordRequests.mockClear();
+  recordRequest.mockClear();
   handler({ ...request(), skipPromotionCount: true }, res, next);
   expect(res.json.mock.calls[2][0]).toHaveLength(1);
-  expect(recordRequests).not.toHaveBeenCalled();
+  expect(recordRequest).not.toHaveBeenCalled();
 
   // A failed count must not stop promotions from being served.
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-  recordRequests.mockImplementationOnce(() => {
+  recordRequest.mockImplementationOnce(() => {
     throw new Error('disk full');
   });
   handler(request(), res, next);

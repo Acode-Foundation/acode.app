@@ -6,6 +6,8 @@ import Database from 'better-sqlite3';
 import tag from 'html-tag-js';
 import createRefreshButton from '../../client/components/refreshButton';
 import * as formatNumber from '../../client/lib/formatNumber';
+import * as empty from '../../client/pages/admin/empty';
+import * as ui from '../../client/pages/admin/ui';
 
 const { code } = transformSync(fs.readFileSync('client/pages/admin/earningsHolds.js', 'utf8'), {
   configFile: false,
@@ -58,12 +60,19 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function mount() {
+async function mount(props) {
   const dependencies = {
     './earningsHolds.scss': {},
     'components/dialogs/alert': alert,
     'components/dialogs/confirm': confirm,
     'components/refreshButton': createRefreshButton,
+    './card': ({ title, value, text }) => tag('div', { className: 'card', textContent: `${title} ${text ?? value}` }),
+    './board': () => {
+      const board = document.createElement('div');
+      return { root: board, update: (items) => board.replaceChildren(...items.map(({ node }) => node)) };
+    },
+    './empty': empty,
+    './ui': ui,
     'lib/formatNumber': formatNumber,
   };
   const module = { exports: {} };
@@ -84,7 +93,7 @@ async function mount() {
       return dependencies[name];
     },
   });
-  const root = module.exports.default({ signal: lifecycle.signal });
+  const root = module.exports.default({ ...props, signal: lifecycle.signal });
   document.body.replaceChildren(root);
   await vi.waitFor(() => expect(root.querySelector('.holds-summary').textContent).not.toBe(''));
   return root;
@@ -150,7 +159,7 @@ it('shows the orders that raised a Google purchase review, or where to find them
   expect(deletedParts).toEqual(['Order #42', 'deleted.plugin', 'Original date unknown']);
   expect(legacy.querySelector('.log-search code').textContent).toBe('requires earnings review for user 8, 2026-10');
   expect(legacy.querySelector('.stake-risk dd').textContent).toBe('₹99.00 to ₹299.00');
-  expect(legacy.querySelector('.stake-risk .stake-note').textContent).toContain('A Plugin (₹299.00)');
+  expect(legacy.querySelector('.stake-risk .facts-note').textContent).toContain('A Plugin (₹299.00)');
   expect(deleted.querySelector('.stake-risk dd').textContent).toBe('Unknown');
 });
 
@@ -201,14 +210,14 @@ it('names the month a completed order now counts in, and does not treat a zero a
   expect(usd.querySelector('.google-review').textContent).toContain('It completed later and now counts in November 2026');
   expect(usd.querySelector('.hold-steps').textContent).toContain('Once their November 2026 earnings are saved, subtract');
   expect(usd.querySelector('.hold-steps').textContent).toContain('Clear the hold only after that correction is saved');
-  expect(usd.querySelector('.stake-risk .stake-note').textContent).toContain("Google's payout after its fee");
+  expect(usd.querySelector('.stake-risk .facts-note').textContent).toContain("Google's payout after its fee");
   expect(usd.querySelector('.hold-orders').textContent).toContain('Completed 2026-11-03 08:00 UTC');
   expect(unpriced.querySelector('.stake-risk dd').textContent).toBe('Unknown');
-  expect(unpriced.querySelector('.stake-risk .stake-note').textContent).toContain('No amount is recorded');
+  expect(unpriced.querySelector('.stake-risk .facts-note').textContent).toContain('No amount is recorded');
   expect(unpriced.querySelector('.hold-orders').textContent).not.toContain('₹0.00');
   expect(unpriced.querySelector('.google-review').textContent).toContain('It is still pending.');
   expect(partly.querySelector('.stake-risk dd').textContent).toBe('₹149.00 + $5.00');
-  expect(partly.querySelector('.stake-risk .stake-note').textContent).toContain('3 of 4 orders');
+  expect(partly.querySelector('.stake-risk .facts-note').textContent).toContain('3 of 4 orders');
   expect(partly.querySelector('.google-review').textContent).toContain('4 Google Play sales from October 2026 were');
   expect(partly.querySelector('h4').textContent).toBe('Orders to check');
   expect(canceled.querySelector('.google-review').textContent).toContain('later canceled or refunded');
@@ -437,6 +446,18 @@ it('shows damaged records without a way to clear them, and treats stored text as
   expect(root.querySelector('.holds-invalid button')).toBeNull();
   expect(root.querySelector('img')).toBeNull();
   expect(root.querySelector('.hold-reasons').textContent).toContain('SOME_NEW_CODE');
+});
+
+it('reports how many records wait for a review whenever they are loaded', async () => {
+  listing = { holds: [hold], invalidMarkers: [{ key: 'earnings-hold:7:bad', value: '', code: 'INVALID_MARKER' }] };
+  const onCount = vi.fn();
+  const root = await mount({ onCount });
+  expect(onCount).toHaveBeenLastCalledWith(2);
+  fetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ error: 'Database unavailable' }) });
+  await vi.waitFor(() => expect(root.refreshButton.disabled).toBe(false));
+  root.refreshButton.click();
+  await vi.waitFor(() => expect(root.querySelector('.holds-summary').textContent).toBe('Database unavailable'));
+  expect(onCount).toHaveBeenCalledOnce();
 });
 
 it('does not keep an outdated list when loading fails', async () => {

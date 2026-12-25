@@ -15,6 +15,7 @@ export default function createRefreshButton({ label, onRefresh, signal, canRefre
   let nextRefreshAt = 0;
   setState('idle');
   button.onclick = () => run();
+  button.refresh = run;
   signal?.addEventListener(
     'abort',
     () => {

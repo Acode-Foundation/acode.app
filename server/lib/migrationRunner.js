@@ -39,13 +39,15 @@ async function run() {
     if (appliedSet.has(migration.version)) continue;
 
     const apply = db.transaction(() => {
+      // Cluster workers start together, so another one may have applied it while this one waited for the lock.
+      if (db.prepare('SELECT 1 FROM schema_version WHERE version = ?').get(migration.version)) return false;
       migration.up(db);
       db.prepare('INSERT INTO schema_version (version, name) VALUES (?, ?)').run(migration.version, migration.name);
+      return true;
     });
 
     try {
-      apply();
-      console.log(`Migration ${migration.version}: ${migration.name} applied`);
+      if (apply.immediate()) console.log(`Migration ${migration.version}: ${migration.name} applied`);
     } catch (err) {
       console.error(`Migration ${migration.version}: ${migration.name} failed:`, err.message);
       throw err;

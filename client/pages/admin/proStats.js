@@ -1,9 +1,9 @@
-import './proStats.scss';
-import Chart from 'chart.js/auto';
 import createRefreshButton from 'components/refreshButton';
-import Ref from 'html-tag-js/ref';
-import { createChartSafely } from 'lib/dashboardCharts';
+import createBoard from './board';
 import Card from './card';
+import { dailyCountConfig } from './charts';
+import watchLive from './live';
+import { Panel } from './ui';
 
 const STEPS = [
   { key: 'view', title: 'Opened the page', icon: 'person' },
@@ -20,18 +20,23 @@ const LABELS = {
 };
 
 export default function ProStats({ signal }) {
-  const root = <div className='admin-dashboard pro-stats' />;
+  const board = createBoard({ signal, layout: { wideMin: 260, wideMax: 3, panelMin: 460 } });
+  const { root } = board;
   let ready = false;
-  signal.addEventListener('abort', destroyCharts, { once: true });
-  const refresh = createRefreshButton({ label: 'Refresh Pro numbers', onRefresh: load, signal });
+  const refresh = createRefreshButton({ label: 'Refresh subscriptions', onRefresh: load, signal });
   root.refreshButton = refresh.button;
+  root.help = [
+    'Last 30 days, in UTC. Purchases started on the website are not included.',
+    'Taps and purchases are credited to the place where the person first saw the page in the 7 days before. That does not prove the page caused the purchase.',
+  ];
+  watchLive({ topic: 'subscriptions', isActive: () => ready && root.isConnected, onData: render, signal });
   refresh.run(false);
   return root;
 
   async function load() {
     try {
       const res = await fetch('/api/admin/pro-events', { signal });
-      if (!res.ok) throw new Error('Failed to load Pro numbers');
+      if (!res.ok) throw new Error('Failed to load subscriptions');
       const stats = await res.json();
       if (signal.aborted) return false;
       render(stats);
@@ -39,82 +44,70 @@ export default function ProStats({ signal }) {
       return true;
     } catch (error) {
       if (signal.aborted) return false;
-      console.error('Failed to load Pro numbers', error);
-      if (!ready) root.replaceChildren(<div className='error'>Failed to load Pro numbers. Use the refresh button to retry.</div>);
+      console.error('Failed to load subscriptions', error);
+      if (!ready) board.showError('Failed to load subscriptions. Refresh to try again.');
       return false;
     }
   }
 
   function render({ total, recent, daily, sources, platforms }) {
-    destroyCharts();
-    if (STEPS.every(({ key }) => !total[key])) {
-      root.replaceChildren(<p className='pro-stats-note'>Nothing counted yet. Numbers appear once people use an app version that sends them.</p>);
-      return;
-    }
-    const charts = STEPS.map(({ key, title }) => ({ key, title, canvas: Ref() }));
-    root.replaceChildren(
-      <div className='dashboard-grid'>
-        {STEPS.map(({ key, title, icon }) => (
-          <Card title={title} value={recent[key]} icon={icon} note={`${total[key].toLocaleString()} all time`} />
-        ))}
-      </div>,
-      <Breakdown heading='Opened from' rows={sources} />,
-      <Breakdown heading='Platform' rows={platforms} />,
-      <div className='charts-grid'>
-        {charts.map(({ title, canvas }) => (
-          <div className='chart-card'>
-            <h3>{title} per day</h3>
-            <div className='chart-container chart-container--small'>
-              <canvas ref={canvas} />
-            </div>
-          </div>
-        ))}
-      </div>,
-      <p className='pro-stats-note'>
-        Last 30 days, in UTC. Taps and purchases are credited to the place where the person first saw the page in the 7 days before. That does not
-        prove the page caused the purchase. Purchases started on the website are not included.
-      </p>,
-    );
-    for (const { key, title, canvas } of charts) {
-      createChartSafely({
-        createChart: () => new Chart(canvas.el, dailyChartConfig(daily, key, title)),
-        onError: (error) => {
-          console.error(`Failed to render the ${title} chart`, error);
-          canvas.el.replaceWith(<div className='chart-error'>Chart unavailable</div>);
+    board.update([
+      ...STEPS.map(({ key, title, icon }) => ({
+        id: key,
+        node: <Card title={title} value={recent[key]} icon={icon} note={`${total[key].toLocaleString()} all time`} />,
+      })),
+      ...STEPS.map(({ key, title }) => ({
+        id: `${key}-daily`,
+        wide: true,
+        chart: {
+          title: `${title} per day`,
+          size: 'small',
+          config: () =>
+            dailyCountConfig(
+              daily.map((row) => ({ day: row.day, count: row[key] })),
+              title,
+            ),
         },
-      });
-    }
-  }
-
-  function destroyCharts() {
-    for (const canvas of root.querySelectorAll('canvas')) Chart.getChart(canvas)?.destroy();
+      })),
+      { id: 'sources', node: <Breakdown title='Opened from' heading='Place' rows={sources} /> },
+      { id: 'platforms', node: <Breakdown title='Platforms' heading='Platform' rows={platforms} /> },
+    ]);
   }
 }
 
-function Breakdown({ heading, rows }) {
+function Breakdown({ title, heading, rows }) {
   return (
-    <div className='table-container'>
-      <table className='info'>
-        <thead>
-          <tr>
-            <th>{heading}</th>
-            <th>Opened</th>
-            <th>Tapped buy</th>
-            <th>Bought</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ name, view, tap, purchase }) => (
+    <Panel title={title}>
+      <div className='table-container'>
+        <table className='info stacked-table numbers-table three-numbers'>
+          <thead>
             <tr>
-              <td>{LABELS[name] || name}</td>
-              <td>{view.toLocaleString()}</td>
-              <td>{withShare(tap, view)}</td>
-              <td>{withShare(purchase, view)}</td>
+              <th>{heading}</th>
+              <th>Opened</th>
+              <th>Tapped buy</th>
+              <th>Bought</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {!rows.length && (
+              <tr>
+                <td colSpan='4' className='empty-cell'>
+                  Nothing counted yet
+                </td>
+              </tr>
+            )}
+            {rows.map(({ name, view, tap, purchase }) => (
+              <tr>
+                <td>{LABELS[name] || name}</td>
+                <td>{view.toLocaleString()}</td>
+                <td>{withShare(tap, view)}</td>
+                <td>{withShare(purchase, view)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
 }
 
@@ -122,24 +115,4 @@ function Breakdown({ heading, rows }) {
 function withShare(count, views) {
   if (!count || count > views) return count.toLocaleString();
   return `${count.toLocaleString()} (${((count / views) * 100).toFixed(1)}%)`;
-}
-
-function dailyChartConfig(daily, key, title) {
-  const muted = 'rgba(255, 255, 255, 0.5)';
-  return {
-    type: 'bar',
-    data: {
-      labels: daily.map(({ day }) => new Date(day).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })),
-      datasets: [{ label: title, data: daily.map((row) => row[key]), backgroundColor: '#3b82f6', borderRadius: 4 }],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { grid: { display: false }, ticks: { color: muted, maxTicksLimit: 6, maxRotation: 0 } },
-        y: { beginAtZero: true, grid: { color: 'rgba(255, 255, 255, 0.06)' }, ticks: { color: muted, precision: 0, maxTicksLimit: 5 } },
-      },
-    },
-  };
 }

@@ -1,0 +1,185 @@
+const Database = require('better-sqlite3');
+const { createInsights } = require('../../server/lib/adminInsights');
+
+const NOW = Date.parse('2026-12-25T10:00:00Z');
+const tiers = { crystal: { price: 100 }, gold: { price: 1000 } };
+let db;
+let insights;
+
+beforeEach(() => {
+  db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE user (id INTEGER PRIMARY KEY, name TEXT, verified INTEGER, acode_pro INTEGER, primary_auth TEXT, created_at TEXT);
+    CREATE TABLE login (user_id INTEGER, created_at TEXT);
+    CREATE TABLE plugin (id TEXT, name TEXT, user_id INTEGER, price INTEGER, downloads INTEGER, status INTEGER, featured INTEGER DEFAULT 0,
+      supported_editor TEXT, package_updated_at TEXT, created_at TEXT);
+    CREATE TABLE download (plugin_id TEXT, created_at TEXT);
+    CREATE TABLE comment (id INTEGER PRIMARY KEY, plugin_id TEXT, user_id INTEGER, comment TEXT, vote INTEGER, created_at TEXT);
+    CREATE TABLE sponsor (id INTEGER PRIMARY KEY, name TEXT, email TEXT, tier TEXT, amount INTEGER, status INTEGER, package_name TEXT,
+      public INTEGER DEFAULT 1, created_at TEXT, expires_at TEXT);
+    CREATE TABLE purchase_order (id INTEGER PRIMARY KEY, plugin_id TEXT, amount REAL, currency TEXT, provider TEXT, order_id TEXT, state INTEGER, created_at TEXT);
+    CREATE TABLE razorpay_order (id INTEGER PRIMARY KEY, razorpay_order_id TEXT, product_type TEXT, amount_inr REAL, status TEXT, created_at TEXT);
+    CREATE TABLE payment (user_id INTEGER, amount REAL, status INTEGER, created_at TEXT);
+    CREATE TABLE user_earnings (user_id INTEGER, amount REAL, payment_id INTEGER);
+    CREATE TABLE payment_method (user_id INTEGER, paypal_email TEXT, is_default INTEGER, is_deleted INTEGER);
+  `);
+  insights = createInsights(db, { tiers, now: () => NOW });
+});
+
+afterEach(() => db.close());
+
+function insert(table, rows) {
+  for (const row of rows) {
+    const keys = Object.keys(row);
+    db.prepare(`INSERT INTO ${table} (${keys}) VALUES (${keys.map(() => '?')})`).run(...Object.values(row));
+  }
+}
+
+describe('users', () => {
+  it('counts new and total users per period, with both date formats', () => {
+    insert(
+      'user',
+      ['2024-02-01 00:00:00', '2026-11-30 23:59:59', '2026-12-20T23:59:59.000Z', '2026-12-21 00:00:00', '2026-12-25 09:00:00'].map((date) => ({
+        created_at: date,
+      })),
+    );
+    const { total, today, week, month, growth } = insights.users();
+    expect({ total, today }).toEqual({ total: 5, today: 1 });
+    expect(week).toEqual({ count: 3, previous: 0 });
+    expect(month).toEqual({ count: 4, previous: 0 });
+    expect(growth.day).toHaveLength(30);
+    expect(growth.day.at(-1)).toEqual({ start: '2026-12-25', count: 1, total: 5 });
+    // Weeks start on Monday: the 20th was a Sunday.
+    expect(growth.week.slice(-2)).toEqual([
+      { start: '2026-12-14', count: 1, total: 3 },
+      { start: '2026-12-21', count: 2, total: 5 },
+    ]);
+    expect(growth.month.slice(-2)).toEqual([
+      { start: '2026-11-01', count: 1, total: 2 },
+      { start: '2026-12-01', count: 3, total: 5 },
+    ]);
+    expect(growth.year).toEqual([
+      { start: '2024-01-01', count: 1, total: 1 },
+      { start: '2025-01-01', count: 0, total: 1 },
+      { start: '2026-01-01', count: 4, total: 5 },
+    ]);
+  });
+
+  it('gives zeros without users', () => {
+    const users = insights.users();
+    expect(users).toMatchObject({ total: 0, pro: 0, verified: 0, developers: 0, signedIn: 0, signIn: [] });
+    expect(users.growth.year).toHaveLength(2);
+  });
+});
+
+describe('sponsors', () => {
+  const paid = { status: 0, package_name: 'web', created_at: '2026-12-10 00:00:00', expires_at: '2027-01-09T00:00:00.000Z' };
+
+  it('separates active, expired, unpaid and canceled sponsorships and only counts paid ones as revenue', () => {
+    insert('sponsor', [
+      { ...paid, email: 'A@example.com', tier: 'gold', amount: 900 },
+      { ...paid, email: 'a@example.com', tier: 'crystal', package_name: 'com.foxdebug.acodefree', public: 0, expires_at: '2026-12-26 00:00:00' },
+      { ...paid, email: 'b@example.com', tier: 'crystal', created_at: '2026-10-01 00:00:00', expires_at: '2026-12-25 09:59:59' },
+      { ...paid, email: 'c@example.com', tier: 'gold', amount: 1000, status: 1 },
+      { ...paid, email: 'd@example.com', tier: 'gold', amount: 1000, status: 2, expires_at: null },
+    ]);
+    const result = insights.sponsors();
+    expect(result).toMatchObject({
+      active: 2,
+      hidden: 1,
+      expiring: 1,
+      expired: 1,
+      pending: 1,
+      canceled: 1,
+      total: 3,
+      people: 2,
+      returning: 1,
+      revenue: 1100,
+      estimated: 200,
+      estimatedCount: 2,
+      month: { count: 1000, previous: 0 },
+    });
+    expect(result.monthly.at(-1)).toEqual({ month: '2026-12', sponsors: 1000 });
+    expect(result.monthly).toHaveLength(12);
+    expect(result.tiers.find(({ name }) => name === 'crystal')).toEqual({ name: 'crystal', count: 2, amount: 200 });
+    expect(result.stores).toEqual([
+      { name: 'Website', count: 2, amount: 1000 },
+      { name: 'Google Play', count: 1, amount: 100 },
+    ]);
+  });
+
+  it('never sends an email address', () => {
+    insert('sponsor', [{ ...paid, email: 'private@example.com', tier: 'gold' }]);
+    expect(JSON.stringify(insights.dashboard())).not.toContain('private@example.com');
+  });
+});
+
+describe('revenue', () => {
+  it('uses INR for orders in other currencies and leaves out unpaid and refunded ones', () => {
+    const order = { plugin_id: 'a', amount: 100, currency: 'INR', provider: 'google_play', state: 0, created_at: '2026-12-01 00:00:00' };
+    insert('plugin', [{ id: 'a', name: 'A', status: 1 }]);
+    insert('purchase_order', [
+      order,
+      { ...order, amount: 2, currency: 'USD', provider: 'razorpay', order_id: 'r1' },
+      { ...order, state: 1 },
+      { ...order, state: 2 },
+    ]);
+    const razorpay = { product_type: 'plugin', amount_inr: 170, status: 'paid', created_at: '2026-12-01 00:00:00' };
+    insert('razorpay_order', [
+      { ...razorpay, razorpay_order_id: 'r1' },
+      { ...razorpay, razorpay_order_id: 'r2', product_type: 'acode_pro', amount_inr: 370 },
+      { ...razorpay, razorpay_order_id: 'r3', product_type: 'acode_pro', amount_inr: 370, status: 'refunded' },
+    ]);
+    const revenue = insights.revenue();
+    expect(revenue).toMatchObject({ plugins: 270, orders: 2, pro: 370, proOrders: 1 });
+    expect(revenue.monthly.at(-1)).toEqual({ month: '2026-12', plugins: 270, pro: 370, sponsors: 0 });
+    expect(insights.plugins().bestSelling).toEqual([{ id: 'a', name: 'A', status: 1, amount: 270, count: 2 }]);
+  });
+});
+
+describe('plugins and payouts', () => {
+  it('counts plugins by status and downloads per day', () => {
+    insert('plugin', [
+      {
+        id: 'a',
+        name: 'A',
+        status: 1,
+        price: 50,
+        downloads: 10,
+        featured: 1,
+        package_updated_at: '2026-12-20 00:00:00',
+        created_at: '2024-01-01 00:00:00',
+      },
+      { id: 'b', name: 'B', status: 1, price: null, downloads: 30, created_at: '2025-01-01 00:00:00' },
+      { id: 'c', name: 'C', status: 3, downloads: 5, created_at: '2026-12-24 00:00:00' },
+    ]);
+    insert('download', [
+      { plugin_id: 'a', created_at: '2026-12-25 01:00:00' },
+      { plugin_id: 'a', created_at: '2026-12-24 01:00:00' },
+      { plugin_id: 'b', created_at: '2026-11-20 01:00:00' },
+    ]);
+    const result = insights.plugins();
+    expect(result).toMatchObject({
+      status: { pending: 0, approved: 2, rejected: 0, deleted: 1 },
+      paid: 1,
+      free: 1,
+      featured: 1,
+      updated: 1,
+      stale: 1,
+    });
+    expect(result.downloads).toMatchObject({ total: 45, today: 1, month: { count: 2, previous: 1 } });
+    expect(result.downloads.daily).toHaveLength(30);
+    expect(result.trending.map(({ id, count }) => [id, count])).toEqual([['a', 2]]);
+    expect(result.mostDownloaded.map(({ id }) => id)).toEqual(['b', 'a']);
+  });
+
+  it('adds up the balance of each developer before comparing it with the minimum payout', () => {
+    insert('user_earnings', [
+      { user_id: 1, amount: 600 },
+      { user_id: 1, amount: 500 },
+      { user_id: 2, amount: 900 },
+      { user_id: 3, amount: 5000, payment_id: 1 },
+    ]);
+    expect(insights.payouts('1000')).toMatchObject({ waiting: { developers: 2, amount: 2000 }, due: { developers: 1, amount: 1100 } });
+  });
+});

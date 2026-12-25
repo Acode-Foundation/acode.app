@@ -1,0 +1,565 @@
+// The admin panel on phones and small tablets. The side menu starts at 960px, see style.scss.
+$bar-height: 60px;
+
+#admin {
+  .mobile-nav,
+  .mobile-nav-backdrop {
+    display: none;
+  }
+
+  @media (max-width: 959.98px) {
+    padding-bottom: calc(#{$bar-height} + 16px + env(safe-area-inset-bottom));
+
+    > .admin-tabs > .tabs-content {
+      margin-top: 0;
+    }
+
+    .mobile-nav {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 9;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      padding: 0 max(4px, calc((100% - 560px) / 2)) env(safe-area-inset-bottom);
+      background: #121319;
+      border-top: 1px solid var(--page-line);
+
+      button {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        width: 100%;
+        max-width: none;
+        height: $bar-height;
+        margin: 0;
+        padding: 0;
+        border-radius: 0;
+        background: none;
+        color: var(--page-muted);
+        font-size: 0.7rem;
+        font-weight: 500;
+        -webkit-tap-highlight-color: transparent;
+
+        .icon {
+          font-size: 1.3rem;
+          line-height: 1;
+        }
+
+        &[aria-current],
+        &[aria-expanded='true'] {
+          color: #7cc0ff;
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--page-accent);
+          outline-offset: -4px;
+        }
+      }
+
+      .tab-badge {
+        position: absolute;
+        top: 6px;
+        left: calc(50% + 6px);
+        min-width: 16px;
+        padding: 0 4px;
+        box-sizing: border-box;
+        border-radius: 8px;
+        background: #fbb315;
+        color: #0b0b0b;
+        font-size: 0.65rem;
+        font-weight: 700;
+        line-height: 16px;
+      }
+    }
+
+    table.info th .custom-input {
+      min-width: 110px;
+    }
+
+    .mobile-nav-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 7;
+      display: block;
+      background: rgba(0, 0, 0, 0.6);
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.2s ease, visibility 0.2s;
+    }
+
+    // The tab list is the menu sheet.
+    > .admin-tabs > .tabs-nav {
+      position: fixed;
+      inset: auto 0 calc(#{$bar-height} + env(safe-area-inset-bottom));
+      z-index: 8;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+      max-width: 560px;
+      max-height: calc(100dvh - 150px);
+      margin: 0 auto;
+      padding: 8px 12px 14px;
+      box-sizing: border-box;
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+      background: #1a1c22;
+      border-width: 1px 0 0;
+      border-radius: 18px 18px 0 0;
+      visibility: hidden;
+      transform: translateY(100%);
+      transition: transform 0.22s ease, visibility 0.22s;
+
+      .tabs-group {
+        display: block;
+        grid-column: 1 / -1;
+        padding: 10px 12px 2px;
+        color: var(--page-muted);
+        font-size: 0.72rem;
+        font-weight: 600;
+      }
+
+      .tabs-indicator {
+        display: none;
+      }
+
+      .tab-btn {
+        justify-content: flex-start;
+        gap: 10px;
+        max-width: none;
+        height: 44px;
+        padding: 0 12px;
+        border-radius: 10px;
+        color: rgba(241, 242, 244, 0.8);
+        font-size: 0.9rem;
+
+        .icon {
+          display: inline-block;
+          flex: 0 0 18px;
+        }
+
+        &.active {
+          background: rgba(52, 153, 254, 0.18);
+          color: #fff;
+        }
+      }
+    }
+
+    &.menu-open {
+      .mobile-nav-backdrop {
+        opacity: 1;
+        visibility: visible;
+      }
+
+      > .admin-tabs > .tabs-nav {
+        visibility: visible;
+        transform: none;
+      }
+    }
+  }
+
+  @media (max-width: 959.98px) and (prefers-reduced-motion: reduce) {
+    .mobile-nav-backdrop,
+    > .admin-tabs > .tabs-nav {
+      transition: none;
+    }
+  }
+
+  @media (max-width: 700px) {
+    // Its line is as tall as a thumb, so it needs less room around it.
+    details.admin-intro {
+      margin: -10px 0 6px;
+    }
+
+    // Safari on iPhone zooms in on fields with smaller text.
+    :is(input, select, textarea):not([type='checkbox'], [type='radio']) {
+      font-size: 16px;
+    }
+
+    // Lists of records: every row is a card, and the header keeps only its search and filter fields.
+    .table-container:has(> .card-table) {
+      overflow: visible;
+      border: 0;
+      background: none;
+    }
+
+    table.card-table {
+      &,
+      tbody {
+        display: block;
+      }
+
+      overflow: visible;
+      border-radius: 0;
+
+      thead {
+        display: block;
+        margin-bottom: 12px;
+
+        tr {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px;
+          background: none;
+        }
+
+        th {
+          display: none;
+          padding: 8px 0 0;
+          background: none;
+
+          &:has(.custom-input) {
+            display: block;
+            width: auto;
+          }
+        }
+
+        .custom-input {
+          min-width: 0;
+
+          :is(input, select) {
+            height: 44px;
+            font-size: 16px;
+          }
+        }
+      }
+
+      tbody tr {
+        display: grid;
+        align-items: center;
+        gap: 4px 12px;
+        margin-bottom: 10px;
+        padding: 12px 14px;
+        background: var(--page-surface);
+        border: 1px solid var(--page-line);
+        border-radius: var(--ui-radius);
+
+        &.active-row {
+          border-color: var(--page-accent);
+        }
+      }
+
+      td {
+        width: auto;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        color: var(--page-muted);
+        font-size: 0.84rem;
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere;
+
+        &[colspan] {
+          grid-column: 1 / -1;
+          padding: 20px 0;
+          text-align: center;
+        }
+      }
+
+    }
+
+    // Order of the cells: see the rows in index.js.
+    .users-table tbody tr:not(:has([colspan])) {
+      grid-template: 'name delete' 'email delete' 'meta delete' / minmax(0, 1fr) auto;
+
+      td:nth-child(1) {
+        grid-area: meta;
+        font-size: 0.78rem;
+
+        &::before {
+          content: 'ID ';
+        }
+      }
+
+      td:nth-child(2) {
+        grid-area: name;
+        color: var(--page-text);
+        font-size: 0.95rem;
+        font-weight: 600;
+      }
+
+      td:nth-child(3) {
+        grid-area: email;
+      }
+
+      td:nth-child(4) {
+        grid-area: meta;
+        justify-self: end;
+        font-size: 0.78rem;
+
+        &::before {
+          content: 'Joined ';
+        }
+      }
+
+      td:nth-child(5) {
+        grid-area: delete;
+      }
+    }
+
+    .plugins-table thead th:first-child {
+      grid-column: 1 / -1;
+    }
+
+    .plugins-table tbody tr:not(:has([colspan])) {
+      grid-template: 'plugin actions' 'author date' 'status editor' / minmax(0, 1fr) auto;
+      row-gap: 8px;
+
+      td:nth-child(1) {
+        grid-area: plugin;
+        font-size: 0.92rem;
+
+        a {
+          line-height: 1.5;
+
+          span {
+            color: var(--page-muted);
+            font-size: 0.82rem;
+          }
+        }
+      }
+
+      td:nth-child(2) {
+        grid-area: author;
+
+        &::before {
+          content: 'by ';
+        }
+      }
+
+      td:nth-child(3) {
+        grid-area: status;
+        display: flex;
+        align-items: center;
+      }
+
+      td:nth-child(4) {
+        grid-area: editor;
+        justify-self: end;
+      }
+
+      td:nth-child(5) {
+        grid-area: date;
+        justify-self: end;
+      }
+
+      td:nth-child(6) {
+        grid-area: actions;
+        align-self: start;
+        margin: -6px -8px 0 0;
+        white-space: nowrap;
+      }
+
+      .feature-toggle {
+        width: 44px;
+        height: 32px;
+      }
+    }
+
+    .payments-table {
+      thead th:nth-child(5) {
+        grid-column: 1 / -1;
+      }
+
+      tbody tr:not(:has([colspan])) {
+        grid-template: 'user amount' 'email email' 'meta status' / minmax(0, 1fr) auto;
+
+        td:nth-child(1) {
+          grid-area: meta;
+          font-size: 0.78rem;
+
+          &::before {
+            content: '#';
+          }
+        }
+
+        td:nth-child(2) {
+          grid-area: user;
+          color: var(--page-text);
+          font-size: 0.95rem;
+          font-weight: 600;
+        }
+
+        td:nth-child(3) {
+          grid-area: email;
+        }
+
+        td:nth-child(4) {
+          grid-area: amount;
+          justify-self: end;
+          color: var(--page-text);
+          font-size: 1rem;
+        }
+
+        td:nth-child(5) {
+          grid-area: status;
+          justify-self: end;
+        }
+
+        td:nth-child(6) {
+          grid-area: meta;
+          padding-left: 64px;
+          font-size: 0.78rem;
+        }
+      }
+    }
+
+    .sponsors-table {
+      thead {
+        display: none;
+      }
+
+      tbody tr:not(:has([colspan])) {
+        grid-template: 'name status delete' 'email email delete' 'tier amount delete' 'created expires delete' 'reason reason reason' / minmax(0, 1fr) auto auto;
+
+        td:nth-child(1) {
+          display: none;
+        }
+
+        td:nth-child(2) {
+          grid-area: name;
+          color: var(--page-text);
+          font-size: 0.95rem;
+          font-weight: 600;
+        }
+
+        td:nth-child(3) {
+          grid-area: tier;
+          text-transform: capitalize;
+        }
+
+        td:nth-child(4) {
+          grid-area: email;
+        }
+
+        td:nth-child(5) {
+          grid-area: status;
+          justify-self: end;
+        }
+
+        td:nth-child(6) {
+          grid-area: reason;
+
+          &.no-value {
+            display: none;
+          }
+        }
+
+        td:nth-child(7) {
+          grid-area: created;
+          font-size: 0.78rem;
+
+          &::before {
+            content: 'From ';
+          }
+        }
+
+        td:nth-child(8) {
+          grid-area: expires;
+          justify-self: end;
+          font-size: 0.78rem;
+
+          &::before {
+            content: 'to ';
+          }
+        }
+
+        td:nth-child(9) {
+          grid-area: amount;
+          justify-self: end;
+          color: var(--page-text);
+        }
+
+        td:nth-child(10) {
+          grid-area: delete;
+        }
+      }
+    }
+
+    // Tables of numbers: the name gets a line of its own, with its numbers in equal columns below.
+    .three-numbers {
+      --numbers: 3;
+    }
+
+    table.stacked-table {
+      &,
+      thead,
+      tbody {
+        display: block;
+      }
+
+      tr {
+        display: grid;
+        grid-template-columns: repeat(var(--numbers, 4), minmax(0, 1fr));
+        gap: 6px 8px;
+        padding: 10px 12px;
+        border-top: 1px solid var(--page-line);
+      }
+
+      thead tr {
+        border-top: 0;
+        background: rgba(255, 255, 255, 0.04);
+      }
+
+      :is(th, td) {
+        grid-row: 2;
+        width: auto;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        font-size: 0.82rem;
+        text-align: right;
+
+        &:nth-child(2) {
+          text-align: left;
+        }
+      }
+
+      th {
+        font-size: 0.74rem;
+        white-space: normal;
+
+        &:first-child {
+          display: none;
+        }
+
+        button {
+          padding: 8px 0;
+          text-align: inherit;
+          white-space: normal;
+        }
+      }
+
+      td:first-child {
+        grid-row: 1;
+        grid-column: 1 / -1;
+        min-width: 0;
+        font-size: 0.88rem;
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      td.empty-cell:first-child {
+        padding: 20px 0;
+        text-align: center;
+      }
+
+      .traffic-region td:first-child {
+        padding-left: 24px;
+      }
+
+      button.traffic-country {
+        width: 100%;
+        max-width: none;
+        min-height: 32px;
+        display: flex;
+        align-items: center;
+      }
+    }
+  }
+}

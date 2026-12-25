@@ -1,4 +1,5 @@
-.verification {
+.verification,
+.verification-signals {
   --signal-reach: #3499fe;
   --signal-momentum: #22d3ee;
   --signal-quality: #34d399;
@@ -7,85 +8,43 @@
   --signal-engagement: #f472b6;
   --signal-profile: #94a3b8;
   --signal-penalty: #ef4444;
+}
 
+#admin .verification {
   text-align: left;
 
   .muted {
     color: var(--page-muted);
   }
 
-  .verification-method {
-    margin-bottom: 16px;
-    padding: 10px 14px;
-    border: 1px solid var(--page-line);
-    border-radius: 8px;
-    background: var(--page-surface);
-    font-size: 0.9rem;
+  .verification-filters {
+    justify-content: flex-start;
 
-    summary {
-      cursor: pointer;
-      font-weight: 600;
-    }
-
-    p,
-    ul {
-      color: var(--page-muted);
-    }
-
-    ul {
+    .custom-input {
+      flex: 1 1 200px;
+      max-width: 320px;
       margin: 8px 0 0;
-      padding-left: 0;
-      list-style: none;
+    }
 
-      li {
-        margin: 4px 0;
+    > label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: var(--ui-control-small);
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+
+    @media (max-width: 700px) {
+      .custom-input {
+        flex-basis: 100%;
+        max-width: none;
       }
     }
   }
 
-  .verification-filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 20px;
-    margin-bottom: 8px;
-    font-size: 0.9rem;
-
-    label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-    }
-  }
-
-  .verification-summary {
-    margin: 0 0 12px;
-    color: var(--page-muted);
-    font-size: 0.85rem;
-  }
-
-  .verification-list {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .candidate {
-    padding: 14px 16px;
-    border: 1px solid var(--page-line);
-    border-radius: 10px;
-    background: var(--page-surface);
-
-    &.is-ready {
-      border-color: rgba(52, 211, 153, 0.4);
-    }
-
-    &.is-verified {
-      border-color: rgba(52, 153, 254, 0.45);
-    }
+  .candidate-details .badges {
+    margin-top: 14px;
   }
 
   .candidate-head {
@@ -93,20 +52,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 10px 12px;
-
-    button {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      width: auto;
-      margin: 0;
-      padding: 6px 12px;
-
-      &.revoke {
-        background: transparent;
-        border: 1px solid var(--page-line);
-      }
-    }
   }
 
   .candidate-rank {
@@ -150,20 +95,6 @@
     font-weight: 400;
   }
 
-  .candidate-pill {
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: var(--page-line);
-    color: var(--page-muted);
-    font-size: 0.72rem;
-    font-weight: 600;
-
-    &.ready {
-      background: rgba(52, 211, 153, 0.16);
-      color: #34d399;
-    }
-  }
-
   .candidate-score {
     font-variant-numeric: tabular-nums;
 
@@ -175,7 +106,6 @@
   .score-bar {
     display: flex;
     height: 8px;
-    margin: 12px 0;
     overflow: hidden;
     border-radius: 4px;
     background: var(--page-line);
@@ -190,80 +120,21 @@
     }
   }
 
+}
+
+.verification-signals .signal-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.verification,
+.verification-signals {
   @each $signal in reach, momentum, quality, portfolio, maintenance, engagement, profile {
     .signal-#{$signal} {
       background: var(--signal-#{$signal});
     }
-  }
-
-  .signal-dot {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    border-radius: 2px;
-    vertical-align: middle;
-  }
-
-  .candidate-stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-    gap: 8px 16px;
-    margin: 0 0 10px;
-
-    dt {
-      color: var(--page-faint);
-      font-size: 0.72rem;
-    }
-
-    dd {
-      margin: 0;
-      font-variant-numeric: tabular-nums;
-    }
-  }
-
-  .candidate-checks,
-  .candidate-flags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: 0.78rem;
-
-    li {
-      padding: 2px 8px;
-      border-radius: 6px;
-    }
-  }
-
-  .candidate-checks {
-    .pass {
-      background: rgba(52, 211, 153, 0.1);
-      color: #6ee7b7;
-    }
-
-    .fail {
-      background: var(--page-line);
-      color: var(--page-faint);
-    }
-  }
-
-  .candidate-flags {
-    margin-top: 8px;
-
-    li {
-      background: rgba(239, 68, 68, 0.12);
-      color: #fca5a5;
-    }
-
-    &.suspicions li {
-      background: rgba(251, 191, 36, 0.12);
-      color: #fcd34d;
-    }
-  }
-
-  .empty {
-    padding: 16px 0;
   }
 }

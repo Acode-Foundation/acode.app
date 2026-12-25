@@ -13,20 +13,25 @@ const purchaseOrder = require('../entities/purchaseOrder');
 const plugin = require('../entities/plugin');
 const RazorpayOrder = require('../entities/razorpayOrder');
 const Sponsor = require('../entities/sponsor');
+const PluginScan = require('../entities/pluginScan');
 const downloadSalesReportCsv = require('../lib/downloadSalesCsv');
 const sendEmail = require('../lib/sendEmail');
 const { validateModeRegex } = require('../lib/modeRegex');
-const { createDashboardAnalytics, createDashboardStats } = require('../lib/adminDashboardContract');
+const { createDashboardAnalytics } = require('../lib/adminDashboardContract');
 const { getAdminExchangeRateResponse } = require('../lib/adminExchangeRate');
-const { getPluginSalesInr } = require('../lib/adminDashboardMetrics');
-const { getSponsorWhereClause } = require('../lib/sponsorScope');
 const { summarizeEvents } = require('../lib/proEvents');
+const { TOPICS, getDashboardStats } = require('../lib/adminTopics');
 const { setPluginFeatured } = require('../lib/featuredPlugins');
 const { isPluginStatusFilter } = require('../lib/pluginSearch');
+const { getSponsorWhereClause } = require('../lib/sponsorScope');
 const { getVerificationCandidates } = require('../lib/verificationCandidates');
 const earningsReview = require('../lib/earningsReview');
 const earningsHoldDetails = require('../lib/earningsHoldDetails');
 const recalculateEarnings = require('../lib/recalculateEarnings');
+const { createInsights } = require('../lib/adminInsights');
+const db = require('../lib/db');
+
+const insights = createInsights(db, { tiers: Sponsor.SPONSOR_TIERS });
 
 const router = Router();
 
@@ -42,19 +47,58 @@ router.use('/', async (req, res, next) => {
 });
 
 router.get('/', async (_req, res) => {
-  const users = await User.count();
-  const plugins = await plugin.count();
-  const sponsorCutoff = new Date().toISOString();
-  const [activeSponsors, expiredSponsors] = await Promise.all([
-    Sponsor.count(getSponsorWhereClause(Sponsor, 'active', sponsorCutoff)),
-    Sponsor.count(getSponsorWhereClause(Sponsor, 'expired', sponsorCutoff)),
-  ]);
-  const sponsors = activeSponsors + expiredSponsors;
-  const [{ total: pluginDownloads }] = await plugin.get(['SUM(downloads) as total'], []);
-  const { total: pluginSales } = await getPluginSalesInr();
-  const [{ total: amountPaid }] = await Payment.get(['SUM(amount) as total'], [Payment.STATUS, Payment.STATUS_PAID]);
-  res.send(createDashboardStats({ users, plugins, sponsors, amountPaid, pluginSales, pluginDownloads }));
+  res.send(await getDashboardStats());
 });
+
+const INSIGHTS = {
+  dashboard: insights.dashboard,
+  users: insights.users,
+  sponsors: insights.sponsors,
+  plugins: insights.plugins,
+  payments: insights.payments,
+  modes: getModePlugins,
+  settings: getSettingsInsights,
+};
+
+/** Statistics of one admin tab, see server/lib/adminInsights.js. */
+router.get('/insights/:section', async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { section } = req.params;
+    if (!Object.hasOwn(INSIGHTS, section)) return res.status(404).json({ error: 'Unknown section' });
+    res.json(await INSIGHTS[section]());
+  } catch (error) {
+    next(error);
+  }
+});
+
+async function getSettingsInsights() {
+  const [threshold, dbFile, trafficFile] = await Promise.all([
+    AppConfig.getValue('payment_threshold'),
+    ...['db.sqlite3', 'traffic.sqlite3'].map((name) => fs.stat(path.resolve(__dirname, '../../data', name)).catch(() => null)),
+  ]);
+  const { pro, proOrders } = insights.revenue();
+  return {
+    pro: { users: insights.users().pro, orders: proOrders, revenue: pro },
+    payouts: insights.payouts(threshold),
+    system: {
+      database: dbFile?.size ?? null,
+      traffic: trafficFile?.size ?? null,
+      node: process.version,
+      uptime: Math.round(process.uptime()),
+      environment: process.env.NODE_ENV || 'development',
+      migration: db.prepare('SELECT MAX(version) AS version FROM schema_version').get().version,
+    },
+  };
+}
+
+/** Name and status of every plugin that a mode recommends. */
+async function getModePlugins() {
+  const ids = [...new Set((await readModes()).flatMap(({ pluginIds }) => pluginIds || []))];
+  if (!ids.length) return { plugins: [] };
+  const rows = await plugin.get([plugin.ID, plugin.NAME, plugin.STATUS], [plugin.ID, ids, 'IN'], { limit: ids.length });
+  return { plugins: rows.map(({ id, name, status }) => ({ id, name, status })) };
+}
 
 router.get('/exchange-rate/usd', async (_req, res) => {
   const response = await getAdminExchangeRateResponse('USD');
@@ -186,7 +230,7 @@ router.get('/reports/:year/:month', async (req, res) => {
 });
 
 router.get('/users', async (req, res) => {
-  const { page = 1, limit = 10, name, email } = req.query;
+  const { page = 1, limit = 10, name, email, filter } = req.query;
   const pageNum = Math.max(parseInt(page, 10) || 1, 1);
   const limitNum = Math.max(Math.min(parseInt(limit, 10) || 10, 100), 1);
   const where = [];
@@ -196,6 +240,13 @@ router.get('/users', async (req, res) => {
   }
   if (email) {
     where.push([User.EMAIL, email, 'LIKE']);
+  }
+  if (filter === 'pro') where.push([User.ACODE_PRO, 1]);
+  if (filter === 'verified') where.push([User.VERIFIED, 1]);
+  if (filter === 'developers') {
+    // An empty list would not be valid SQL.
+    const developers = db.prepare('SELECT DISTINCT user_id FROM plugin WHERE status <> 3 AND user_id IS NOT NULL').pluck().all();
+    where.push([User.ID, developers.length ? developers : [0], 'IN']);
   }
 
   const count = await User.count(where);
@@ -472,6 +523,33 @@ router.post('/earnings-holds/:userId/:year/:month/recalculate', async (req, res)
   }
 });
 
+/** One update of what the admin WebSocket sends (see server/lib/adminLive.js). */
+router.get('/live', async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { topic, param } = req.query;
+    const data = typeof topic === 'string' && Object.hasOwn(TOPICS, topic) ? await TOPICS[topic].read(param) : null;
+    if (!data) return res.status(400).json({ error: 'Invalid topic' });
+    res.json(data);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Work waiting for an admin, shown as badges in the admin menu. */
+router.get('/attention', async (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const [updates, { holds, invalidMarkers }] = await Promise.all([
+      PluginScan.count([PluginScan.STATUS, PluginScan.STATUS_PENDING]),
+      earningsReview.listAll(),
+    ]);
+    res.json({ updates, holds: holds.length + invalidMarkers.length });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/pro-events', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   try {
@@ -486,6 +564,14 @@ router.get('/promotions', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   try {
     res.json(promotionStore.listPromotions(req.query.status === 'archived').map((row) => ({ ...row, analytics: promotionStore.analytics(row.id) })));
+  } catch (error) {
+    next(error);
+  }
+});
+router.get('/promotions/requests', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json(promotionStore.requestAnalytics());
   } catch (error) {
     next(error);
   }
@@ -508,17 +594,20 @@ const modePluginsFile = path.resolve(__dirname, '../../data/mode-plugins.json');
 
 router.get('/modes', async (_req, res) => {
   try {
-    const raw = await fs.readFile(modePluginsFile, 'utf8');
-    const data = JSON.parse(raw);
-    res.json(data.modes || []);
-  } catch (err) {
-    if (err.code === 'ENOENT') {
-      res.json([]);
-      return;
-    }
+    res.json(await readModes());
+  } catch {
     res.status(500).json({ error: 'Failed to read mode plugins' });
   }
 });
+
+async function readModes() {
+  try {
+    return JSON.parse(await fs.readFile(modePluginsFile, 'utf8')).modes || [];
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
 
 router.put('/modes', async (req, res) => {
   try {
@@ -571,7 +660,18 @@ router.put('/modes', async (req, res) => {
 router.get('/sponsors', async (req, res) => {
   const page = parseInt(req.query.page, 10) || 1;
   const limit = parseInt(req.query.limit, 10) || 10;
-  const total = await Sponsor.count();
+  const where = [];
+  if (['active', 'expired'].includes(req.query.status)) {
+    const [status, , expiry] = getSponsorWhereClause(Sponsor, req.query.status);
+    where.push(status, expiry);
+  } else if (req.query.status === 'paid') {
+    where.push([Sponsor.STATUS, Sponsor.STATE_PURCHASED]);
+  } else if (req.query.status === 'canceled') {
+    where.push([Sponsor.STATUS, Sponsor.STATE_CANCELED]);
+  } else if (req.query.status === 'pending') {
+    where.push([Sponsor.STATUS, Sponsor.STATE_PENDING]);
+  }
+  const total = await Sponsor.count(where);
   const SPONSOR_ADMIN_COLUMNS = [
     Sponsor.ID,
     Sponsor.NAME,
@@ -579,18 +679,20 @@ router.get('/sponsors', async (req, res) => {
     Sponsor.EMAIL,
     Sponsor.STATUS,
     Sponsor.REASON,
+    Sponsor.AMOUNT,
     Sponsor.CREATED_AT,
     Sponsor.EXPIRES_AT,
   ];
 
-  const sponsors = await Sponsor.get(SPONSOR_ADMIN_COLUMNS, [], {
+  const sponsors = await Sponsor.get(SPONSOR_ADMIN_COLUMNS, where, {
     page,
     limit,
     orderBy: 'created_at DESC',
   });
   res.send({
     pages: Math.ceil(total / limit),
-    sponsors,
+    sponsors: sponsors.map((sponsor) => ({ ...sponsor, ...insights.sponsorAmount(sponsor) })),
+    total,
   });
 });
 
@@ -609,8 +711,15 @@ router.get('/plugins/search', async (req, res) => {
   }
 });
 
+// The unique id keeps ties in the same order on every page.
+const PLUGIN_SORTS = {
+  downloads: 'CAST(downloads AS INTEGER) DESC, id',
+  updated: 'COALESCE(package_updated_at, created_at) DESC, id',
+  name: 'name COLLATE NOCASE, id',
+};
+
 router.get('/plugins', async (req, res) => {
-  const { page = 1, limit = 10, search, status } = req.query;
+  const { page = 1, limit = 10, search, status, sort } = req.query;
   const pageNum = parseInt(page, 10) || 1;
   const limitNum = Math.min(parseInt(limit, 10) || 10, 100);
 
@@ -629,6 +738,7 @@ router.get('/plugins', async (req, res) => {
   const plugins = await plugin.get(['*'], where, {
     page: pageNum,
     limit: limitNum,
+    ...(Object.hasOwn(PLUGIN_SORTS, sort || '') && { orderBy: PLUGIN_SORTS[sort] }),
   });
 
   res.send({

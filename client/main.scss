@@ -1148,3 +1148,70 @@ footer {
     background-color: rgba($color: #000000, $alpha: 0.2);
   }
 }
+
+// The title bar of the admin panel, in place of the site navigation.
+#main-header.admin-header {
+  gap: 16px;
+  height: 56px;
+  // Lines up with the admin page below, which is 90% wide.
+  padding: 0 max(5%, calc((100% - 1440px) / 2));
+  // Outranks the inline styles that fade the site's header in while scrolling.
+  background-color: #121319 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+
+  h1 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    color: #fff;
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+
+    // The logo's shape in gold, to tell the admin panel from the site at a glance.
+    .admin-home {
+      display: flex;
+      align-items: center;
+      height: 44px;
+      margin: 0;
+      padding: 0;
+    }
+
+    .admin-logo {
+      width: 35px;
+      height: 26px;
+      background: linear-gradient(135deg, #ffe08a, #f5b82e 50%, #d98e04);
+      mask: center / contain no-repeat;
+    }
+  }
+
+  #admin-heading {
+    flex: 1;
+    min-width: 0;
+  }
+
+  nav {
+    flex: none;
+    gap: 6px;
+  }
+
+  @media (min-width: 960px) {
+    gap: 24px;
+
+    // As wide as the side menu, so the tab's title starts where its content does.
+    h1 {
+      width: 200px;
+    }
+  }
+
+  @media (max-width: 959.98px) {
+    gap: 12px;
+
+    &:has(#admin-heading > *) .admin-name {
+      display: none;
+    }
+  }
+}

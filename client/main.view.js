@@ -6,16 +6,14 @@ import { getAccountRedirect, isIOSSource, safeAccountRedirect } from 'lib/appSou
 import { gravatar } from 'lib/helpers';
 import digitalOceanLogo from 'res/digitalocean-icon.svg';
 import logo from 'res/logo.svg';
-import { isAccountRoute } from '../shared/adPolicy';
+import { isAccountRoute, isAdminRoute } from '../shared/adPolicy';
 
 const accountButtonRef = Ref();
 const userMenuRef = Ref();
 const userName = Reactive('Profile');
 
-export default ({ routes }) => (
-  <>
-    <input hidden type='checkbox' id='user-menu-toggler' />
-    <AnnouncementBanner />
+function SiteHeader({ routes }) {
+  return (
     <header id='main-header' data-name='header'>
       <label attr-for='nav-menu-toggler' className='icon menu' />
       <nav>
@@ -37,6 +35,35 @@ export default ({ routes }) => (
         <span ref={accountButtonRef} />
       </nav>
     </header>
+  );
+}
+
+/** The router reloads the page between the site and the admin panel, so each has its own header from the start. */
+function AdminHeader() {
+  return (
+    <header id='main-header' className='admin-header' data-name='header'>
+      <h1>
+        {/* The only link to the site. */}
+        <a className='admin-home' href='/' data-google-vignette='false' title='View site' aria-label='View site'>
+          <span className='admin-logo' style={{ maskImage: `url("${logo}")` }} />
+        </a>
+        <span className='admin-name'>Admin Panel</span>
+      </h1>
+      {/* The admin page puts the open tab's title and refresh button here. */}
+      <div id='admin-heading' />
+      <nav>
+        <span id='admin-actions' />
+        <span ref={accountButtonRef} />
+      </nav>
+    </header>
+  );
+}
+
+export default ({ routes }) => (
+  <>
+    <input hidden type='checkbox' id='user-menu-toggler' />
+    <AnnouncementBanner />
+    {isAdminRoute(location.pathname) ? <AdminHeader /> : <SiteHeader routes={routes} />}
     <main />
     <footer className='google-anno-skip'>
       <div className='footer-content'>
@@ -219,7 +246,7 @@ export function addProButton(user) {
 
   const navUser = header.get('nav:last-of-type');
 
-  if (isIOSSource() || isAccountRoute(location.pathname)) {
+  if (isIOSSource() || isAccountRoute(location.pathname) || isAdminRoute(location.pathname)) {
     navUser?.get('.get-pro-btn')?.remove();
     return;
   }
