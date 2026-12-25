@@ -1,11 +1,13 @@
-const { CronJob } = require('cron');
+const { schedule } = require('./schedule');
 const updateOrders = require('./updateOrders');
 const updateEarnings = require('./updateEarnings');
+const settleInterruptedEarnings = require('../lib/interruptedEarnings');
 const cleanDb = require('./cleanDb');
 const updateSponsors = require('./updateSponsors');
 const updateRazorpayOrders = require('./updateRazorpayOrders');
 
-const daily = new CronJob('0 1 * * *', async () => {
+// Loaded by every cluster worker. Add jobs with `schedule`, which runs each of them in only one worker.
+schedule('daily', '0 1 * * *', async () => {
   await updateOrders();
   await cleanDb();
   await updateSponsors();
@@ -15,18 +17,14 @@ const daily = new CronJob('0 1 * * *', async () => {
     .catch((error) => console.error('Failed to sweep staged plugin files:', error));
 });
 
-const monthly = new CronJob('0 0 16 * *', async () => {
-  await updateEarnings();
+// Marked as active together with the claim, so that a run that stops at any point is found and its developers are held.
+schedule('monthly-earnings', '0 0 16 * *', updateEarnings, updateEarnings.begin);
+
+// A run counts as interrupted when it gave no sign of life for 5 minutes.
+schedule('interrupted-earnings', '7-59/15 * * * *', async () => {
+  await settleInterruptedEarnings();
 });
 
-const every15min = new CronJob('*/15 * * * *', async () => {
+schedule('razorpay-sync', '*/15 * * * *', async () => {
   await updateRazorpayOrders();
 });
-
-daily.start();
-monthly.start();
-every15min.start();
-
-console.log(daily.isActive ? 'Daily cron job is running' : 'Daily cron job is not running');
-console.log(monthly.isActive ? 'Monthly cron job is running' : 'Monthly cron job is not running');
-console.log(every15min.isActive ? 'Razorpay sync cron job is running' : 'Razorpay sync cron job is not running');
