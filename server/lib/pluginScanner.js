@@ -184,7 +184,8 @@ function fileInDir(dir, name) {
 /**
  * Move `fromPath` over `livePath`, then run `commit` (the database update).
  * If `commit` throws, the previous live file and the upload are both put back,
- * so a failed publish never leaves new code live with old metadata.
+ * so a failed publish never leaves new code live with old metadata. Not when the
+ * plugin lock was lost: the process that took it over has already settled the files.
  * @param {{ livePath: string, backupPath: string, fromPath: string, commit: () => Promise<void> }} options
  */
 async function replaceWithRollback({ livePath, backupPath, fromPath, commit, removeBackup = (file) => fs.promises.rm(file, { force: true }) }) {
@@ -194,6 +195,7 @@ async function replaceWithRollback({ livePath, backupPath, fromPath, commit, rem
   try {
     await commit();
   } catch (error) {
+    if (error.code === 'LOCK_LOST') throw error;
     await fs.promises.rename(livePath, fromPath);
     if (hadLive) await fs.promises.rename(backupPath, livePath);
     throw error;
@@ -211,7 +213,8 @@ async function replaceWithRollback({ livePath, backupPath, fromPath, commit, rem
  * Run tasks one at a time per key, in arrival order. Publishing a plugin moves
  * files and updates its row in several steps, so two uploads (or an upload and
  * an approval) for the same plugin must not interleave. The queue is in memory,
- * so it only orders tasks of the same process, not of other cluster workers.
+ * so it only orders tasks of the same process; `createProcessLock` also covers
+ * other cluster workers.
  */
 function createKeyedLock() {
   const tails = new Map();

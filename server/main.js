@@ -547,7 +547,8 @@ async function start() {
     console.error(`Promotion tracking unavailable: ${error.message}. Configure PROMOTION_TRACKING_ORIGIN before serving promotions.`);
   }
   await migrationRunner.run();
-  // Settle plugin updates interrupted by a previous shutdown before serving requests.
+  // Settle plugin updates interrupted by a previous shutdown before serving requests. Other cluster workers may be
+  // publishing meanwhile; their plugins are left alone.
   const pluginApi = require('./apis/plugin');
   await pluginApi.reconcilePublishingScans().catch((error) => console.error('Failed to reconcile plugin scans:', error));
   await pluginApi.sweepStagedFiles().catch((error) => console.error('Failed to sweep staged plugin files:', error));
