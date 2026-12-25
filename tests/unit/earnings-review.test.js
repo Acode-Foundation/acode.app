@@ -94,6 +94,8 @@ beforeEach(async () => {
     '../entities/paymentMethod': { ID: 'id', get: async () => [{ id: 1 }] },
     '../entities/userEarnings': earnings,
     '../entities/appConfig': settings,
+    './interruptedEarnings': Object.assign(async () => {}, { holdUnsaved: async () => [] }),
+    '../entities/activeRun': { start: () => ({ keepAlive() {}, finish() {} }), isActive: () => false },
     './earningsReview': reviews,
     './downloadGr': downloadReport,
     '../../shared/paymentMethods': paymentMethods,

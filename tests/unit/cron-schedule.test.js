@@ -1,0 +1,264 @@
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import loadWithDb from './fixtures/loadWithDb.cjs';
+
+const SLOT = new Date('2026-12-16T00:00:00.000Z');
+let dir;
+let file;
+let open;
+let jobs;
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acode-cron-'));
+  file = path.join(dir, 'test.sqlite3');
+  open = [];
+  jobs = [];
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  for (const job of jobs) job.stop();
+  for (const db of open) db.close();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function worker(stubs) {
+  const loaded = loadWithDb(file, stubs);
+  open.push(loaded.db);
+  return { db: loaded.db, load: loaded.load, ...loaded.load('crons/schedule.js') };
+}
+
+const rows = (db) => db.prepare('SELECT job, scheduled_at, finished_at IS NOT NULL AS finished, error FROM cron_run ORDER BY scheduled_at').all();
+
+describe('separate processes', () => {
+  async function startWorkers(count) {
+    const db = new Database(file);
+    open.push(db);
+    db.exec('CREATE TABLE ran (slot TEXT NOT NULL, pid INTEGER NOT NULL)');
+    const children = Array.from({ length: count }, () => fork(path.join(import.meta.dirname, 'fixtures/cronWorker.cjs'), [file]));
+    await Promise.all(children.map((child) => once(child, 'message')));
+    return { db, children };
+  }
+
+  it('runs every scheduled time once when several processes compete for it', async () => {
+    const { db, children } = await startWorkers(4);
+    const slots = Array.from({ length: 50 }, (_, index) => new Date(SLOT.getTime() + index * 15 * 60 * 1000).toISOString());
+    const results = Promise.all(children.map((child) => once(child, 'message')));
+    const startAt = Date.now() + 100;
+    for (const child of children) child.send({ startAt, slots });
+    const ran = (await results).map(([message]) => message.ran);
+    for (const child of children) child.kill();
+
+    expect(ran.reduce((sum, count) => sum + count, 0)).toBe(slots.length);
+    expect(
+      db
+        .prepare('SELECT slot FROM ran ORDER BY slot')
+        .all()
+        .map((row) => row.slot),
+    ).toEqual(slots);
+  }, 20000);
+
+  it('does not repeat a run whose process died, and the others run the next one', async () => {
+    const { db, children } = await startWorkers(2);
+    const [first, second] = children;
+    const next = new Date(SLOT.getTime() + 86400000).toISOString();
+    first.send({ startAt: 0, slots: [SLOT.toISOString()], crash: true });
+    await once(first, 'exit');
+    second.send({ startAt: 0, slots: [SLOT.toISOString(), next] });
+    const [message] = await once(second, 'message');
+    second.kill();
+
+    expect(message.ran).toBe(1);
+    expect(db.prepare('SELECT slot, pid FROM ran ORDER BY slot').all()).toEqual([
+      { slot: SLOT.toISOString(), pid: first.pid },
+      { slot: next, pid: second.pid },
+    ]);
+    expect(rows(db).map((row) => row.finished)).toEqual([0, 1]);
+  }, 20000);
+});
+
+describe('schedule', () => {
+  beforeEach(() => vi.useFakeTimers({ now: new Date('2026-12-16T00:07:00Z') }));
+
+  it('runs each time in one of the workers, also after one of them stops', async () => {
+    const tasks = [vi.fn(async () => {}), vi.fn(async () => {})];
+    const workers = tasks.map(() => worker());
+    jobs = workers.map(({ schedule }, index) => schedule('sync', '*/15 * * * *', tasks[index]));
+    const runs = () => tasks[0].mock.calls.length + tasks[1].mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(runs()).toBe(1);
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+    expect(runs()).toBe(2);
+
+    const before = tasks[1].mock.calls.length;
+    jobs[0].stop();
+    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    expect(tasks[1].mock.calls.length).toBe(before + 2);
+    expect(rows(workers[0].db).map((row) => row.scheduled_at)).toEqual([
+      '2026-12-16T00:15:00Z',
+      '2026-12-16T00:30:00Z',
+      '2026-12-16T00:45:00Z',
+      '2026-12-16T01:00:00Z',
+    ]);
+  });
+
+  it('claims the planned time when a worker is late', async () => {
+    const [first, second] = [worker(), worker()];
+    const [onTime, late] = [vi.fn(async () => {}), vi.fn(async () => {})];
+    jobs = [second.schedule('sync', '*/15 * * * *', late)];
+    await first.runOnce('sync', new Date('2026-12-16T00:15:00Z'), onTime);
+    // The timer fires late, as it does while the worker is busy.
+    vi.setSystemTime(new Date('2026-12-16T00:09:00Z'));
+    await vi.advanceTimersByTimeAsync(8 * 60 * 1000);
+    expect(onTime).toHaveBeenCalledOnce();
+    expect(late).not.toHaveBeenCalled();
+  });
+});
+
+describe('runOnce', () => {
+  it('keeps jobs and times apart', async () => {
+    const { db, runOnce } = worker();
+    const task = vi.fn(async () => {});
+    expect(await runOnce('daily', SLOT, task)).toBe(true);
+    expect(await runOnce('daily', SLOT, task)).toBe(false);
+    expect(await runOnce('monthly', SLOT, task)).toBe(true);
+    expect(await runOnce('daily', new Date(SLOT.getTime() + 86400000), task)).toBe(true);
+    expect(task).toHaveBeenCalledTimes(3);
+    expect(rows(db)).toHaveLength(3);
+  });
+
+  it('records a failed run and does not repeat it', async () => {
+    const { db, runOnce } = worker();
+    const task = vi.fn().mockRejectedValue(new Error('No network'));
+    await expect(runOnce('daily', SLOT, task)).rejects.toThrow('No network');
+    expect(await runOnce('daily', SLOT, task)).toBe(false);
+    expect(rows(db)).toEqual([{ job: 'daily', scheduled_at: '2026-12-16T00:00:00Z', finished: 1, error: 'No network' }]);
+  });
+
+  it('tries again while the database is locked, and never runs without a claim', async () => {
+    vi.useFakeTimers({ now: SLOT });
+    const { load, runOnce } = worker();
+    const claim = vi.spyOn(load('entities/cronRun.js'), 'claim').mockImplementationOnce(() => {
+      throw new Error('database is locked');
+    });
+    const task = vi.fn(async () => {});
+    const run = runOnce('daily', SLOT, task);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await run).toBe(true);
+
+    claim.mockImplementation(() => {
+      throw new Error('database is locked');
+    });
+    const failed = expect(runOnce('monthly', SLOT, task)).rejects.toThrow('it was not run here');
+    await vi.advanceTimersByTimeAsync(60000);
+    await failed;
+    expect(task).toHaveBeenCalledOnce();
+  });
+
+  it('deletes rows of the job that are older than 90 days', async () => {
+    const { db, runOnce } = worker();
+    const old = new Date(Date.now() - 91 * 86400000);
+    db.prepare("INSERT INTO cron_run (job, scheduled_at, pid) VALUES ('daily', ?, 1), ('other', ?, 1)").run(old.toISOString(), old.toISOString());
+    await runOnce('daily', new Date(), async () => {});
+    expect(rows(db).map((row) => row.job)).toEqual(['other', 'daily']);
+  });
+});
+
+describe('jobs', () => {
+  it('schedules every job through the claim', () => {
+    const schedule = vi.fn();
+    const job = async () => {};
+    const stubs = Object.fromEntries(
+      ['updateOrders', 'updateEarnings', 'cleanDb', 'updateSponsors', 'updateRazorpayOrders'].map((name) => [`crons/${name}.js`, job]),
+    );
+    const { db, load } = loadWithDb(file, { ...stubs, 'crons/schedule.js': { schedule } });
+    open.push(db);
+    load('crons/index.js');
+    expect(schedule.mock.calls.map(([name, time]) => [name, time])).toEqual([
+      ['daily', '0 1 * * *'],
+      ['monthly-earnings', '0 0 16 * *'],
+      ['interrupted-earnings', '7-59/15 * * * *'],
+      ['razorpay-sync', '*/15 * * * *'],
+    ]);
+  });
+});
+
+describe('failure alerts', () => {
+  const notifiers = (sendEmail) =>
+    [1, 2, 3].map(() => worker({ 'lib/sendEmail.js': sendEmail }).load('lib/cronNotifier.js').createNotifier('Razorpay sync', { threshold: 3 }));
+
+  it('counts failures in a row over all workers and emails once', () => {
+    const sendEmail = vi.fn().mockResolvedValue();
+    const [a, b, c] = notifiers(sendEmail);
+    a.failure(new Error('Down'));
+    b.failure(new Error('Down'));
+    expect(sendEmail).not.toHaveBeenCalled();
+    c.failure(new Error('Down'));
+    a.failure(new Error('Down'));
+    expect(sendEmail.mock.calls.map((call) => call[2])).toEqual(['Razorpay sync cron failing']);
+
+    b.success();
+    c.success();
+    expect(sendEmail.mock.calls.map((call) => call[2])).toEqual(['Razorpay sync cron failing', 'Razorpay sync cron recovered']);
+  });
+
+  it('starts over after a success in another worker', () => {
+    const sendEmail = vi.fn().mockResolvedValue();
+    const [a, b] = notifiers(sendEmail);
+    a.failure(new Error('Down'));
+    a.failure(new Error('Down'));
+    b.success();
+    a.failure(new Error('Down'));
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('still emails when the count cannot be saved', () => {
+    const sendEmail = vi.fn().mockResolvedValue();
+    const [a] = notifiers(sendEmail);
+    open[0].exec('DROP TABLE cron_alert');
+    for (let run = 0; run < 4; run++) a.failure(new Error('Disk full'));
+    expect(sendEmail).toHaveBeenCalledOnce();
+  });
+});
+
+describe('active runs', () => {
+  const activeRuns = () => [worker(), worker()].map(({ load }) => load('entities/activeRun.js'));
+
+  it('is seen by other workers until it finishes', () => {
+    const [a, b] = activeRuns();
+    const run = a.start('earnings');
+    expect(b.isActive('earnings')).toBe(true);
+    expect(b.isActive('other')).toBe(false);
+    const second = b.start('earnings');
+    run.finish();
+    expect(a.isActive('earnings')).toBe(true);
+    second.finish();
+    expect(a.isActive('earnings')).toBe(false);
+  });
+
+  it('stays active while it reports, and expires when its process stopped', () => {
+    vi.useFakeTimers({ now: SLOT });
+    const [a, b] = activeRuns();
+    const run = a.start('earnings');
+    vi.advanceTimersByTime(60 * 60 * 1000);
+    expect(b.isActive('earnings')).toBe(true);
+
+    // A loop that never lets timers run.
+    vi.setSystemTime(Date.now() + 4 * 60 * 1000);
+    run.keepAlive();
+    vi.setSystemTime(Date.now() + 4 * 60 * 1000);
+    expect(b.isActive('earnings')).toBe(true);
+
+    vi.setSystemTime(Date.now() + 2 * 60 * 1000);
+    expect(b.isActive('earnings')).toBe(false);
+    run.finish();
+  });
+});

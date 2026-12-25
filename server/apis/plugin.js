@@ -1723,44 +1723,46 @@ router.post('/transfer-requests/:requestId/:action', pluginTransferLimiter, asyn
       // An update the old owner uploaded would otherwise go live under the new owner.
       if (hasWaitingUpdate(request.plugin_id)) return 'waiting';
       if ((await earningsReview.list(request.from_user_id)).length) return 'held';
-      // Checked with nothing awaited before the transaction, so the run can't start in between. A run reads
-      // ownership per developer, and a move in the middle of it could pay a share twice or not at all.
-      if (updateEarnings.isRunning()) return 'earnings-run';
 
-      return db.transaction(() => {
-        if (!activeTransferRequest(request.id)) return 'answered';
-        // Conditional on the sender still owning it, and the record is written in the same transaction,
-        // so history never misses a move and a plugin can never move twice.
-        const moved = db
-          .prepare(
-            `UPDATE plugin SET user_id = ? WHERE id = ? AND user_id = ? AND status != ?
+      return db
+        .transaction(() => {
+          // Checked in the transaction, so a run in another worker can't start in between. A run reads ownership
+          // per developer, and a move in the middle of it could pay a share twice or not at all.
+          if (updateEarnings.isRunning()) return 'earnings-run';
+          if (!activeTransferRequest(request.id)) return 'answered';
+          // Conditional on the sender still owning it, and the record is written in the same transaction,
+          // so history never misses a move and a plugin can never move twice.
+          const moved = db
+            .prepare(
+              `UPDATE plugin SET user_id = ? WHERE id = ? AND user_id = ? AND status != ?
                AND EXISTS (SELECT 1 FROM user WHERE id = ? AND role != 'deleted')`,
-          )
-          .run(request.to_user_id, request.plugin_id, request.from_user_id, Plugin.STATUS_DELETED, request.from_user_id);
-        if (moved.changes !== 1) {
+            )
+            .run(request.to_user_id, request.plugin_id, request.from_user_id, Plugin.STATUS_DELETED, request.from_user_id);
+          if (moved.changes !== 1) {
+            db.prepare('UPDATE plugin_transfer_request SET status = ?, responded_at = current_timestamp WHERE id = ?').run(
+              PluginTransferRequest.STATUS_CANCELLED,
+              request.id,
+            );
+            return 'invalid';
+          }
+          // The name at the moment it moved, which may differ from when the request was sent.
+          const { name } = db.prepare('SELECT name FROM plugin WHERE id = ?').get(request.plugin_id);
+          // The completion emails name it as it is now, too.
+          link = pluginEmailLink({ id: request.plugin_id, name });
+          db.prepare('INSERT INTO plugin_transfer (plugin_id, plugin_name, from_user_id, to_user_id, agreement_version) VALUES (?, ?, ?, ?, ?)').run(
+            request.plugin_id,
+            name,
+            request.from_user_id,
+            request.to_user_id,
+            request.agreement_version,
+          );
           db.prepare('UPDATE plugin_transfer_request SET status = ?, responded_at = current_timestamp WHERE id = ?').run(
-            PluginTransferRequest.STATUS_CANCELLED,
+            PluginTransferRequest.STATUS_ACCEPTED,
             request.id,
           );
-          return 'invalid';
-        }
-        // The name at the moment it moved, which may differ from when the request was sent.
-        const { name } = db.prepare('SELECT name FROM plugin WHERE id = ?').get(request.plugin_id);
-        // The completion emails name it as it is now, too.
-        link = pluginEmailLink({ id: request.plugin_id, name });
-        db.prepare('INSERT INTO plugin_transfer (plugin_id, plugin_name, from_user_id, to_user_id, agreement_version) VALUES (?, ?, ?, ?, ?)').run(
-          request.plugin_id,
-          name,
-          request.from_user_id,
-          request.to_user_id,
-          request.agreement_version,
-        );
-        db.prepare('UPDATE plugin_transfer_request SET status = ?, responded_at = current_timestamp WHERE id = ?').run(
-          PluginTransferRequest.STATUS_ACCEPTED,
-          request.id,
-        );
-        return 'done';
-      })();
+          return 'done';
+        })
+        .immediate();
     });
 
     if (outcome === 'waiting') {
