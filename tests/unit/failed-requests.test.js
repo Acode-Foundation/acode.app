@@ -2,7 +2,7 @@ import express from 'express';
 import fileUpload from 'express-fileupload';
 
 // Not imported, so that they share one copy of the module, like on the server.
-const { createFailureLog, readFailures, redact, resume, watchConsole } = require('../../server/lib/failedRequests');
+const { createFailureLog, pruneFailures, readFailures, redact, resume, watchConsole } = require('../../server/lib/failedRequests');
 const { createTraffic } = require('../../server/lib/traffic');
 const { openTrafficDb } = require('../../server/lib/trafficDb');
 
@@ -48,6 +48,10 @@ describe('requests of a server', () => {
       console.error(new Error(`Bad zip: ${req.files.plugin.name}`));
       res.status(500).send({ error: 'Failed to publish' });
     });
+    api.get('/cleanup', (_req, res) => {
+      for (const text of ['Real cause', 'Real cause', 'No rollback', 'No email', 'Too much']) console.error(text);
+      res.status(500).send({ error: 'Failed to refund' });
+    });
     api.get('/crash', () => {
       throw new Error('Out of paper');
     });
@@ -65,6 +69,14 @@ describe('requests of a server', () => {
     restore();
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
+  });
+
+  it('keep the first messages, so that the cause is not lost', async () => {
+    await fetch(`http://127.0.0.1:${server.address().port}/api/cleanup`);
+    await vi.waitFor(() => {
+      traffic.tick();
+      expect(traffic.failed('1h', 'server').failures[0].examples[0].detail).toBe('Real cause\nNo rollback\nNo email');
+    });
   });
 
   it('are listed with their reason, and server errors with what was logged', async () => {
@@ -149,13 +161,36 @@ it('lists server errors first and refuses unknown filters', () => {
   expect(readFailures(db, { range: '1h', kind: 'constructor', time: START })).toBeNull();
 });
 
+it('merges failures older than two days per day, without losing any', () => {
+  const day = (days, hours) => START - days * 86400000 + hours * 3600000;
+  const log = createFailureLog();
+  const times = [day(3, -12), day(3, 1), day(3, 2), day(1, 1), day(1, 2), day(40, 0)];
+  for (const [index, time] of times.entries()) log.add({ ...failure, time, path: `/${index}` });
+  log.save(db);
+  for (let i = 0; i < 2; i += 1) pruneFailures(db, START / 1000, (START - 32 * 86400000) / 1000);
+  expect(db.prepare('SELECT count FROM traffic_failure ORDER BY block').all()).toEqual([{ count: 3 }, { count: 1 }, { count: 1 }]);
+  expect(JSON.parse(db.prepare('SELECT examples FROM traffic_failure ORDER BY block').get().examples)[0].path).toBe('/2');
+  // Exactly three days later, the merged block still counts for the whole day.
+  expect(read('7d', 'all', day(-4, 0))[0].count).toBe(5);
+});
+
 it('stays small when every failure is different', () => {
   const log = createFailureLog();
   for (let i = 0; i < 2000; i += 1) log.add({ ...failure, reason: `Reason ${i}` });
   log.save(db);
+  log.add({ ...failure, status: 500, reason: 'Broken' });
   expect(db.prepare('SELECT COUNT(*) AS count, SUM(count) AS requests FROM traffic_failure').get()).toEqual({ count: 301, requests: 1000 });
   expect(readFailures(db, { range: '1h', time: START })).toMatchObject({ more: true, failures: { length: 100 } });
   expect(read()[0]).toMatchObject({ reason: 'Other reasons', count: 700 });
+  // Full of refused requests, but a server error is still kept, in memory and in the database.
+  log.save(db);
+  expect(read('1h', 'server')).toMatchObject([{ reason: 'Broken', count: 1 }]);
+});
+
+it('handles long texts quickly', () => {
+  const start = performance.now();
+  for (const text of ['a'.repeat(16000), 'https://'.repeat(2000), 'token'.repeat(3000), ':'.repeat(16000), '@.'.repeat(8000)]) redact(text, 200);
+  expect(performance.now() - start).toBeLessThan(100);
 });
 
 it('removes what could identify someone or give access', () => {
@@ -170,5 +205,11 @@ it('removes what could identify someone or give access', () => {
     'SqliteError: no such column: price (server/apis/plugin.js:120)',
   );
   expect(clean('/plugin/com.example.my-long-plugin-name')).toBe('/plugin/com.example.my-long-plugin-name');
+  expect(clean('Authorization: Basic dXNlcjpwYXNz')).toBe('Authorization: [hidden]');
+  expect(clean('client_secret=abc userToken=abc apiKey: "k 1"')).toBe('client_secret=[hidden] userToken=[hidden] apiKey: [hidden]');
+  expect(clean('ann%40example.com%ZZ')).not.toContain('ann');
+  expect(clean("contact: '+919812345678'")).toBe("contact: '[phone]'");
+  // The end of a long text could be half a secret.
+  expect(redact(`${'word '.repeat(398)}secretvalue99 more`, 5000)).toMatch(/word …$/);
   expect(redact(`${'a'.repeat(195)} 9f86d081884c7d659a2feaa0c55ad015`, 200)).not.toContain('9f8');
 });

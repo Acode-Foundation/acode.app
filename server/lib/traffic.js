@@ -305,7 +305,7 @@ function prune(db, currentMinute) {
   db.prepare('DELETE FROM traffic_minute WHERE minute<?').run(cutoff);
   db.prepare('DELETE FROM traffic_route WHERE block<?').run(cutoff);
   db.prepare('DELETE FROM traffic_location WHERE block<?').run(cutoff);
-  db.prepare('DELETE FROM traffic_failure WHERE block<?').run(cutoff);
+  failedRequests.pruneFailures(db, currentMinute, cutoff);
   mergeOldBlocks(db, (Math.floor(currentMinute / DAY) - KEEP_BLOCKS_DAYS) * DAY);
 }
 

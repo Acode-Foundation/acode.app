@@ -121,8 +121,8 @@ export default function Traffic({ signal }) {
   root.help = [
     "Counted by all Node workers together, so bandwidth is what they send before any proxy compresses or caches it. This page's own updates are left out.",
     'Event loop delay is how long Node was too busy to start new work (p99, busiest worker). Open requests are being answered right now.',
-    'Countries and regions are estimated from IP addresses, which are not stored; neither are accounts or full URLs. History is kept for a month.',
-    'Failed requests are grouped by reason, with the latest five of each. Emails, tokens and everything after a “?” are removed.',
+    'Countries and regions are estimated from IP addresses, which are not stored. History is kept for a month.',
+    'Failed requests are grouped by reason, with the latest five of each. Emails, tokens and everything after a “?” are removed, but a path can contain an account id.',
   ];
   watchLive({
     topic: 'traffic',

@@ -16,14 +16,20 @@ const RANGES = { live: 3600, '1h': 3600, '24h': DAY, '7d': 7 * DAY, '30d': 30 * 
 const KINDS = { all: [400, 599], server: [500, 599], refused: [400, 499] };
 const MAX_EXAMPLES = 5;
 const MAX_LISTED = 100;
-/** Different failures kept per block. Others are counted together. */
+/** Different server errors, and as many refused requests, kept per block. Others are counted together. */
 const MAX_PER_BLOCK = 300;
-/** Kept in memory while the database can't be written. */
+/** Of each kind, kept in memory while the database can't be written. */
 const MAX_UNSAVED = 1000;
+/** Older failures are merged into one block per day. */
+const KEEP_BLOCKS_DAYS = 2;
+/** Messages kept per request. */
+const MAX_LOGGED = 3;
 const OTHER = { route: 'Other endpoints', reason: 'Other reasons' };
-/** The value after a name such as `password`, also in quotes with spaces in it. */
+/** The value after a name such as `password` or `client_secret`, also in quotes with spaces in it. */
 const SECRET =
-  /\b((?:access|refresh|purchase|id)?[_-]?(?:token|password|secret|otp|authorization|cookie))(["']?\s*[=:]\s*)(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|(?:bearer\s+)?[^\s"',}&]+)/gi;
+  /\b([\w-]{0,40}(?:token|password|passwd|secret|otp|authorization|cookie|signature|api[_-]?key))(["']?\s{0,5}[=:]\s{0,5})(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|(?:(?:bearer|basic|token|digest)\s+)?[^\s"',}&]+)/gi;
+/** Matching takes longer the longer a text is, and anyone can send a long URL. */
+const MAX_TEXT = 2000;
 const ROOT = path.resolve(__dirname, '../..');
 
 /** The request that code is running for. */
@@ -45,13 +51,17 @@ const TABLE = `CREATE TABLE IF NOT EXISTS traffic_failure (
 function createFailureLog() {
   /** @type {Map<string, { block: number, status: number, route: string, reason: string, count: number, examples: object[] }>} */
   const unsaved = new Map();
+  /** Counted apart, so that bots can't push out server errors. */
+  const size = { server: 0, refused: 0 };
 
   function add({ time, status, route, reason, ...example }) {
     const block = Math.floor(time / 1000 / BLOCK) * BLOCK;
     const text = redact(reason || STATUS_CODES[status] || 'Unknown reason', 200);
     const key = JSON.stringify([block, status, route, text]);
     if (!unsaved.has(key)) {
-      if (unsaved.size >= MAX_UNSAVED) return;
+      const kind = status >= 500 ? 'server' : 'refused';
+      if (size[kind] >= MAX_UNSAVED) return;
+      size[kind] += 1;
       unsaved.set(key, { block, status, route, reason: text, count: 0, examples: [] });
     }
     const failure = unsaved.get(key);
@@ -62,14 +72,14 @@ function createFailureLog() {
   /** Call it in a transaction, and `clear` after that. Other workers may have saved the same failure. */
   function save(db) {
     const find = db.prepare('SELECT examples FROM traffic_failure WHERE block=? AND status=? AND route=? AND reason=?');
-    const count = db.prepare('SELECT COUNT(*) AS count FROM traffic_failure WHERE block=?');
+    const count = db.prepare('SELECT COUNT(*) AS count FROM traffic_failure WHERE block=? AND status BETWEEN ? AND ?');
     const write = db.prepare(`INSERT INTO traffic_failure(block,status,route,reason,count,last_at,examples) VALUES(?,?,?,?,?,?,?)
       ON CONFLICT(block,status,route,reason) DO UPDATE SET count=count+excluded.count, last_at=MAX(last_at,excluded.last_at), examples=excluded.examples`);
     for (const failure of unsaved.values()) {
       const { block, status } = failure;
       let { route, reason } = failure;
       let saved = find.get(block, status, route, reason);
-      if (!saved && count.get(block).count >= MAX_PER_BLOCK) {
+      if (!saved && count.get(block, ...KINDS[status >= 500 ? 'server' : 'refused']).count >= MAX_PER_BLOCK) {
         ({ route, reason } = OTHER);
         saved = find.get(block, status, route, reason);
       }
@@ -78,7 +88,13 @@ function createFailureLog() {
     }
   }
 
-  return { add, save, clear: () => unsaved.clear() };
+  function clear() {
+    unsaved.clear();
+    size.server = 0;
+    size.refused = 0;
+  }
+
+  return { add, save, clear };
 }
 
 /**
@@ -87,7 +103,9 @@ function createFailureLog() {
  */
 function readFailures(db, { range, kind = 'all', time }) {
   if (!Object.hasOwn(RANGES, range) || !Object.hasOwn(KINDS, kind)) return null;
-  const from = Math.floor((time / 1000 - RANGES[range]) / BLOCK) * BLOCK;
+  // Older blocks start at midnight, so a long range does too.
+  const align = RANGES[range] > DAY ? DAY : BLOCK;
+  const from = Math.floor((time / 1000 - RANGES[range]) / align) * align;
   // With MAX() SQLite takes the other columns, here the examples, from the row that has the maximum.
   const rows = db
     .prepare(`SELECT status, route, reason, SUM(count) AS count, MAX(last_at) AS lastAt, examples FROM traffic_failure
@@ -100,9 +118,22 @@ function readFailures(db, { range, kind = 'all', time }) {
   };
 }
 
+/** Every worker may run this: blocks that are merged already start at midnight and are left alone. */
+function pruneFailures(db, minute, cutoff) {
+  db.prepare('DELETE FROM traffic_failure WHERE block<?').run(cutoff);
+  const before = (Math.floor(minute / DAY) - KEEP_BLOCKS_DAYS) * DAY;
+  const old = `block<? AND block%${DAY}<>0`;
+  db.prepare(`INSERT INTO traffic_failure(block,status,route,reason,count,last_at,examples)
+    SELECT block/${DAY}*${DAY},status,route,reason,SUM(count),MAX(last_at),examples FROM traffic_failure WHERE ${old} GROUP BY 1,status,route,reason
+    ON CONFLICT(block,status,route,reason) DO UPDATE SET count=count+excluded.count, last_at=excluded.last_at, examples=excluded.examples`).run(
+    before,
+  );
+  db.prepare(`DELETE FROM traffic_failure WHERE ${old}`).run(before);
+}
+
 /** Runs `next` so that the answer of the request, and what it logs, can be looked up with `describe`. */
 function watch(req, res, next) {
-  const context = {};
+  const context = { logged: [] };
   const { send } = res;
   res.send = function (body) {
     if (this.statusCode >= 400) context.reason ??= readReason(body);
@@ -114,7 +145,7 @@ function watch(req, res, next) {
     return {
       reason: context.reason,
       // Only for server errors: their answer rarely says what went wrong.
-      ...(res.statusCode >= 500 && context.logged && { detail: context.logged }),
+      ...(res.statusCode >= 500 && context.logged.length && { detail: context.logged.join('\n') }),
       method: req.method,
       path: readPath(req.originalUrl),
       client: clientName(req.headers),
@@ -136,7 +167,11 @@ function watchConsole(target = console) {
     const context = current.getStore();
     if (context) {
       try {
-        context.logged = describeLog(values);
+        // The first ones, because a cleanup that fails afterwards is not the cause.
+        if (context.logged.length < MAX_LOGGED) {
+          const text = describeLog(values);
+          if (!context.logged.includes(text)) context.logged.push(text);
+        }
       } catch {
         // Logging must always work.
       }
@@ -187,20 +222,20 @@ function readPath(url) {
 
 /** Leaves out what could identify someone or give access. */
 function redact(value, length) {
-  return (
-    String(value)
-      // Never cut a secret in half first, or the rest of it would no longer look like one.
-      .slice(0, 20000)
-      .replace(/(https?:\/\/[^\s?#"'()]+)[?#][^\s"')]*/gi, '$1')
-      .replace(/[^\s@"'<>(),;:/=]+@[^\s@"'<>(),;:/]+\.[a-z]{2,}/gi, '[email]')
-      .replace(SECRET, '$1$2[hidden]')
-      .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '[ip]')
-      .replace(/(?:\b[0-9a-f]{1,4})?(?::[0-9a-f]{0,4}){3,7}\b/gi, '[ip]')
-      .replace(/[\w-]{24,}/g, (text) => (/\d/.test(text) && /[a-z]/i.test(text) ? '[hidden]' : text))
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, length)
-  );
+  let text = String(value);
+  // A word that was cut in half could be a secret that no longer looks like one.
+  if (text.length > MAX_TEXT) text = text.slice(0, MAX_TEXT).replace(/[^\s/]{1,200}$/, '…');
+  return text
+    .replace(/(https?:\/\/[^\s?#"'()]+)[?#][^\s"')]*/gi, '$1')
+    .replace(/[^\s@"'<>(),;:/=]{1,64}(?:@|%40)[^\s@"'<>(),;:/]{1,255}\.[a-z]{2,}/gi, '[email]')
+    .replace(SECRET, '$1$2[hidden]')
+    .replace(/\+\d[\d -]{6,16}\d\b/g, '[phone]')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '[ip]')
+    .replace(/(?:\b[0-9a-f]{1,4})?(?::[0-9a-f]{0,4}){3,7}\b/gi, '[ip]')
+    .replace(/[\w-]{24,}/g, (word) => (/\d/.test(word) && /[a-z]/i.test(word) ? '[hidden]' : word))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, length);
 }
 
 function clientName({ 'user-agent': agent = '', origin = '' }) {
@@ -212,4 +247,4 @@ function clientName({ 'user-agent': agent = '', origin = '' }) {
   return name ? `${name} browser` : 'Unknown';
 }
 
-module.exports = { TABLE, createFailureLog, readFailures, watch, resume, watchConsole, redact };
+module.exports = { TABLE, createFailureLog, readFailures, pruneFailures, watch, resume, watchConsole, redact };
