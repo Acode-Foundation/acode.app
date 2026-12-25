@@ -189,7 +189,16 @@ it('stays small when every failure is different', () => {
 
 it('handles long texts quickly', () => {
   const start = performance.now();
-  for (const text of ['a'.repeat(16000), 'https://'.repeat(2000), 'token'.repeat(3000), ':'.repeat(16000), '@.'.repeat(8000)]) redact(text, 200);
+  for (const text of [
+    'a'.repeat(16000),
+    'https://'.repeat(2000),
+    'http://'.repeat(2000),
+    'http://?'.repeat(2000),
+    'token'.repeat(3000),
+    ':'.repeat(16000),
+    '@.'.repeat(8000),
+  ])
+    redact(text, 200);
   expect(performance.now() - start).toBeLessThan(100);
 });
 
@@ -198,6 +207,9 @@ it('removes what could identify someone or give access', () => {
   expect(clean('No user ann.lee+x@mail.example.com from 10.1.22.3')).toBe('No user [email] from [ip]');
   expect(clean('Blocked 2001:db8:85a3::8a2e:370:7334')).toBe('Blocked [ip]');
   expect(clean('GET https://api.example.com/v1/token?key=1&x=2 failed')).toBe('GET https://api.example.com/v1/token failed');
+  expect(clean('Failed (HTTPS://api.example.com/a?key=1#x), "http://b.example.com/?q=2" Really? #1')).toBe(
+    'Failed (HTTPS://api.example.com/a), "http://b.example.com/" Really? #1',
+  );
   expect(clean('{"access_token":"abc","password": "p w"}')).not.toMatch(/abc|p w/);
   expect(clean('Authorization: Bearer abc.def')).toBe('Authorization: [hidden]');
   expect(clean('/reset/9f86d081884c7d659a2feaa0c55ad015')).toBe('/reset/[hidden]');

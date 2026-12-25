@@ -226,7 +226,7 @@ function redact(value, length) {
   // A word that was cut in half could be a secret that no longer looks like one.
   if (text.length > MAX_TEXT) text = text.slice(0, MAX_TEXT).replace(/[^\s/]{1,200}$/, '…');
   return text
-    .replace(/(https?:\/\/[^\s?#"'()]+)[?#][^\s"')]*/gi, '$1')
+    .replace(/[^\s"'()]+/g, withoutQuery)
     .replace(/[^\s@"'<>(),;:/=]{1,64}(?:@|%40)[^\s@"'<>(),;:/]{1,255}\.[a-z]{2,}/gi, '[email]')
     .replace(SECRET, '$1$2[hidden]')
     .replace(/\+\d[\d -]{6,16}\d\b/g, '[phone]')
@@ -236,6 +236,11 @@ function redact(value, length) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, length);
+}
+
+/** A web address without its query string and fragment. Other words stay the same. */
+function withoutQuery(word) {
+  return word.includes('://') ? word.split(/[?#]/, 1)[0] : word;
 }
 
 function clientName({ 'user-agent': agent = '', origin = '' }) {
