@@ -3,6 +3,7 @@ import createRefreshButton from 'components/refreshButton';
 import { drawCrosshair } from 'lib/dashboardCharts';
 import createBoard from './board';
 import Card from './card';
+import FailedRequests from './failedRequests';
 import watchLive from './live';
 import Segments from './segments';
 import { formatBytes, formatDuration, formatRate } from './trafficFormat';
@@ -93,6 +94,7 @@ export default function Traffic({ signal }) {
   const ranges = <Segments label='Time range' options={RANGES.map(({ id, label }) => [id, label])} value={range} onChange={setRange} />;
   const message = <Notice role='alert' hidden={true} text='Could not update. These are the last numbers received.' />;
   const board = createBoard({ signal });
+  const failures = <FailedRequests signal={signal} />;
   const countries = <Panel />;
   const endpoints = <Panel />;
   const root = (
@@ -107,6 +109,7 @@ export default function Traffic({ signal }) {
       {message}
       {board.root}
       <div className='panel-list' hidden={true}>
+        {failures}
         {countries}
         {endpoints}
       </div>
@@ -118,7 +121,8 @@ export default function Traffic({ signal }) {
   root.help = [
     "Counted by all Node workers together, so bandwidth is what they send before any proxy compresses or caches it. This page's own updates are left out.",
     'Event loop delay is how long Node was too busy to start new work (p99, busiest worker). Open requests are being answered right now.',
-    'Countries and regions are estimated from IP addresses, which are not stored; neither are accounts or full URLs. History is kept for a month.',
+    'Countries and regions are estimated from IP addresses, which are not stored. History is kept for a month.',
+    'Failed requests are grouped by reason, with the latest five of each. Emails, tokens and everything after a “?” are removed, but a path can contain an account id.',
   ];
   watchLive({
     topic: 'traffic',
@@ -150,6 +154,7 @@ export default function Traffic({ signal }) {
       const data = await res.json();
       if (requestSignal.aborted || signal.aborted) return false;
       show(data);
+      failures.load(range, true);
       return true;
     } catch (error) {
       if (requestSignal.aborted || signal.aborted) return false;
@@ -165,6 +170,7 @@ export default function Traffic({ signal }) {
     message.hidden = true;
     countries.parentElement.hidden = false;
     render();
+    failures.load(range);
   }
 
   function setRange(id) {
@@ -239,6 +245,7 @@ export default function Traffic({ signal }) {
         requests ? percent((failed / requests) * 100) : '—',
         `${totals.serverErrors.toLocaleString()} server ${totals.serverErrors === 1 ? 'error' : 'errors'}`,
         errorLevel(totals.serverErrors, requests),
+        () => failures.scrollIntoView({ behavior: 'smooth', block: 'start' }),
       ),
       tile('settings', 'CPU now', load.cpu === undefined ? '—' : percent(load.cpu), `Load ${formatLoad(load)}`, level(load.cpu)),
       tile(
@@ -468,8 +475,8 @@ export default function Traffic({ signal }) {
 }
 
 /** Its `id` is what it is about, as the title depends on the range. */
-function tile(icon, title, text, note, tone) {
-  return { id: icon, node: <Card title={title} value={0} text={text} note={note} icon={icon} tone={tone} /> };
+function tile(icon, title, text, note, tone, onclick) {
+  return { id: icon, node: <Card title={title} value={0} text={text} note={note} icon={icon} tone={tone} onclick={onclick} /> };
 }
 
 /** Two letters become a flag, or stay letters where the system has no flags. */

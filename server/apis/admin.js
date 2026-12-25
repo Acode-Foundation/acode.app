@@ -21,6 +21,7 @@ const { createDashboardAnalytics } = require('../lib/adminDashboardContract');
 const { getAdminExchangeRateResponse } = require('../lib/adminExchangeRate');
 const { summarizeEvents } = require('../lib/proEvents');
 const { TOPICS, getDashboardStats } = require('../lib/adminTopics');
+const { traffic } = require('../lib/traffic');
 const { setPluginFeatured } = require('../lib/featuredPlugins');
 const { isPluginStatusFilter } = require('../lib/pluginSearch');
 const { getSponsorWhereClause } = require('../lib/sponsorScope');
@@ -534,6 +535,15 @@ router.get('/live', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+/** Which requests failed and why, for the Traffic tab. */
+router.get('/failed-requests', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { range, kind } = req.query;
+  const data = traffic.failed(range, kind);
+  if (!data) return res.status(400).json({ error: 'Invalid range or kind' });
+  res.json(data);
 });
 
 /** Work waiting for an admin, shown as badges in the admin menu. */

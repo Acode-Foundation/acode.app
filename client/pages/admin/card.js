@@ -48,11 +48,14 @@ export default function Card({ title, value, currency = false, usdRate = null, i
     );
   }
   if (onclick) {
-    return (
-      <button type='button' className='card' aria-pressed={String(Boolean(pressed))} onclick={onclick}>
+    const button = (
+      <button type='button' className='card' onclick={onclick}>
         {content}
       </button>
     );
+    if (tone) button.dataset.tone = tone;
+    if (pressed !== undefined) button.setAttribute('aria-pressed', String(pressed));
+    return button;
   }
   return (
     <div className='card' data-tone={tone}>

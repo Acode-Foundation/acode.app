@@ -1,6 +1,7 @@
 const os = require('node:os');
 const { monitorEventLoopDelay } = require('node:perf_hooks');
 const { getTrafficDb } = require('./trafficDb');
+const failedRequests = require('./failedRequests');
 const { locate, groupLocations } = require('./trafficLocations');
 
 /**
@@ -35,7 +36,7 @@ const RANGES = {
   '30d': { step: 360 * MINUTE, length: 30 * DAY, align: DAY },
 };
 /** The admin panel's own updates, so counting them would measure the measurement. */
-const OWN_PATH = /^\/api\/admin\/live(?:[/?]|$)/i;
+const OWN_PATH = /^\/api\/admin\/(?:live|failed-requests)(?:[/?]|$)/i;
 
 function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = createLoadSampler(), worker } = {}) {
   const startedAt = now();
@@ -46,6 +47,7 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
   const minutes = new Map();
   /** Bytes already counted on a connection, which serves many requests. */
   const sockets = new WeakMap();
+  const failures = failedRequests.createFailureLog();
   let openRequests = 0;
   let prunedDay;
   let timer;
@@ -54,6 +56,7 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
     const { socket, ip } = req;
     const own = OWN_PATH.test(req.originalUrl);
     const start = performance.now();
+    let describe;
     if (!own) openRequests += 1;
     res.once('close', () => {
       try {
@@ -62,20 +65,27 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
         sockets.set(socket, current);
         if (own) return;
         openRequests -= 1;
+        const route = routeLabel(req);
+        const location = locate(ip);
+        const duration = performance.now() - start;
+        if (res.statusCode >= 400) {
+          failures.add({ time: now(), status: res.statusCode, route, country: location.country, duration: Math.round(duration), ...describe() });
+        }
         record({
-          route: routeLabel(req),
-          location: locate(ip),
+          route,
+          location,
           isApi: isApiRequest(req),
           status: res.statusCode,
           bytesIn: Math.max(0, current.read - before.read),
           bytesOut: Math.max(0, current.written - before.written),
-          duration: performance.now() - start,
+          duration,
         });
       } catch (error) {
         console.error('Failed to count a request:', error.message);
       }
     });
-    next();
+    if (own) next();
+    else describe = failedRequests.watch(req, res, next);
   }
 
   function record(entry) {
@@ -116,8 +126,10 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
         db.prepare('DELETE FROM traffic_worker WHERE seen_at<?').run(time - WORKER_TIMEOUT_MS);
         for (const [minute, bucket] of finishedMinutes) saveMinute(db, minute, bucket);
         if (current) saveMinute(db, currentMinute, current);
+        failures.save(db);
         if (finishedMinutes.length && prunedDay !== day) prune(db, currentMinute);
       }).immediate();
+      failures.clear();
       if (finishedMinutes.length) prunedDay = day;
       for (const [step] of finishedSteps) steps.delete(step);
       for (const [minute] of finishedMinutes) minutes.delete(minute);
@@ -132,6 +144,7 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
 
   function start() {
     if (timer) return;
+    failedRequests.watchConsole();
     // Workers save just after a step ends, so that their steps can be added up at the same time.
     const schedule = () => {
       timer = setTimeout(
@@ -163,7 +176,12 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
     };
   }
 
-  return { middleware, record, tick, start, report };
+  /** Failed requests with their reason, or null for an unknown range or kind. */
+  function failed(range, kind) {
+    return failedRequests.readFailures(getDb(), { range, kind, time: now() });
+  }
+
+  return { middleware, record, tick, start, report, failed };
 }
 
 function readLive(db, time) {
@@ -287,6 +305,7 @@ function prune(db, currentMinute) {
   db.prepare('DELETE FROM traffic_minute WHERE minute<?').run(cutoff);
   db.prepare('DELETE FROM traffic_route WHERE block<?').run(cutoff);
   db.prepare('DELETE FROM traffic_location WHERE block<?').run(cutoff);
+  failedRequests.pruneFailures(db, currentMinute, cutoff);
   mergeOldBlocks(db, (Math.floor(currentMinute / DAY) - KEEP_BLOCKS_DAYS) * DAY);
 }
 
