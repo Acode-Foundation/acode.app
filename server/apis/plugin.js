@@ -907,7 +907,12 @@ router.post('/', pluginUploadLimiter, async (req, res) => {
         if (await findSkuOwner(pluginId)) return `Plugin ID "${pluginId}" can't be used. Please choose a different ID.`;
 
         if (price) {
-          skuErrors = await registerSKU(name, pluginId, price);
+          skuErrors = await registerSKU(name, pluginId, price, {
+            renew() {
+              skuLockHeld.renew();
+              pluginLockHeld.renew();
+            },
+          });
           if (skuErrors.length) {
             console.error('Google Play SKU registration had errors:', skuErrors);
           }
@@ -1876,7 +1881,7 @@ router.delete('/:id', pluginAdminLimiter, async (req, res) => {
       }
       const pluginId = plugin.id;
       // In the plugin's queue, so it can't interleave with a publish or review.
-      await withPluginLock(pluginId, async () => {
+      await withPluginLock(pluginId, async (lock) => {
         await Plugin.deletePermanently([Plugin.ID, pluginId]);
         await PluginScan.delete([PluginScan.PLUGIN_ID, pluginId]);
         // A waiting request must not carry over to a different plugin later published under the same id.
@@ -1886,10 +1891,13 @@ router.delete('/:id', pluginAdminLimiter, async (req, res) => {
           PluginTransferRequest.STATUS_PENDING,
         );
         try {
-          await discardAllStaged(pluginId);
+          await discardAllStaged(lock, pluginId);
+          // The rows are gone, so without the lock these may be the files of a new plugin with the same id.
+          lock.renew();
           fs.unlinkSync(livePath(pluginId));
           fs.unlinkSync(liveIconPath(pluginId));
         } catch (error) {
+          if (error.code === 'LOCK_LOST') throw error;
           // eslint-disable-next-line no-console
           console.log(error);
         }
@@ -2072,7 +2080,7 @@ async function scanPublishedUpdate({ lock, row, user, version, name, updates, zi
  * @param {{ zipFrom: string, icon?: string, iconFrom?: string }} source
  */
 async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom }) {
-  const skuErrors = await registerPriceChange(pluginId, updates, name);
+  const skuErrors = await registerPriceChange(lock, pluginId, updates, name);
   lock.renew();
   await replaceWithRollback({
     livePath: livePath(pluginId),
@@ -2108,11 +2116,13 @@ async function discardStaged({ zip, icon }) {
   await fs.promises.rm(icon, { force: true });
 }
 
-async function discardAllStaged(pluginId) {
+async function discardAllStaged(lock, pluginId) {
   if (!fs.existsSync(STAGING_DIR)) return;
   const pattern = stagedFilePattern(pluginId);
   for (const name of await fs.promises.readdir(STAGING_DIR)) {
-    if (pattern.test(name)) await fs.promises.rm(fileInDir(STAGING_DIR, name), { force: true });
+    if (!pattern.test(name)) continue;
+    lock.renew();
+    await fs.promises.rm(fileInDir(STAGING_DIR, name), { force: true });
   }
 }
 
@@ -2261,9 +2271,9 @@ async function listBackups(pluginId) {
 }
 
 /** Register the Play SKU when the price changed and is non-zero. */
-async function registerPriceChange(pluginId, updates, name) {
+async function registerPriceChange(lock, pluginId, updates, name) {
   const priceChange = updates.find(([column]) => column === Plugin.PRICE);
-  return priceChange?.[1] ? registerSKU(name, pluginId, priceChange[1]) : [];
+  return priceChange?.[1] ? registerSKU(name, pluginId, priceChange[1], lock) : [];
 }
 
 /**
@@ -2274,7 +2284,7 @@ async function registerPriceChange(pluginId, updates, name) {
  * @param {string} name plugin name to register the SKU under
  */
 async function applyPluginUpdate(lock, pluginId, updates, name) {
-  const skuErrors = await registerPriceChange(pluginId, updates, name);
+  const skuErrors = await registerPriceChange(lock, pluginId, updates, name);
   lock.renew();
   await Plugin.update(updates, [Plugin.ID, pluginId]);
   return skuErrors;
@@ -2573,7 +2583,7 @@ async function findSkuOwner(pluginId) {
   return rows.find((row) => row.id !== pluginId);
 }
 
-async function registerSKU(name, id, price) {
+async function registerSKU(name, id, price, lock) {
   const sku = getPluginSKU(id);
   if (!isValidPrice(price)) {
     throw new Error('Invalid price');
@@ -2608,8 +2618,10 @@ async function registerSKU(name, id, price) {
       if (isNew) {
         try {
           await androidpublisher.inappproducts.get({ packageName, sku });
+          lock?.renew();
           await androidpublisher.inappproducts.delete({ packageName, sku });
         } catch (err) {
+          if (err.code === 'LOCK_LOST') throw err;
           if (err.code !== 404) {
             console.warn(`Legacy product check/delete failed for ${packageName}/${sku}:`, err.message);
           }
@@ -2666,6 +2678,8 @@ async function registerSKU(name, id, price) {
         ];
       }
 
+      // Another worker may have taken over during the reads above, and set a newer price.
+      lock?.renew();
       await androidpublisher.monetization.onetimeproducts.patch({
         packageName,
         productId: sku,
@@ -2704,6 +2718,7 @@ async function registerSKU(name, id, price) {
         console.warn(`Activate purchase options failed for ${packageName}/${sku}: ${err.message}`);
       }
     } catch (error) {
+      if (error.code === 'LOCK_LOST') throw error;
       const details = error.errors?.map(({ message: msg }) => msg).join('\n') || error.message;
       console.error(`Failed to register SKU for ${packageName}: ${details}`, error);
       errors.push({ packageName, error: details });

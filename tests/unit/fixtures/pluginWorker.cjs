@@ -21,6 +21,9 @@ async function reach(step) {
 
 // Nothing here may contact Google or send an email.
 const googleCalls = [];
+// Prices that were set, once per app.
+const patches = [];
+let playIsUp = false;
 const androidpublisher = {
   monetization: {
     convertRegionPrices: async ({ requestBody }) => {
@@ -30,8 +33,13 @@ const androidpublisher = {
     },
     onetimeproducts: {
       get: async () => {
-        throw new Error('offline');
+        if (!playIsUp) throw new Error('offline');
+        return { data: {} };
       },
+      patch: async ({ requestBody }) => {
+        patches.push(requestBody.purchaseOptions[0].regionalPricingAndAvailabilityConfigs[0].price.units);
+      },
+      purchaseOptions: { batchUpdateStates: async () => {} },
     },
   },
 };
@@ -50,6 +58,12 @@ const { rename } = fs.promises;
 fs.promises.rename = async (from, to) => {
   await rename(from, to);
   if (from.endsWith('.upload')) await reach('swap');
+};
+
+const { rm } = fs.promises;
+fs.promises.rm = async (file, options) => {
+  if (path.basename(path.dirname(String(file))) === 'pending') await reach('discard');
+  return rm(file, options);
 };
 
 const helpers = requireServer('./lib/helpers');
@@ -100,6 +114,10 @@ const commands = {
     pauseAt = step;
   },
   googleCalls: () => googleCalls,
+  playIsUp: () => {
+    playIsUp = true;
+  },
+  patches: () => patches,
 };
 
 process.on('message', async (message) => {

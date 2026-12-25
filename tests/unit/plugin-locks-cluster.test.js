@@ -248,6 +248,39 @@ describe('a worker that stopped while publishing', () => {
   });
 });
 
+describe('a worker that lost its lock while stalled', () => {
+  const loseLock = () => db.prepare('UPDATE work_lock SET seen_at = 0').run();
+
+  it('does not delete the files of a new plugin with the same id', async () => {
+    db.prepare('UPDATE plugin SET status = 1').run();
+    expect(await workers[0].run('update', { id: ID, version: '2.0.0' })).toMatchObject({ body: { review: true } });
+    const second = await startWorker();
+    const removal = await workers[0].runUntil('discard', 'remove', ID);
+    loseLock();
+    expect(await second.run('create', { id: ID, version: '5.0.0' })).toMatchObject({ status: 200 });
+
+    workers[0].resume();
+    expect(await removal.result).toMatchObject({ status: 500 });
+    expect(rowVersion()).toBe('5.0.0');
+    expect(await zipVersion()).toBe('5.0.0');
+    expect(fs.existsSync(path.join(copy.root, `data/icons/${ID}.png`))).toBe(true);
+  });
+
+  it('does not overwrite a newer price on Google Play', async () => {
+    const second = await startWorker();
+    for (const worker of [workers[0], second]) await worker.run('playIsUp');
+    const stalled = await workers[0].runUntil('sku', 'update', { id: ID, version: '2.0.0', price: 100 });
+    loseLock();
+    expect(await second.run('update', { id: ID, version: '3.0.0', price: 200 })).toMatchObject({ status: 200 });
+    expect(await second.run('patches')).toEqual(['200', '200']);
+
+    workers[0].resume();
+    expect(await stalled.result).toMatchObject({ status: 500 });
+    expect(await workers[0].run('patches')).toEqual([]);
+    expect(db.prepare('SELECT price FROM plugin WHERE id = ?').get(ID).price).toBe(200);
+  });
+});
+
 describe('plugin ids with the same SKU', () => {
   // Their 32-bit hashes collide.
   const [ONE, TWO] = ['acode.an', 'acode.c0'];
