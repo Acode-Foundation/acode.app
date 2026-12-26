@@ -97,6 +97,14 @@ it('keeps the plugin API aliases separate from public stats', async () => {
   expect((await fetch(`${base}/rating.svg`)).status).toBe(200);
 });
 
+it('lets the app name its build flavor without a preflight per request', async () => {
+  const preflight = (origin) => fetch(base.replace('/plugin-stats/', '/plugins/'), { method: 'OPTIONS', headers: { Origin: origin } });
+  const { headers } = await preflight('https://acode.app');
+  expect(headers.get('access-control-allow-headers').split(', ')).toContain('X-Build-Flavor');
+  expect(headers.get('access-control-max-age')).toBe('7200');
+  expect((await preflight('https://evil.example')).headers.has('access-control-allow-headers')).toBe(false);
+});
+
 it('returns only compact public fields with numeric counts, UTC release time and public CORS', async () => {
   const response = await fetch(base, { headers: { Origin: 'https://example.com' } });
   expect(response.status).toBe(200);
