@@ -50,6 +50,37 @@ it('never uses or deletes the logo of another tab', async () => {
   expect(await (await readDraftLogo()).text()).toBe('second');
 });
 
+it('keeps the last logo when an earlier one takes longer to store', async () => {
+  let finishFirst;
+  const writes = [];
+  vi.stubGlobal('caches', {
+    ...caches,
+    open: async () => ({
+      put: async (url, response) => {
+        writes.push(url);
+        if (writes.length === 1) await new Promise((resolve) => (finishFirst = resolve));
+        cached.set(url, response);
+      },
+    }),
+  });
+  const first = saveDraftLogo(logo());
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  const skipped = saveDraftLogo(new File(['second'], 'second.png', { type: 'image/png' }));
+  const last = saveDraftLogo(new File(['third'], 'third.png', { type: 'image/png' }));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  finishFirst();
+  await Promise.all([first, skipped, last]);
+  expect(readDraft().logo).toBe('third.png');
+  expect(await (await readDraftLogo()).text()).toBe('third');
+  expect(writes).toHaveLength(2);
+});
+
+it('leaves nothing behind when a logo is removed while it is stored', async () => {
+  const saved = saveDraftLogo(logo());
+  await Promise.all([saved, removeDraftLogo()]);
+  expect(cached.size).toBe(0);
+});
+
 it('forgets a removed logo but keeps the texts', async () => {
   saveDraft({ name: 'Acme' });
   await saveDraftLogo(logo());

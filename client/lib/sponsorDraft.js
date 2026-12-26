@@ -9,6 +9,14 @@ const CACHE = 'acode-sponsor-draft';
 const LOGO = '/sponsor-draft-logo';
 const ID = 'X-Draft-Id';
 
+/** Changes of the stored logo wait for each other, or a large one could replace the one chosen after it. */
+let lastChange = Promise.resolve();
+
+function changeLogo(change) {
+  lastChange = lastChange.then(change).catch(() => {});
+  return lastChange;
+}
+
 /** @param {{ tier?: string, name?: string, email?: string, website?: string, tagline?: string, logo?: string }} changes `logo` is its file name */
 export function saveDraft(changes) {
   try {
@@ -29,16 +37,15 @@ export function readDraft() {
 }
 
 /** @param {File} file */
-export async function saveDraftLogo(file) {
+export function saveDraftLogo(file) {
   const logoId = `${Date.now()}-${Math.random()}`;
-  // First, so that a logo removed or replaced while this one is written stays that way.
   saveDraft({ logo: file.name, logoId });
-  try {
+  return changeLogo(async () => {
+    // Removed or replaced while it waited.
+    if (readDraft().logoId !== logoId) return;
     const cache = await caches.open(CACHE);
     await cache.put(LOGO, new Response(file, { headers: { 'Content-Type': file.type, [ID]: logoId } }));
-  } catch {
-    /* See above. */
-  }
+  });
 }
 
 /** @returns {Promise<Blob | null>} */
@@ -56,14 +63,12 @@ async function storedLogo(id) {
   return id && response?.headers.get(ID) === id ? response : null;
 }
 
-export async function removeDraftLogo() {
+export function removeDraftLogo() {
   const { logoId } = readDraft();
   saveDraft({ logo: '', logoId: '' });
-  try {
+  return changeLogo(async () => {
     if (await storedLogo(logoId)) await caches.delete(CACHE);
-  } catch {
-    /* See above. */
-  }
+  });
 }
 
 export function clearDraft() {
