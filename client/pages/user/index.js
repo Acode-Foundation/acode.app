@@ -12,6 +12,7 @@ import { getLoggedInUser, gravatar, hideLoading, showLoading, withRedirect } fro
 import { applyProfileMetadata, beginProfileMetadataRequest } from 'lib/pageMetadata';
 import Router from 'lib/Router';
 import { PAYMENT_METHOD_ICONS, PAYMENT_METHOD_LABELS, PAYMENT_METHOD_LIMIT } from '../../../shared/paymentMethods';
+import { safeSponsorWebsite } from '../../../shared/sponsorWebsite';
 import PluginManager from './pluginManager';
 import TransferRequests from './transferRequests';
 
@@ -118,12 +119,7 @@ export default async function User({ userId }) {
           </div>
         </h1>
         <div className='socials'>
-          {user.website && (
-            <a href={user.website} target='_blank' rel='noopener' title={user.website}>
-              <span className='icon earth' />
-              <span className='label'>{user.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
-            </a>
-          )}
+          <ProfileWebsite website={user.website} />
           {user.github && (
             <a href={`https://github.com/${user.github}`} target='_blank' rel='noopener' title='GitHub'>
               <span className='icon github' />
@@ -397,4 +393,16 @@ export default async function User({ userId }) {
       />
     );
   }
+}
+
+/** Older profiles may have an address that was stored without a check. */
+function ProfileWebsite({ website }) {
+  const url = safeSponsorWebsite(website);
+  if (!url) return '';
+  return (
+    <a href={url} target='_blank' rel='noopener' title={url}>
+      <span className='icon earth' />
+      <span className='label'>{website.trim().replace(/^https?:\/\/|\/$/gi, '')}</span>
+    </a>
+  );
 }

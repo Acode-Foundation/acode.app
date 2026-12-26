@@ -87,6 +87,7 @@ function profile() {
   return load('client/pages/user/index.js', {
     './style.scss': {},
     '../../../shared/paymentMethods': paymentMethods,
+    '../../../shared/sponsorWebsite': { safeSponsorWebsite: () => '' },
     'components/dialogs/alert': alert,
     'components/dialogs/confirm': vi.fn(),
     'components/plugins': vi.fn(),

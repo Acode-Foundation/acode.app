@@ -5,7 +5,8 @@ import { transformFromAstSync, transformSync, types } from '@babel/core';
 import tag from 'html-tag-js';
 import { safeSponsorWebsite } from '../../shared/sponsorWebsite';
 
-const cards = [
+const [profile, ...cards] = [
+  ['user', 'ProfileWebsite'],
   ['sponsors', 'SponsorCard'],
   ['sponsors', 'PreviousSponsor'],
   ['home', 'renderSponsorCard'],
@@ -84,4 +85,66 @@ it.each(cards)('never renders unsafe stored website links in %s', (_page, render
   const links = card.matches('a') ? [card] : [...card.querySelectorAll('a')];
   expect(links.length).toBeGreaterThan(0);
   for (const link of links) expect(link.getAttribute('href')).toBe('https://example.com:8080/path');
+});
+
+it('links the website of a profile only if it is a web address', () => {
+  const [, render] = profile;
+  for (const website of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,test', null, undefined, ''])
+    expect(render({ website })).toBe('');
+  const link = render({ website: 'https://john.dev/' });
+  expect(link.getAttribute('href')).toBe('https://john.dev/');
+  expect(link.textContent.trim()).toBe('john.dev');
+  expect(render({ website: 'john.dev' }).getAttribute('href')).toBe('https://john.dev/');
+});
+
+describe('storing the website of a profile', () => {
+  const load = (file, dependencies, globals) => {
+    const module = { exports: {} };
+    vm.runInNewContext(fs.readFileSync(file, 'utf8'), { module, process: { env: {} }, require: (name) => dependencies[name] ?? {}, ...globals });
+    return module.exports;
+  };
+
+  it.each([
+    ['https://john.dev', 200, 'https://john.dev/'],
+    ['john.dev', 200, 'https://john.dev/'],
+    ['', 200, ''],
+    [undefined, 200, ''],
+    ['javascript:alert(1)', 400],
+    [['javascript:alert(1)'], 400],
+  ])('answers to %j with %i', async (website, status, stored) => {
+    const update = vi.fn();
+    const routes = {};
+    const router = new Proxy(
+      {},
+      {
+        get:
+          (_target, method) =>
+          (path, ...handlers) => {
+            routes[`${String(method)} ${path}`] = handlers.at(-1);
+          },
+      },
+    );
+    load('server/apis/user.js', {
+      express: { Router: () => router },
+      '../lib/helpers': { getWebLoggedInUser: async () => ({ id: 1, email: 'dev@example.com' }) },
+      '../entities/user': { WEBSITE: 'website', update },
+      '../../shared/sponsorWebsite': { safeSponsorWebsite },
+    });
+    const res = { statusCode: 200, status: vi.fn((code) => Object.assign(res, { statusCode: code })), send: vi.fn() };
+    await routes['put /']({ body: { email: 'dev@example.com', name: 'Dev', website } }, res);
+    expect(res.statusCode).toBe(status);
+    if (status === 200) expect(update.mock.calls[0][0]).toContainEqual(['website', stored]);
+    else expect(update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['john.dev', 'https://john.dev/'],
+    ['javascript:alert(1)', ''],
+    [null, ''],
+  ])('takes %j from GitHub as %j', async (blog, website) => {
+    const answers = { user: { id: 1, login: 'dev', blog }, emails: [{ primary: true, email: 'dev@example.com' }] };
+    const fetch = async (url) => ({ json: async () => answers[url.split('/').at(-1)] });
+    const { getGitHubUser } = load('server/lib/oauth.js', { '../../shared/sponsorWebsite': { safeSponsorWebsite } }, { fetch });
+    expect((await getGitHubUser('fixture')).website).toBe(website);
+  });
 });
