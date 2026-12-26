@@ -195,9 +195,9 @@ async function main() {
   // Must come before express.json() to preserve raw body for Razorpay signature verification
   app.use('/api/razorpay/webhook', express.raw({ type: 'application/json' }));
 
-  // Skip json parsing for webhook — raw parser already consumed the body
+  // Skip json parsing for webhook — raw parser already consumed the body — and for settings sync, which has its own limit
   app.use((req, res, next) => {
-    if (req.path === '/api/razorpay/webhook') return next();
+    if (req.path === '/api/razorpay/webhook' || req.path.startsWith('/api/settings-sync')) return next();
     express.json({ limit: '50mb' })(req, res, next);
   });
 

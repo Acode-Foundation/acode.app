@@ -5,8 +5,9 @@ const db = require('../lib/db');
 const { revokeAppleToken, logAppleError } = require('../lib/appleOAuth');
 const { encryptPassword } = require('../password');
 const Entity = require('./entity');
-// Loaded for its table: account deletion revokes the user's API keys.
+// Loaded for their tables: account deletion revokes the user's API keys and deletes synced settings.
 require('./apiKey');
+require('./userSettings');
 
 config({ path: path.resolve(__dirname, '../../.env') });
 
@@ -116,6 +117,8 @@ class User extends Entity {
       db.prepare('DELETE FROM login WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM app_auth_code WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM api_key WHERE user_id = ?').run(row.id);
+      db.prepare('DELETE FROM user_settings_history WHERE user_id = ?').run(row.id);
+      db.prepare('DELETE FROM user_settings WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM otp WHERE email = ? OR email LIKE ? OR email LIKE ?').run(
         row.email,
         `account-delete:${row.id}:%`,

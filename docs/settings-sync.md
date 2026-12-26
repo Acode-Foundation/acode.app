@@ -1,0 +1,58 @@
+# Settings sync
+
+Keeps a copy of a Pro user's Acode settings and key bindings on their account. The app is the source of the data; the server stores it, orders the writes and keeps earlier versions.
+
+## Storage
+
+`settings.json` and the key bindings take about 26 KB, and are nearly the same for everyone. The defaults are therefore stored once, in `server/settingsDictionaries/<n>.json`, and every document is compressed (zstd) with them as the dictionary. What is left is about what the user changed: 100 to 500 bytes. This needs no shared rows, reference counts or cleanup, and any document is restored exactly.
+
+Each row names its dictionary. **Never change or remove a dictionary file**, or the settings stored with it can't be read. When the defaults have moved on, add the next number and raise `CURRENT_DICTIONARY` in `server/lib/settingsCodec.js`; rows move over when they are next written. An outdated dictionary only costs some bytes.
+
+- `user_settings`: the current document, one row per user
+- `user_settings_history`: up to 20 earlier versions. A version is kept if it was current for at least 10 minutes, so the steps of one change don't push out older versions
+
+Deleting an account deletes both. Losing Pro deletes nothing, it only stops the sync.
+
+## New settings are never lost
+
+- The server doesn't know the settings. A key from a newer app version or a plugin is stored like any other.
+- Devices send only the keys that changed. A version that doesn't know a setting never mentions it, so it stays. Only `remove` deletes a key.
+- A write names the revision it is based on. If another device was faster, nothing is saved and the answer has the current document to merge.
+
+## API
+
+All requests need the session of the app (`x-auth-token`) and, except for `DELETE`, Pro on the account.
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/settings-sync?revision=<known>` | `{ revision, data }`, or `{ revision, unchanged: true }` if the known revision is current. Nothing stored: `{ revision: 0, data: null }` |
+| `PATCH /api/settings-sync` | `{ revision }`, or `409` with `{ error, revision, data }` |
+| `DELETE /api/settings-sync` | `204`. Also deletes the earlier versions |
+| `GET /api/settings-sync/history` | `{ versions: [{ revision, savedAt }] }`, newest first |
+| `GET /api/settings-sync/history/<revision>` | `{ revision, data }` |
+
+`data` is `{ settings: {...}, keyBindings: {...} }`. The body of `PATCH`, where both sections and both operations are optional:
+
+```json
+{
+  "baseRevision": 1798298852472,
+  "changes": {
+    "settings": { "set": { "tabSize": 4 }, "remove": ["com.example.plugin"] },
+    "keyBindings": { "set": { "findFile": { "key": "Ctrl-O" } } }
+  }
+}
+```
+
+## What the app does
+
+1. Keep the last synced revision and document (the base).
+2. At start, `GET` with the known revision.
+3. When settings change, collect the changes for a few seconds and `PATCH` the keys that differ from the base.
+4. On new data or `409`, merge by key: take the server's value for keys that didn't change locally, keep the local value for those that did, and send these again with the new revision.
+5. Revision `0` for a known base means that the copy was deleted on another device: stop syncing instead of uploading it again.
+6. On `413`, show the setting named by `key`. Everything saved before stays.
+7. To go back to an earlier version, load it, apply it locally and let step 3 send the difference.
+
+## Limits
+
+They are in `server/lib/settingsDocument.js`: 256 KB per document, 1000 keys per section, names of 128 characters and 12 levels of nesting. A document may also take only 32 KB once compressed. That is over 50 times what real settings need, but files, images and archives hardly compress, so settings are of no use for storing them. The body is read only after the account was checked, and an account can send 120 requests in 15 minutes to each worker.
