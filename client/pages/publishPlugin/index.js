@@ -18,7 +18,6 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
 
   /** @type {object} */
   const plugin = id ? await fetch(`/api/plugin/${id}`).then((res) => res.json()) : null;
-  const jsZip = new JSZip();
   const errorText = Reactive();
   const updateType = Reactive();
   const successText = Reactive();
@@ -227,9 +226,14 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
 
     reader.onload = async () => {
       showLoading();
-      const zip = await jsZip.loadAsync(reader.result);
       try {
-        const manifest = JSON.parse(await zip.file('plugin.json').async('string'));
+        // A new instance for each file: JSZip keeps the entries of files it loaded before
+        const zip = await new JSZip().loadAsync(reader.result).catch(() => {
+          throw new Error('This file is not a valid zip. Please select your plugin as a .zip file.');
+        });
+        const manifestFile = zip.file('plugin.json');
+        if (!manifestFile) throw new Error('Missing plugin.json file in the zip.');
+        const manifest = JSON.parse(await manifestFile.async('string'));
         const iconFileFromManifest = manifest?.icon || 'icon.png';
         const icon = await zip.file(iconFileFromManifest)?.async('base64');
 
@@ -302,6 +306,8 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
       } catch (error) {
         console.error(error);
         errorText.value = error.message;
+        submitButton.el.disabled = true;
+        submitButton.el.ariaDisabled = true;
       }
       hideLoading();
     };
