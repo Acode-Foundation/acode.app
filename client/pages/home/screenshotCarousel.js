@@ -31,8 +31,6 @@ export function setupScreenshotCarousel(gallery, shots, { autoplay = true, prior
   let paused = !autoplay || motion.matches;
   let disposed = false;
   let returnFocus;
-  let scrollContainer;
-  let previousOverflow;
   let closing = false;
 
   const listen = (target, event, callback, options = {}) => {
@@ -141,9 +139,6 @@ export function setupScreenshotCarousel(gallery, shots, { autoplay = true, prior
     show(position, true);
     returnFocus = trigger;
     updateViewer();
-    scrollContainer = gallery.closest('#app') || document.documentElement;
-    previousOverflow = scrollContainer.style.overflow;
-    scrollContainer.style.overflow = 'hidden';
     viewer.showModal();
     transition(viewer, { opacity: [0, 1] }, { duration: 0.22, ease: 'easeOut' });
     transition(viewerStage, { transform: ['translateY(18px) scale(0.96)', 'translateY(0px) scale(1)'] }, SLIDE_SPRING);
@@ -164,10 +159,6 @@ export function setupScreenshotCarousel(gallery, shots, { autoplay = true, prior
 
   function restoreViewer() {
     closing = false;
-    if (scrollContainer) {
-      scrollContainer.style.overflow = previousOverflow;
-      scrollContainer = null;
-    }
     if (!disposed && returnFocus?.isConnected) {
       // The original slide can be inert after navigating inside the viewer.
       slides[index].querySelector('button').focus({ preventScroll: true });

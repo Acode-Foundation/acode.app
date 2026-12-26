@@ -1,3 +1,5 @@
+@use '../../mixins' as *;
+
 .tabs {
   .tabs-nav {
     display: flex;
@@ -40,6 +42,12 @@
   .tabs-content {
     margin-top: 24px;
   }
+
+  .tabs-error {
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+  }
 }
 
 // ── Pill variant ──────────────────────────────────────────────
@@ -47,8 +55,9 @@
   .tabs-nav {
     gap: 2px;
     padding: 4px;
-    background-color: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--track-background);
+    box-shadow: var(--track-shadow);
+    border: 1px solid rgb(var(--ink) / 0.08);
     border-radius: 14px;
     margin: 24px 0 0;
 
@@ -57,7 +66,7 @@
       gap: 7px;
       padding: 10px 22px;
       border-radius: 12px;
-      color: rgba(255, 255, 255, 0.45);
+      color: var(--page-faint);
       font-size: 0.88em;
       font-weight: 500;
       z-index: 1;
@@ -67,12 +76,12 @@
       }
 
       &.active {
-        color: #fff;
+        color: var(--page-text);
         font-weight: 600;
       }
 
       &:not(.active):hover {
-        color: rgba(255, 255, 255, 0.7);
+        color: var(--page-muted);
       }
     }
 
@@ -81,11 +90,11 @@
       top: 4px;
       left: 0;
       height: calc(100% - 8px);
-      background: var(--primary-color);
+      background: var(--segment-background);
       border-radius: 12px;
-      transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1),
+      transition: transform 0.45s var(--glide),
         width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.1);
+      box-shadow: var(--segment-shadow);
       z-index: 0;
     }
 
@@ -115,7 +124,7 @@
 .tabs--underline {
   .tabs-nav {
     gap: 8px;
-    border-bottom: 1px solid rgba(234, 234, 234, 0.2);
+    border-bottom: 1px solid rgb(var(--ink) / 0.2);
     margin-bottom: 20px;
     min-height: 48px;
 

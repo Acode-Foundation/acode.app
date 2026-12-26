@@ -20,7 +20,10 @@ export function readConsent(storage, now = Date.now()) {
   return null;
 }
 
-/** Local permission is an outer gate; Google's regional CMP still governs ads. */
+/**
+ * Local permission is an outer gate; Google's regional CMP still governs ads.
+ * `adsAllowed` is asked every time, because the route can change without a reload. Call `routeChanged` then.
+ */
 export function createConsentController({ storage, adsAllowed, loadScript, observeAds, setAdsVisible, reload, win = window }) {
   let choice = readConsent(storage);
   let generation = 0;
@@ -42,7 +45,7 @@ export function createConsentController({ storage, adsAllowed, loadScript, obser
   function apply() {
     const current = generation;
     const analytics = choice?.analytics === true;
-    const advertising = !reloadRequired && adsAllowed && choice?.advertising === true;
+    const advertising = !reloadRequired && adsAllowed() && choice?.advertising === true;
     win[`ga-disable-${GA_ID}`] = !analytics;
     win.gtag('consent', 'update', { analytics_storage: analytics ? 'granted' : 'denied' });
     if (analytics && !analyticsStarted) {
@@ -61,7 +64,7 @@ export function createConsentController({ storage, adsAllowed, loadScript, obser
       loadScript('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5911839694379275')
         .then(
           () => {
-            if (current !== generation || !choice?.advertising) return;
+            if (current !== generation || !choice?.advertising || !adsAllowed()) return;
             setAdsVisible(true);
             stopAds = observeAds();
           },
@@ -109,6 +112,7 @@ export function createConsentController({ storage, adsAllowed, loadScript, obser
   return {
     getChoice: () => choice,
     save,
+    routeChanged: () => apply(),
     refresh: () => {
       choice = readConsent(storage);
       if (!choice?.advertising) {

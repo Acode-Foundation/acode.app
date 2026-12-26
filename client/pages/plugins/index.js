@@ -1,6 +1,7 @@
 import './style.scss';
 import Input from 'components/input';
 import Plugins from 'components/plugins';
+import { skeletonPlugins } from 'components/ui/skeleton';
 import Ref from 'html-tag-js/ref';
 import { getLoggedInUser, withRedirect } from 'lib/helpers';
 import Router from 'lib/Router';
@@ -31,7 +32,7 @@ const PRICES = [
 const OWNED = { value: 'owned', label: 'Purchased' };
 
 const STATUSES = [
-  { value: '', label: 'All except deleted' },
+  { value: '', label: 'Not deleted' },
   { value: 'approved', label: 'Approved', code: 1 },
   { value: 'pending', label: 'Pending', code: 0 },
   { value: 'rejected', label: 'Rejected', code: 2 },
@@ -79,7 +80,10 @@ export default async function PluginList({ filter, orderBy, editor, price, statu
   return (
     <section id='plugins'>
       <div className='plugins-browse'>
-        <h1 ref={title}>Plugins</h1>
+        <div className='page-head'>
+          <h1 ref={title}>Plugins</h1>
+          <p>Add languages, themes and tools to Acode.</p>
+        </div>
         <div className='plugins-toolbar'>
           <div className='plugins-toolbar__search'>
             <Input
@@ -158,6 +162,8 @@ export default async function PluginList({ filter, orderBy, editor, price, statu
         status={STATUSES.find((item) => item.value === state.status)?.code}
       />
     );
+    // The first time there is no list to keep on the page meanwhile.
+    if (!plugins.el.childElementCount) plugins.el.append(<div className='ui'>{skeletonPlugins()}</div>);
     // A slower earlier request must not replace the results of a newer one.
     list.then((el) => {
       if (id === renderId) plugins.el.content = el;

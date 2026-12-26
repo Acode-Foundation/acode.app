@@ -1,3 +1,5 @@
+@use '../../mixins' as *;
+
 #user-login {
   position: relative;
   display: flex;
@@ -41,8 +43,8 @@
       padding: 16px;
       margin-bottom: 16px;
       border: 1px solid var(--page-line);
-      border-radius: 12px;
-      background: var(--page-surface);
+      border-radius: var(--ui-radius);
+      @include glass-card;
       text-align: left;
 
       .account-initial {
@@ -53,7 +55,7 @@
         height: 44px;
         flex-shrink: 0;
         border-radius: 50%;
-        background: rgba(52, 153, 254, 0.15);
+        background: rgb(var(--ink) / 0.1);
         color: var(--page-accent);
         font-size: 1.2rem;
         font-weight: 600;
@@ -97,7 +99,7 @@
       cursor: pointer;
 
       &:hover:not(:disabled) {
-        background: var(--page-surface);
+        @include glass-card;
       }
     }
 
@@ -134,7 +136,7 @@
     width: 150px;
     margin: auto;
     border-radius: 50%;
-    box-shadow: 0 14px 16px rgba(0, 0, 0, 0.2);
+    box-shadow: 0 14px 16px rgb(0 0 0 / calc(0.2 * var(--shade)));
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -169,7 +171,7 @@
       margin: 0;
       padding: 0 16px;
       border: 1px solid var(--page-line);
-      border-radius: 10px;
+      border-radius: var(--ui-radius-button);
       font-size: 0.9rem;
 
       p {
@@ -189,7 +191,7 @@
     font-size: 0.9rem;
     font-weight: 600;
     text-decoration: none;
-    border: 1px solid rgba(255, 255, 255, 0.15);
+    border: 1px solid rgb(var(--ink) / 0.15);
     transition: all 0.2s ease;
     cursor: pointer;
 
@@ -203,12 +205,12 @@
         color: #fff;
       }
 
-      background: #24292e;
+      background: #282829;
       color: #fff;
 
       &:hover {
-        background: #2f363d;
-        border-color: rgba(255, 255, 255, 0.3);
+        background: #353536;
+        border-color: rgb(var(--ink) / 0.3);
       }
     }
 

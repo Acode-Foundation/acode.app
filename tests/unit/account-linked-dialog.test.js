@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformSync } from '@babel/core';
+import * as menus from '../../client/components/sideTabs/menus';
 import * as paymentMethods from '../../shared/paymentMethods';
 
 const sources = Object.fromEntries(
@@ -61,7 +62,11 @@ it('does not show success for an unlinked account or someone else’s profile', 
 });
 
 it('renders the success logo, check and Done button while retaining ordinary dialog defaults', () => {
-  const DialogBox = load('client/components/dialogs/dialogBox.js', { './style.scss': {}, 'lib/Router': { on: vi.fn() } });
+  const DialogBox = load('client/components/dialogs/dialogBox.js', {
+    './style.scss': {},
+    'lib/glass': { refract: vi.fn() },
+    'lib/Router': { on: vi.fn() },
+  });
   const success = DialogBox({ title: 'Apple account linked', icon: 'apple', variant: 'success', message: 'Connected', onok: vi.fn() }, []);
   expect(find(success, (node) => node.role === 'dialog')).toMatchObject({
     className: 'dialog-box dialog-box--success',
@@ -85,13 +90,15 @@ function profile() {
     'components/dialogs/alert': alert,
     'components/dialogs/confirm': vi.fn(),
     'components/plugins': vi.fn(),
-    'components/tabs': vi.fn(),
+    'components/sideTabs': vi.fn(),
+    'components/ui': { Panel: vi.fn() },
+    'components/ui/skeleton': {},
+    'components/sideTabs/menus': menus,
     'html-tag-js/ref': () => ({ el: { querySelector: () => ({}), querySelectorAll: () => [] } }),
     'lib/appSource': { isIOSSource: () => false },
     'lib/helpers': { getLoggedInUser: async () => user, gravatar: () => '/avatar.svg', showLoading: vi.fn(), hideLoading: vi.fn() },
     'lib/pageMetadata': { beginProfileMetadataRequest: vi.fn(), applyProfileMetadata: vi.fn() },
     'lib/Router': { loadUrl: vi.fn() },
-    './dashboard': vi.fn(),
     './pluginManager': vi.fn(),
     './transferRequests': vi.fn(),
   });

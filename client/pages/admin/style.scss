@@ -1,119 +1,8 @@
+@use '../../mixins' as *;
+
 #admin {
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  max-width: 1440px;
-  padding-top: 12px;
-
-  > .admin-tabs {
-    min-width: 0;
-
-    > .tabs-nav {
-      margin-top: 0;
-      border-color: var(--page-line);
-
-      .tab-btn {
-        margin: 0;
-
-        .icon {
-          display: none;
-        }
-
-        .tab-badge {
-          min-width: 20px;
-          margin-left: auto;
-          padding: 1px 6px;
-          box-sizing: border-box;
-          border-radius: 10px;
-          background: #fbb315;
-          color: #0b0b0b;
-          font-size: 0.72rem;
-          font-weight: 700;
-          line-height: 18px;
-          text-align: center;
-        }
-
-        &:focus-visible {
-          outline: 2px solid var(--page-accent);
-          outline-offset: -2px;
-        }
-      }
-    }
-
-    > .tabs-content {
-      min-width: 0;
-      margin-top: 28px;
-    }
-  }
-
-  // Below this width the tabs are a menu sheet, see mobile.scss.
-  @media (min-width: 960px) {
-    > .admin-tabs {
-      display: grid;
-      grid-template-columns: 200px minmax(0, 1fr);
-      gap: 24px;
-      align-items: start;
-      margin-top: 0;
-
-      > .tabs-nav {
-        position: sticky;
-        top: 72px;
-        background: var(--page-surface);
-        max-height: calc(100dvh - 88px);
-        box-sizing: border-box;
-        overflow-y: auto;
-        flex-direction: column;
-        align-items: stretch;
-        margin: 0;
-        padding: 8px;
-
-        .tabs-group {
-          display: block;
-          padding: 14px 12px 4px;
-          color: var(--page-muted);
-          font-size: 0.72rem;
-          font-weight: 600;
-          text-align: left;
-
-          &:first-of-type {
-            padding-top: 4px;
-          }
-        }
-
-        .tab-btn {
-          justify-content: flex-start;
-          height: 36px;
-          padding: 0 12px;
-          border-radius: 8px;
-
-          .icon {
-            flex: 0 0 18px;
-            width: 18px;
-            text-align: center;
-            display: inline-block;
-            flex-shrink: 0;
-          }
-
-          &:not(.active):hover {
-            background-color: rgba(255, 255, 255, 0.05);
-          }
-
-          &.active {
-            background-color: rgba(52, 153, 254, 0.18);
-          }
-        }
-
-        // The shared indicator measures horizontal offsets only.
-        .tabs-indicator {
-          display: none;
-        }
-      }
-
-      > .tabs-content {
-        margin-top: 0;
-      }
-    }
-  }
 
   .admin-panel {
     min-width: 0;
@@ -127,13 +16,12 @@
   }
 
   .admin-help {
+    @include card;
+
     display: grid;
     gap: 10px;
     margin-top: 10px;
     padding: 14px 16px;
-    border: 1px solid var(--page-line);
-    border-radius: var(--ui-radius);
-    background: var(--page-surface);
 
     p,
     li {
@@ -176,17 +64,11 @@
   gap: 8px;
   min-width: 0;
 
-  > .icon {
-    flex: none;
-    color: #7cc0ff;
-    font-size: 1.15rem;
-  }
-
   h2 {
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    color: #fff;
+    color: var(--page-text);
     font-size: 1.1rem;
     font-weight: 600;
     letter-spacing: -0.02em;
@@ -195,16 +77,273 @@
     white-space: nowrap;
   }
 
-  // The title needs the room more than its icon.
   @media (max-width: 359.98px) {
-    gap: 4px;
-
-    > .icon {
-      display: none;
-    }
-
     h2 {
       font-size: 0.95rem;
     }
+  }
+}
+
+// What only one tab has.
+#admin {
+  .user-verified {
+    margin-left: 6px;
+    color: var(--page-accent);
+  }
+
+  .app-settings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+    gap: var(--ui-gap);
+
+    .setting-input {
+      display: flex;
+      align-items: end;
+      gap: 10px;
+
+      .custom-input {
+        flex: 1;
+        width: auto;
+        min-width: 0;
+        margin: 8px 0 0;
+      }
+
+      input {
+        height: var(--ui-control);
+      }
+    }
+
+    .setting-status {
+      color: var(--ui-good);
+      font-size: 0.85rem;
+
+      &.is-problem {
+        color: var(--ui-bad);
+      }
+
+      &:empty {
+        display: none;
+      }
+    }
+  }
+
+  .plugin-cell {
+    // Longer ids are cut, so that they don't run into the next column. All columns fit from a window of 1200px.
+    width: clamp(200px, calc(90vw - 882px), 290px);
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 2px 12px;
+    margin: 0;
+    text-align: left;
+    text-decoration: none;
+
+    img {
+      grid-row: 1 / span 3;
+      border-radius: 9px;
+      object-fit: contain;
+    }
+
+    strong {
+      font-weight: 600;
+    }
+
+    > :is(strong, .plugin-id) {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    > span {
+      color: var(--page-muted);
+      font-size: 0.8rem;
+    }
+
+    .plugin-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 10px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .plugin-votes {
+      display: inline-flex;
+      gap: 8px;
+    }
+  }
+
+  @media (min-width: 701px) {
+    .plugins-table {
+      :is(th, td) {
+        padding-inline: 8px;
+
+        &:first-child { padding-left: 14px; }
+        &:last-child { padding-right: 8px; }
+      }
+
+      td > * {
+        vertical-align: middle;
+      }
+
+      td {
+        font-size: 0.86rem;
+      }
+
+      // Only as wide as their choices, to leave room for the buttons at the end.
+      th:not(:first-child) .custom-input {
+        width: 124px;
+        min-width: 0;
+      }
+    }
+
+    .plugin-owner {
+      display: block;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .plugin-owner {
+    margin: 0;
+    color: inherit;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  // Shown while the page is pulled down, and until the tab is refreshed.
+  .pull-indicator {
+    position: fixed;
+    top: var(--header-height);
+    left: 50%;
+    z-index: 6;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin: -48px 0 0 -20px;
+    border-radius: 50%;
+    @include floating;
+
+    color: var(--page-muted);
+    font-size: 1.3rem;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(var(--pull, 0));
+    transition: transform 0.2s ease, opacity 0.2s ease, visibility 0.2s;
+
+    .icon {
+      transform: rotate(calc(var(--pull, 0px) / 1px * 3deg));
+    }
+
+    &.is-pulling,
+    &.is-loading {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    &.is-pulling {
+      transition: none;
+    }
+
+    &.is-ready {
+      color: var(--page-text);
+    }
+
+    &.is-loading .icon {
+      animation: pull-turn 0.9s linear infinite;
+    }
+  }
+
+  .email-form {
+    gap: 16px;
+    max-width: 640px;
+
+    .custom-input {
+      margin: 8px 0 0;
+    }
+
+    textarea {
+      box-sizing: border-box;
+      max-width: 100%;
+    }
+
+    small {
+      display: block;
+      margin-top: 6px;
+      color: var(--page-muted);
+      font-size: 0.82rem;
+    }
+
+    .ui-button {
+      align-self: flex-start;
+
+      @media (max-width: 700px) {
+        align-self: stretch;
+      }
+    }
+  }
+
+  // The longest texts wrap, so that the amounts fit without scrolling.
+  @media (min-width: 700.02px) {
+    .sponsors-table td:is(:nth-child(2), :nth-child(4), :nth-child(6)) {
+      min-width: 96px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .sponsors-table td:nth-child(4) {
+      min-width: 180px;
+    }
+  }
+
+  .user-tag {
+    margin-left: 8px;
+  }
+
+  tr.payment-row {
+    cursor: pointer;
+
+    &.active-row {
+      background-color: rgb(var(--ink) / 0.08);
+      box-shadow: inset 3px 0 0 var(--page-accent);
+    }
+  }
+
+  .amount-cell {
+    font-weight: 600;
+  }
+
+  .admin-plugins > .table-container {
+    scroll-margin-top: 72px;
+  }
+}
+
+@keyframes pull-turn {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+// Pulling refreshes the tab instead of reloading the page.
+html:has(#admin) {
+  overscroll-behavior-y: contain;
+}
+
+// Pulling down takes the place of the button on touch screens. It stays there for screen readers and keyboards.
+@media (max-width: 959.98px) and (pointer: coarse) {
+  #admin-actions .refresh-button:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

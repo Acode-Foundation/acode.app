@@ -63,9 +63,10 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
 
   return (
     <section id='publish-plugin'>
-      <h1 style={{ textAlign: 'center' }}>
-        <span className={`icon ${mode === 'publish' ? 'publish' : 'create'}`} /> {capitalize(mode)} plugin
-      </h1>
+      <div className='page-head'>
+        <h1>{capitalize(mode)} plugin</h1>
+        <p>{mode === 'publish' ? 'Upload the zip file of your plugin.' : 'Upload the zip file of the new version.'}</p>
+      </div>
 
       {mode === 'update' && (
         <div className='update-banner'>

@@ -126,18 +126,14 @@
       font-size: 0.78rem;
     }
 
-    &[aria-pressed='false'] {
-      border-style: dashed;
-
-      :is(strong, .promotion-metric-name) {
-        color: var(--page-faint);
-      }
+    &[aria-pressed='true'] {
+      border-color: var(--page-accent);
     }
   }
 
   button.promotion-metric {
     &:hover {
-      border-color: rgba(52, 153, 254, 0.45);
+      border-color: rgb(var(--ink) / 0.32);
     }
 
     &:focus-visible {
@@ -162,10 +158,6 @@
     height: 3px;
     border-radius: 2px;
     background: var(--metric-color);
-  }
-
-  button.promotion-metric[aria-pressed='false'] .promotion-metric-name::before {
-    background: #5c6675;
   }
 
   .promotion-requests-total {

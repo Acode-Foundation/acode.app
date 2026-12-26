@@ -101,14 +101,9 @@ export default async function ApiKeys() {
   return (
     <section id='api-keys'>
       <div className='page-head'>
-        <div className='page-title'>
-          <span className='title-icon icon vpn_key' aria-hidden='true' />
-          <div>
-            <h1>API keys</h1>
-            <p>Let scripts and automation use your account with only the permissions you grant.</p>
-          </div>
-        </div>
-        <button type='button' className='btn btn--primary' ref={newKeyButton} onclick={openCreate}>
+        <h1>API keys</h1>
+        <p>Let scripts and automation use your account with only the permissions you grant.</p>
+        <button type='button' className='btn btn--primary page-head-actions' ref={newKeyButton} onclick={openCreate}>
           <span className='icon add' aria-hidden='true' /> New key
         </button>
       </div>

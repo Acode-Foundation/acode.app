@@ -15,8 +15,10 @@ export default async function Pro({ redirect }) {
   if (isIOSSource())
     return (
       <section>
-        <h1>Acode Pro</h1>
-        <p>Purchase or restore Acode Pro in the app under Settings.</p>
+        <div className='page-head'>
+          <h1>Acode Pro</h1>
+          <p>Purchase or restore Acode Pro in the app under Settings.</p>
+        </div>
       </section>
     );
   const statusRef = Ref();

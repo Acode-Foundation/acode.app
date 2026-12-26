@@ -1,15 +1,13 @@
+@use '../../mixins' as *;
+
 #user {
-  --dash-radius: 16px;
-  --dash-surface: var(--page-surface, rgba(255, 255, 255, 0.035));
-  --dash-line: var(--page-line, rgba(255, 255, 255, 0.08));
-  --dash-muted: var(--page-muted, rgba(241, 242, 244, 0.64));
-  --dash-faint: var(--page-faint, rgba(241, 242, 244, 0.4));
-  --dash-text: var(--page-text, #f1f2f4);
-  --dash-accent: var(--page-accent, #3499fe);
+  --dash-line: var(--page-line, rgb(var(--ink) / 0.08));
+  --dash-muted: var(--page-muted, rgb(var(--ink) / 0.64));
+  --dash-faint: var(--page-faint, rgb(var(--ink) / 0.4));
+  --dash-text: var(--page-text);
+  --dash-accent: var(--page-accent);
   --dash-good: #22c55e;
   --dash-bad: #f87171;
-
-  max-width: 1080px;
 
   &::after {
     content: '';
@@ -23,6 +21,10 @@
     text-align: left;
   }
 
+  .plugin h2 {
+    text-align: inherit;
+  }
+
   // Undo the global `a` margin/font-size for link-based UI on this page
   .profile :where(a),
   .dev-dashboard :where(a),
@@ -33,16 +35,13 @@
   }
 
   // ── Profile header ──────────────────────────────────────────
-  .profile {
+  .panel.profile {
     display: flex;
+    flex-direction: row;
     align-items: center;
     gap: 20px;
     width: 100%;
     padding: 20px;
-    box-sizing: border-box;
-    background-color: var(--dash-surface);
-    border: 1px solid var(--dash-line);
-    border-radius: var(--dash-radius);
 
     @media screen and (max-width: 600px) {
       display: grid;
@@ -83,6 +82,8 @@
   h1 {
     display: block;
     font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
     margin: 0;
     height: auto;
     width: fit-content;
@@ -112,8 +113,8 @@
       border-radius: 11px;
       font-size: 0.75rem;
       font-weight: 600;
-      background-color: var(--dash-accent);
-      color: #fff;
+      background-color: rgb(var(--ink) / 0.14);
+      color: var(--page-text);
       text-decoration: none;
 
       &.pro-tag {
@@ -124,7 +125,7 @@
   }
 
   .verified {
-    color: #39f;
+    color: var(--page-accent);
     cursor: default;
 
     &.grayscale {
@@ -159,7 +160,7 @@
       max-width: 220px;
       padding: 0 12px 0 10px;
       border-radius: 15px;
-      background-color: rgba(255, 255, 255, 0.05);
+      @include glass-control;
       border: 1px solid var(--dash-line);
       color: var(--dash-muted);
       font-size: 0.82rem;
@@ -168,7 +169,7 @@
 
       &:hover {
         color: var(--dash-text);
-        border-color: rgba(255, 255, 255, 0.18);
+        border-color: rgb(var(--ink) / 0.18);
       }
 
       .icon {
@@ -193,7 +194,12 @@
     @media screen and (max-width: 600px) {
       grid-column: 1 / -1;
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+
+      .action {
+        min-width: 0;
+        padding: 0 8px;
+      }
     }
   }
 
@@ -205,9 +211,9 @@
     gap: 8px;
     height: 38px;
     padding: 0 16px;
-    border-radius: 10px;
+    border-radius: var(--ui-radius-button);
     border: 1px solid var(--dash-line);
-    background-color: rgba(255, 255, 255, 0.05);
+    @include glass-control;
     color: var(--dash-text);
     font-size: 0.88rem;
     font-weight: 600;
@@ -216,7 +222,7 @@
     transition: background-color 0.2s ease, border-color 0.2s ease;
 
     &:hover {
-      background-color: rgba(255, 255, 255, 0.09);
+      background: var(--control-hover);
     }
 
     .icon {
@@ -226,7 +232,7 @@
     &--small {
       height: 32px;
       padding: 0 12px;
-      border-radius: 8px;
+      border-radius: var(--ui-radius-button);
       font-size: 0.82rem;
 
       .icon {
@@ -235,12 +241,12 @@
     }
 
     &--primary {
-      background-color: var(--dash-accent);
+      background: var(--button-color);
       border-color: transparent;
-      color: #fff;
+      color: var(--button-text-color);
 
       &:hover {
-        background-color: #4ba6ff;
+        background: var(--button-hover-color);
       }
     }
   }
@@ -257,13 +263,10 @@
 
   .transfer-requests-card {
     padding: 20px;
-    background-color: var(--dash-surface);
-    border: 1px solid var(--dash-line);
-    border-radius: var(--dash-radius);
 
     &.has-incoming {
       border-color: color-mix(in srgb, var(--dash-accent) 45%, transparent);
-      background: linear-gradient(color-mix(in srgb, var(--dash-accent) 7%, transparent), transparent), var(--dash-surface);
+      background: linear-gradient(color-mix(in srgb, var(--dash-accent) 7%, transparent), transparent), var(--card-background);
     }
 
     .card-head {
@@ -299,7 +302,7 @@
     padding: 14px 16px;
     border: 1px solid var(--dash-line);
     border-radius: 12px;
-    background-color: rgba(255, 255, 255, 0.03);
+    @include glass-card;
 
     &.is-highlighted {
       border-color: var(--dash-accent);
@@ -355,325 +358,28 @@
     }
   }
 
-  // ── Dashboard ───────────────────────────────────────────────
-  .dev-dashboard {
-    min-width: 0;
-  }
-
-  .stat-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-    margin-bottom: 12px;
-
-    @media screen and (max-width: 860px) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  .stat-tile {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-height: 108px;
-    padding: 16px;
-    box-sizing: border-box;
-    background-color: var(--dash-surface);
-    border: 1px solid var(--dash-line);
-    border-radius: var(--dash-radius);
-    color: var(--dash-text);
-    text-decoration: none;
-    min-width: 0;
-
-    &--link {
-      transition: border-color 0.2s ease, transform 0.2s ease;
-
-      &:hover {
-        border-color: rgba(255, 255, 255, 0.18);
-        transform: translateY(-1px);
-      }
-    }
-  }
-
-  .stat-label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--dash-muted);
-    font-size: 0.8rem;
-    font-weight: 500;
-
-    .icon {
-      font-size: 16px;
-      opacity: 0.8;
-    }
-  }
-
-  .stat-value {
-    font-size: 1.6rem;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-
-    @media screen and (max-width: 600px) {
-      font-size: 1.3rem;
-    }
-  }
-
-  .stat-sub {
-    margin-top: auto;
-    color: var(--dash-faint);
-    font-size: 0.78rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .delta {
-    font-weight: 600;
-
-    &--up {
-      color: var(--dash-good);
-    }
-
-    &--down {
-      color: var(--dash-bad);
-    }
-
-    &--flat {
-      color: var(--dash-faint);
-      font-weight: 500;
-    }
-
-    .delta-hint {
-      color: var(--dash-faint);
-      font-weight: 400;
-    }
-  }
-
-  .dash-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-
-    @media screen and (max-width: 860px) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .span-2 {
-      grid-column: span 2;
-
-      @media screen and (max-width: 860px) {
-        grid-column: auto;
-      }
-    }
-  }
-
-  .panel {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    padding: 16px;
-    box-sizing: border-box;
-    background-color: var(--dash-surface);
-    border: 1px solid var(--dash-line);
-    border-radius: var(--dash-radius);
-  }
-
-  .panel-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 12px;
-
-    h3 {
-      margin: 0;
-      font-size: 0.95rem;
-      font-weight: 600;
-    }
-  }
-
-  .panel-meta {
-    color: var(--dash-faint);
-    font-size: 0.78rem;
-    white-space: nowrap;
-
-    a {
-      color: var(--dash-accent);
-      font-weight: 600;
-      text-decoration: none;
-    }
-  }
-
-  .panel-empty {
-    margin: auto 0;
-    color: var(--dash-faint);
-    font-size: 0.88rem;
-  }
-
-  .chart-box {
-    position: relative;
-    height: 220px;
-    flex: 1;
-    min-height: 220px;
-  }
-
-  .chart-error {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-    color: var(--dash-faint);
-    font-size: 0.85rem;
-  }
-
-  .chart-legend {
-    display: flex;
-    gap: 14px;
-    margin-top: 10px;
-    color: var(--dash-muted);
-    font-size: 0.75rem;
-
-    span {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .swatch {
-      width: 10px;
-      height: 10px;
-      border-radius: 3px;
-      background-color: var(--dash-good);
-
-      &--estimated {
-        background-color: rgba(34, 197, 94, 0.35);
-      }
-    }
-  }
-
-  // Top plugins
-  .rank-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-
-    a {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 8px;
-      margin: 0 -8px;
-      border-radius: 10px;
-      color: var(--dash-text);
-      text-decoration: none;
-      transition: background-color 0.2s ease;
-
-      &:hover {
-        background-color: rgba(255, 255, 255, 0.04);
-      }
-    }
-
-    img {
-      flex-shrink: 0;
-      width: 36px;
-      height: 36px;
-      border-radius: 9px;
-      object-fit: contain;
-      background-color: rgba(255, 255, 255, 0.04);
-    }
-  }
-
-  .rank-main {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-
-  .rank-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-
-    strong {
-      font-size: 0.9rem;
-      font-weight: 600;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-    }
-  }
-
   .pill {
     flex-shrink: 0;
     padding: 1px 7px;
     border-radius: 6px;
     font-size: 0.68rem;
     font-weight: 600;
-    background-color: rgba(255, 255, 255, 0.08);
+    background-color: rgb(var(--ink) / 0.08);
     color: var(--dash-muted);
 
     &--paid {
-      background-color: rgba(52, 153, 254, 0.16);
-      color: #7cc0ff;
+      background-color: rgb(var(--ink) / 0.11);
+      color: var(--page-text);
     }
 
     &--pending {
       background-color: rgba(245, 158, 11, 0.16);
-      color: #fbbf24;
+      color: var(--ui-warning);
     }
 
     &--rejected {
       background-color: rgba(248, 113, 113, 0.16);
-      color: #fca5a5;
-    }
-  }
-
-  .rank-bar {
-    height: 4px;
-    border-radius: 2px;
-    background-color: rgba(255, 255, 255, 0.06);
-    overflow: hidden;
-
-    span {
-      display: block;
-      height: 100%;
-      min-width: 2px;
-      border-radius: 2px;
-      background-color: var(--dash-accent);
-    }
-  }
-
-  .rank-sub {
-    color: var(--dash-faint);
-    font-size: 0.74rem;
-  }
-
-  .rank-value {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    min-width: 48px;
-    font-variant-numeric: tabular-nums;
-
-    strong {
-      font-size: 0.95rem;
-    }
-
-    small {
-      color: var(--dash-faint);
-      font-size: 0.7rem;
+      color: var(--ui-bad);
     }
   }
 
@@ -681,26 +387,18 @@
   .payout-balance {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-  }
+    gap: 10px;
 
-  .payout-amount {
-    font-size: 1.6rem;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .payout-caption {
-    color: var(--dash-faint);
-    font-size: 0.78rem;
+    dd:not(.facts-note) {
+      font-size: 1.5rem;
+      letter-spacing: -0.02em;
+    }
   }
 
   .progress {
     height: 8px;
-    margin-top: 6px;
     border-radius: 4px;
-    background-color: rgba(255, 255, 255, 0.06);
+    background-color: rgb(var(--ink) / 0.06);
     overflow: hidden;
 
     span {
@@ -713,16 +411,17 @@
   }
 
   .payout-methods {
-    margin-top: 18px;
+    margin-top: 4px;
     padding-top: 14px;
-    border-top: 1px solid var(--dash-line);
-  }
 
-  .payout-methods-label {
-    margin-bottom: 8px;
-    color: var(--dash-muted);
-    font-size: 0.78rem;
-    font-weight: 600;
+    h4 {
+      margin: 0 0 8px;
+      color: var(--dash-muted);
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    border-top: 1px solid var(--dash-line);
   }
 
   .payment-methods {
@@ -740,7 +439,7 @@
       box-sizing: border-box;
       border-radius: 10px;
       border: 1px solid var(--dash-line);
-      background-color: rgba(255, 255, 255, 0.03);
+      background-color: rgb(var(--ink) / 0.03);
       color: var(--dash-text);
       font-size: 0.82rem;
       transition: border-color 0.2s ease, background-color 0.2s ease;
@@ -758,8 +457,8 @@
 
     .payment-method {
       &[data-default='default'] {
-        border-color: rgba(52, 153, 254, 0.5);
-        background-color: rgba(52, 153, 254, 0.06);
+        border-color: rgb(var(--ink) / 0.35);
+        background-color: rgb(var(--ink) / 0.05);
       }
 
       .info {
@@ -812,7 +511,7 @@
         font-weight: 500;
 
         &:hover:not(:disabled) {
-          background-color: rgba(255, 255, 255, 0.08);
+          background-color: rgb(var(--ink) / 0.08);
           color: var(--dash-text);
         }
 
@@ -830,7 +529,7 @@
         height: 24px;
         margin: 4px 0 0 -8px;
         padding: 0 8px;
-        color: #7cc0ff;
+        color: var(--page-text);
       }
 
       .actions .delete {
@@ -850,13 +549,13 @@
         border-radius: 6px;
         font-size: 0.68rem;
         font-weight: 600;
-        background-color: rgba(52, 153, 254, 0.16);
-        color: #7cc0ff;
+        background-color: rgb(var(--ink) / 0.11);
+        color: var(--page-text);
       }
 
       .unavailable-pill {
         background-color: rgba(251, 191, 36, 0.14);
-        color: #fbbf24;
+        color: var(--ui-warning);
       }
     }
 
@@ -923,76 +622,6 @@
     margin-top: 10px;
   }
 
-  .dash-error {
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-    color: var(--dash-bad);
-  }
-
-  // Loading skeleton
-  .skeleton {
-    position: relative;
-    overflow: hidden;
-    background-color: rgba(255, 255, 255, 0.04);
-
-    &::after {
-      content: '';
-      position: absolute;
-      inset: 0;
-      transform: translateX(-100%);
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
-      animation: dash-shimmer 1.4s infinite;
-    }
-
-    &--payout {
-      height: 92px;
-      border-radius: 10px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      &::after {
-        animation: none;
-      }
-    }
-  }
-
-  // Tabs below the profile card
-  .profile-tabs {
-    .tabs-nav {
-      margin-top: 20px;
-
-      // global `button { margin: auto }` spreads the tabs apart
-      .tab-btn {
-        margin: 0;
-        justify-content: center;
-      }
-
-      @media screen and (max-width: 600px) {
-        .tab-btn {
-          flex: 1;
-          padding: 9px 10px;
-        }
-      }
-    }
-
-    .tabs-content {
-      margin-top: 16px;
-    }
-  }
-
-  .plugins-tab {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-  }
-
-  .panel-hint {
-    margin: -4px 0 12px;
-    color: var(--dash-faint);
-    font-size: 0.82rem;
-  }
-
   // ── Plugin manager ──────────────────────────────────────────
   .plugin-manager {
     display: flex;
@@ -1008,18 +637,32 @@
     &:empty {
       display: none;
     }
+
+    @media screen and (max-width: 600px) {
+      flex-wrap: wrap;
+
+      .manage-search {
+        flex-basis: 100%;
+      }
+
+      > :not(.manage-search) {
+        flex: 1;
+      }
+    }
   }
 
   .manage-search {
     flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 8px;
     height: 38px;
     padding: 0 12px;
     border-radius: 10px;
-    border: 1px solid var(--dash-line);
-    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--field-edge, var(--page-line));
+    @include glass-control;
+    background: var(--field-background, var(--control-background));
     color: var(--dash-faint);
 
     &:focus-within {
@@ -1040,22 +683,12 @@
     }
   }
 
+  // Its columns come from masonry.js.
   .manage-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
+    margin: 0;
 
     &:empty {
       display: none;
-    }
-
-    @media screen and (max-width: 925px) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    @media screen and (max-width: 600px) {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 12px;
     }
   }
 
@@ -1065,15 +698,10 @@
     gap: 12px;
     min-width: 0;
     padding: 14px;
-    box-sizing: border-box;
-    border-radius: var(--dash-radius);
-    border: 1px solid var(--dash-line);
-    background-color: var(--dash-surface);
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    transition: border-color 0.2s ease;
 
     &:hover {
-      border-color: rgba(255, 255, 255, 0.16);
-      box-shadow: 0 16px 40px rgba(8, 10, 16, 0.4);
+      border-color: rgb(var(--ink) / 0.16);
     }
 
     &--rejected {
@@ -1109,7 +737,7 @@
       margin-bottom: 10px;
       border-radius: 18px;
       object-fit: contain;
-      background-color: rgba(255, 255, 255, 0.04);
+      background-color: rgb(var(--ink) / 0.04);
 
       @media screen and (max-width: 600px) {
         width: 60px;
@@ -1201,17 +829,17 @@
 
     &--live {
       background-color: rgba(34, 197, 94, 0.14);
-      color: #4ade80;
+      color: var(--ui-good);
     }
 
     &--pending {
       background-color: rgba(245, 158, 11, 0.16);
-      color: #fbbf24;
+      color: var(--ui-warning);
     }
 
     &--rejected {
       background-color: rgba(248, 113, 113, 0.16);
-      color: #fca5a5;
+      color: var(--ui-bad);
     }
   }
 
@@ -1234,7 +862,7 @@
     }
 
     &:hover {
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: rgb(var(--ink) / 0.06);
     }
 
     &--danger:hover {
@@ -1252,7 +880,7 @@
     padding: 8px 10px;
     border-radius: 8px;
     background-color: rgba(248, 113, 113, 0.08);
-    color: #fca5a5;
+    color: var(--ui-bad);
     font-size: 0.8rem;
     line-height: 1.4;
 
@@ -1264,7 +892,7 @@
 
   .manage-note--review {
     background-color: rgba(51, 153, 255, 0.1);
-    color: #93c5fd;
+    color: var(--page-link);
     text-decoration: none;
   }
 
@@ -1282,11 +910,5 @@
     @media screen and (max-width: 600px) {
       margin-top: 16px;
     }
-  }
-}
-
-@keyframes dash-shimmer {
-  to {
-    transform: translateX(100%);
   }
 }

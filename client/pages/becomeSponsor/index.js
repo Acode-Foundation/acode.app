@@ -25,22 +25,22 @@ const PERKS = [
   },
 ];
 
-export default async function BecomeSponsor() {
+/** @param {{ tier?: string }} props The tier to start with, from the links of open tiers on the sponsors page */
+export default async function BecomeSponsor({ tier: preselected } = {}) {
   const formRef = Ref();
   const tierCardsRef = Ref();
   const loggedInUser = await getLoggedInUser();
 
   const { tiers, symbol } = await getSponsorTiers();
 
+  // Once the page is on screen, to scroll to the form.
+  if (Object.hasOwn(tiers, preselected || '')) setTimeout(() => selectTier(preselected), 100);
+
   return (
     <section id='become-sponsor-page'>
-      <div className='sponsors-hero'>
-        <h1>
-          Support the Editor <span className='highlight'>You Love</span>
-        </h1>
-        <p className='subtitle'>
-          Join the community of supporters who help keep <span className='highlight'>Acode</span> free and open-source for everyone.
-        </p>
+      <div className='page-head'>
+        <h1>Become a sponsor</h1>
+        <p>Help keep Acode free and open source for everyone.</p>
       </div>
 
       <div className='sponsors-perks'>
@@ -56,7 +56,7 @@ export default async function BecomeSponsor() {
       </div>
 
       <div className='sponsors-tiers' ref={tierCardsRef}>
-        <h2 className='section-heading'>Choose Your Tier</h2>
+        <h2 className='section-heading'>Choose your tier</h2>
         <div className='tiers-grid'>
           {Object.entries(tiers).map(([key, tier]) => {
             return (

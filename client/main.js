@@ -3,19 +3,23 @@ import 'core-js';
 
 import './main.scss';
 import './common.scss';
+import 'components/ui/style.scss';
+import 'components/ui/board.scss';
 import 'res/icons/style.css';
 
+import pageSkeleton from 'components/ui/pageSkeleton';
+import setupGlass, { refract } from 'lib/glass';
 import { setupHeaderTitle } from 'lib/headerTitle';
 import { getLoggedInUser, hideLoading, invalidateLoggedInUser, showLoading } from 'lib/helpers';
 import { applyRouteMetadata } from 'lib/pageMetadata';
 import Router from 'lib/Router';
-import Theme from 'lib/theme';
-import dark from 'themes/dark';
+import { setupTheme } from 'lib/theme';
 import View, { addProButton, updateAccountButton } from './main.view';
 
 document.addEventListener('DOMContentLoaded', () => {
   showLoading();
-  Theme(dark);
+  setupTheme();
+  setupGlass(document);
   let initialDetail = app.querySelector('.public-detail');
   app.content = (
     <View
@@ -31,20 +35,13 @@ document.addEventListener('DOMContentLoaded', () => {
   );
 
   setupHeaderTitle(app.get('#main-header'));
+  // The background of the header takes the filter over.
+  refract(app.get('#main-header'));
+  refract(app.get('#user-menu'));
 
-  app.addEventListener('scroll', (e) => {
-    const depth = Math.min(e.target.scrollTop / 80, 1);
-    app.get('#main-header').style.cssText = `
-      background-color: rgba(12, 13, 17, ${depth * 0.78});
-      backdrop-filter: blur(${depth * 16}px);
-      border-bottom-color: rgba(255, 255, 255, ${depth * 0.08});
-    `;
-    if (e.target.scrollTop > 0) {
-      app.classList.add('scrolled');
-    } else {
-      app.classList.remove('scrolled');
-    }
-  });
+  document.addEventListener('scroll', () => app.classList.toggle('scrolled', window.scrollY > 0), { passive: true });
+  // Pages load their content after they open, so the browser can't know where to scroll.
+  if (window.history) window.history.scrollRestoration = 'manual';
   // Render routes as soon as the DOM is ready. Ads, images, and account lookup
   // must not delay public content until the window load event.
   getLoggedInUser()
@@ -59,8 +56,10 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
   const main = app.get('main');
-  if (initialDetail) main.append(initialDetail);
-  else main.content = pagePlaceholder(window.location.pathname);
+  // A plugin has its menu around what the server sent of it.
+  if (initialDetail?.querySelector('.plugin-preview-heading')) main.content = pageSkeleton(window.location.pathname, initialDetail);
+  else if (initialDetail) main.append(initialDetail);
+  else main.content = pageSkeleton(window.location.pathname);
 
   Router.add('/admin', (_params, queries) => loadModule('admin', { queries }));
   Router.add('/add-payment-method/:mode?', (params) => loadModule('addPaymentMethod', params));
@@ -99,9 +98,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   Router.add('/:filename(index.html?)?', () => loadModule('home'));
 
-  Router.add('*', () => {
+  Router.add('*', async () => {
+    const path = window.location.pathname;
+    // The `navigate` listener below shows a skeleton after this.
+    await null;
+    if (window.location.pathname !== path) return;
     hideLoading();
-    main.content = <div className='error'>Cannot get '{window.location.pathname}'</div>;
+    main.content = (
+      <section id='not-found'>
+        <div className='page-head'>
+          <h1>Page not found</h1>
+          <p>There is nothing at {path}.</p>
+        </div>
+        <a href='/'>Go to the home page</a>
+      </section>
+    );
   });
 
   if (!initialDetail) applyRouteMetadata(window.location.pathname);
@@ -117,13 +128,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (userMenuToggler.checked) {
       userMenuToggler.checked = false;
     }
-    main.content = pagePlaceholder(path);
-    app.scrollTop = 0;
+    main.content = pageSkeleton(path);
+    window.scrollTo(0, 0);
   });
-
-  function pagePlaceholder(path) {
-    return path.startsWith('/plugin/') ? document.getElementById('plugin-skeleton')?.content?.firstElementChild?.cloneNode(true) || '' : '';
-  }
 
   async function loadModule(module, props = {}) {
     const detail = initialDetail;
@@ -133,13 +140,17 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const { default: Module } = await import(`./pages/${module}`);
       if (window.location.pathname !== path) return;
-      hideLoading();
       const page = await (<Module {...props} initialDetail={detail} />);
-      if (window.location.pathname === path && page !== detail) main.content = page;
+      if (window.location.pathname !== path) return;
+      if (page?.parentNode !== main) main.content = page;
+      // Not before, because most pages fetch what they show first.
+      hideLoading();
     } catch (error) {
       if (window.location.pathname !== path) return;
       hideLoading();
-      if (!detail?.isConnected) {
+      if (detail?.isConnected) {
+        if (detail.parentNode !== main) main.content = detail;
+      } else {
         main.content =
           module === 'plugin' ? (
             <div className='error'>

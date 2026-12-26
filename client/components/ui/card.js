@@ -13,10 +13,25 @@ import { convertInrToUsd, formatCompactNumber, formatCompactUsd, formatExactNumb
  * @param {string} [props.text] For values that are not a plain number, such as an unknown amount
  * @param {'good' | 'info' | 'warning' | 'bad'} [props.tone] Colors the border
  * @param {string} [props.tab] Opens this admin tab
+ * @param {string} [props.href] Opens this page
  * @param {() => void} [props.onclick]
  * @param {boolean} [props.pressed] For cards that filter a list
  */
-export default function Card({ title, value, currency = false, usdRate = null, icon, note, trend, text, tone, tab, onclick, pressed }) {
+export default function Card({
+  title,
+  value,
+  currency = false,
+  usdRate = null,
+  icon,
+  note,
+  trend,
+  text,
+  tone,
+  tab,
+  href = tab && `/admin?tab=${tab}`,
+  onclick,
+  pressed,
+}) {
   const compactValue = formatCompactNumber(value, { currency });
   const exactValue = formatExactNumber(value, { currency });
   const usdValue = currency ? convertInrToUsd(value, usdRate) : null;
@@ -40,12 +55,14 @@ export default function Card({ title, value, currency = false, usdRate = null, i
       {note && <span className='secondary-currency'>{note}</span>}
     </span>,
   ];
-  if (tab) {
-    return (
-      <a className='card' href={`/admin?tab=${tab}`} data-open-tab={tab}>
+  if (href) {
+    const link = (
+      <a className='card' href={href}>
         {content}
       </a>
     );
+    if (tab) link.dataset.openTab = tab;
+    return link;
   }
   if (onclick) {
     const button = (

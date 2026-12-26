@@ -182,11 +182,9 @@ export function setupHeroVideo(container, signal, sources) {
     loadTimer = setTimeout(showPlaybackError, 120_000);
     error.hidden = true;
     // Scroll the page itself, not the home's overflow-clipped ancestors.
-    const scroller = container.closest('#app') || document.scrollingElement;
     const bounds = container.getBoundingClientRect();
-    const top = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
-    scroller.scrollTo({
-      top: scroller.scrollTop + bounds.top + bounds.height / 2 - top - scroller.clientHeight / 2,
+    window.scrollTo({
+      top: window.scrollY + bounds.top + bounds.height / 2 - window.innerHeight / 2,
       behavior: 'smooth',
     });
     try {

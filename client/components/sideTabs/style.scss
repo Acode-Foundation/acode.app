@@ -1,0 +1,338 @@
+@use '../../mixins' as *;
+
+// Pages with these tabs share one frame, so that the menu is at the same place on all of them.
+main > section:has(> .side-tabs) {
+  box-sizing: border-box;
+  max-width: none;
+  padding-top: 12px;
+}
+
+.side-tabs {
+  min-width: 0;
+
+  > .tabs {
+    min-width: 0;
+
+    > .tabs-nav {
+      .tabs-group {
+        @include nav-group;
+
+        &:first-of-type {
+          padding-top: 4px;
+        }
+      }
+
+      .tab-btn {
+        @include nav-item;
+
+        flex-shrink: 0;
+
+        &.active {
+          @include nav-item-active;
+        }
+
+        .tab-badge {
+          min-width: 20px;
+          margin-left: auto;
+          padding: 1px 6px;
+          box-sizing: border-box;
+          border-radius: 10px;
+          background: #fbb315;
+          color: #0b0b0b;
+          font-size: 0.72rem;
+          font-weight: 700;
+          line-height: 18px;
+          text-align: center;
+        }
+      }
+    }
+
+    > .tabs-main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--ui-gap);
+      min-width: 0;
+    }
+
+    .tabs-main > .tabs-content,
+    > .tabs-content {
+      min-width: 0;
+      margin-top: 0;
+    }
+  }
+
+  .mobile-nav,
+  .mobile-nav-backdrop {
+    display: none;
+  }
+
+  // The icon and title of the page while its header is out of view (hero.js). It keeps its place while it is hidden.
+  .side-hero {
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    height: $nav-hero-height;
+    margin: 0;
+    // At the end is the arrow of the card.
+    padding: 0 40px 0 10px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--page-text);
+    font-family: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    cursor: pointer;
+    visibility: hidden;
+    contain: layout;
+    -webkit-tap-highlight-color: transparent;
+
+    &.is-shown {
+      visibility: visible;
+    }
+
+    // Until it has arrived, a click is meant for what is below it.
+    &:not(.is-docked) {
+      pointer-events: none;
+    }
+
+    // While it flies, hero.js decides how wide it is.
+    .side-hero-title[style*='width'] {
+      flex-shrink: 0;
+    }
+
+    &:focus-visible {
+      outline: none;
+
+      .side-hero-surface {
+        outline: 2px solid var(--page-accent);
+        outline-offset: 2px;
+      }
+    }
+
+    .icon {
+      flex: none;
+      width: auto;
+      margin: 0 12px 0 auto;
+      color: var(--page-muted);
+      font-size: 1.25rem;
+      // Once the card is wider than the title.
+      opacity: calc(var(--docked) * 2 - 1);
+      // The font has no arrow up.
+      transform: scaleY(-1);
+    }
+  }
+
+  .side-hero-cover {
+    position: absolute;
+    height: calc(var(--header-height) + var(--announcement-height, 0px));
+    visibility: hidden;
+  }
+
+  .side-hero-surface {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    // Solid half way, because it flies above the text of the page.
+    opacity: calc(var(--docked) * 2);
+  }
+
+  .side-hero-picture,
+  .side-hero-title {
+    position: relative;
+    transform-origin: 0 0;
+  }
+
+  .side-hero-picture {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    object-fit: contain;
+  }
+
+  .side-hero-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.86rem;
+    font-weight: 700;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+  }
+
+  @include nav-wide {
+    display: grid;
+    grid-template-columns: $nav-width minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+
+    // The menu, the content and the card of the page are beside each other, so that all of them stick to this frame.
+    > .tabs {
+      display: contents;
+
+      > .tabs-nav {
+        @include nav-side;
+
+        position: sticky;
+        // In line with the content, below the header, which a promotion pushes down.
+        top: calc(var(--header-height) + var(--announcement-height, 0px) + 12px);
+        max-height: calc(100dvh - var(--header-height) - var(--announcement-height, 0px) - 28px);
+      }
+    }
+
+    // In the same cell as the menu, and as far below it as the menu is high.
+    &:has(> .side-hero) > .tabs > .tabs-nav {
+      grid-area: 1 / 1;
+      max-height: calc(100dvh - var(--header-height) - var(--announcement-height, 0px) - #{28px + $nav-hero-height + $nav-hero-gap});
+      // At the end of the page both stop together.
+      margin-bottom: $nav-hero-height + $nav-hero-gap;
+    }
+
+    > .side-hero {
+      --below-menu: calc(var(--menu-height, 0px) + #{$nav-hero-gap});
+
+      grid-area: 1 / 1;
+      position: sticky;
+      top: calc(var(--header-height) + var(--announcement-height, 0px) + 12px + var(--below-menu));
+      width: 100%;
+      max-width: none;
+      margin-top: var(--below-menu);
+
+      // Smaller, because most names need the room.
+      gap: 8px;
+      padding-right: 28px;
+
+      .icon {
+        margin-right: 7px;
+        font-size: 1.1rem;
+      }
+
+      .side-hero-surface {
+        @include card;
+
+        // Like the menu, which has nothing behind it either.
+        --card-edge: none;
+
+        position: absolute;
+        // Cards are clear, and this one flies above the page and the menu.
+        background: var(--page-background);
+
+        &::after {
+          content: '';
+          position: absolute;
+          inset: 0;
+          z-index: -1;
+          border-radius: inherit;
+          background: var(--card-background);
+        }
+      }
+
+      .side-hero-title {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        white-space: normal;
+      }
+    }
+  }
+
+  @include nav-narrow {
+    // The menu is a sheet, which the last button of the bar opens.
+    > .tabs > .tabs-nav {
+      @include nav-sheet;
+    }
+
+    .mobile-nav-backdrop {
+      @include nav-backdrop;
+    }
+
+    .side-hero {
+      position: fixed;
+      inset: auto $nav-bar-margin calc(#{$nav-bar-height + $nav-bar-margin + $nav-hero-gap} + env(safe-area-inset-bottom));
+      width: auto;
+      max-width: 560px;
+      margin: 0 auto;
+
+      .side-hero-surface {
+        @include floating;
+
+        border-radius: 16px;
+      }
+
+      .side-hero-title {
+        white-space: nowrap;
+      }
+    }
+
+    .mobile-nav {
+      @include nav-bar;
+
+      .tab-label {
+        overflow: hidden;
+        max-width: 100%;
+        text-overflow: ellipsis;
+      }
+
+      .tab-badge {
+        position: absolute;
+        top: 4px;
+        left: calc(50% + 6px);
+        min-width: 16px;
+        padding: 0 4px;
+        box-sizing: border-box;
+        border-radius: 8px;
+        background: #fbb315;
+        color: #0b0b0b;
+        font-size: 0.65rem;
+        font-weight: 700;
+        line-height: 16px;
+      }
+    }
+
+    &.menu-open {
+      .mobile-nav-backdrop {
+        opacity: 1;
+        visibility: visible;
+      }
+
+      > .tabs > .tabs-nav {
+        @include nav-sheet-open;
+      }
+    }
+  }
+}
+
+// Room for the bar, also for everything else that is at the bottom.
+:root:has(.mobile-nav) {
+  @include nav-narrow {
+    --nav-bottom: calc(#{$nav-bar-height + $nav-bar-margin * 2} + env(safe-area-inset-bottom));
+  }
+}
+
+:root:has(.side-hero.is-docked) {
+  @include nav-narrow {
+    --nav-bottom: calc(#{$nav-bar-height + $nav-bar-margin * 2 + $nav-hero-height + $nav-hero-gap} + env(safe-area-inset-bottom));
+  }
+}
+
+// Its copy is on the way to the menu or there. Still in the page for screen readers.
+.is-in-hero {
+  opacity: 0;
+}
+
+#app:has(.side-tabs) > footer {
+  @include nav-narrow {
+    padding-bottom: calc(#{$nav-bar-height + $nav-bar-margin * 2 + 24px} + env(safe-area-inset-bottom));
+  }
+}
+
+// Also while the card is hidden, so that the page keeps its height.
+#app:has(.side-hero) > footer {
+  @include nav-narrow {
+    padding-bottom: calc(#{$nav-bar-height + $nav-bar-margin * 2 + $nav-hero-height + $nav-hero-gap + 24px} + env(safe-area-inset-bottom));
+  }
+}

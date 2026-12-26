@@ -3,14 +3,15 @@ import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import Input from 'components/input';
 import createRefreshButton from 'components/refreshButton';
+import { Badge, Button, Disclosure, Facts, Panel, Toolbar } from 'components/ui';
+import createBoard from 'components/ui/board';
+import Card from 'components/ui/card';
+import { emptyState } from 'components/ui/empty';
+import Segments from 'components/ui/segments';
+import { BOARDS } from 'components/ui/skeleton';
 import { formatCompactNumber } from 'lib/formatNumber';
 import { SIGNALS } from '../../../shared/verification';
-import createBoard from './board';
-import Card from './card';
-import { emptyState } from './empty';
 import { showList } from './listInsights';
-import Segments from './segments';
-import { Badge, Button, Disclosure, Facts, Panel, Toolbar } from './ui';
 
 const FILTERS = [
   { id: 'all', label: 'All', title: 'Ranked', icon: 'person', test: () => true },
@@ -36,7 +37,7 @@ export default function Verification({ signal }) {
   const open = new Set();
   signal.addEventListener('abort', () => requestController?.abort(), { once: true });
 
-  const board = createBoard({ signal });
+  const board = createBoard({ signal, skeleton: BOARDS.verification });
   const filters = <Segments label='Show' options={FILTERS.map(({ id, label }) => [id, label])} value={filter} onChange={setFilter} />;
   const summary = <p className='status-text' role='status' />;
   const list = <ol className='panel-list' />;
@@ -238,7 +239,13 @@ export default function Verification({ signal }) {
 
           <ul className='badges'>
             {c.checks.map(({ pass, label }) => (
-              <Badge tagName='li' tone={pass ? 'good' : undefined} text={`${pass ? '✓' : '✗'} ${label}`} />
+              <Badge
+                tagName='li'
+                tone={pass ? 'good' : undefined}
+                icon={pass ? 'done' : 'clear'}
+                aria-label={`${label}: ${pass ? 'met' : 'not met'}`}
+                text={label}
+              />
             ))}
           </ul>
         </Disclosure>

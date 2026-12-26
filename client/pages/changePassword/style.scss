@@ -40,21 +40,21 @@
         width: 100%;
         height: 52px;
         padding: 0 16px;
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.15);
+        background: rgb(var(--ink) / 0.08);
+        border: 1px solid rgb(var(--ink) / 0.15);
         border-radius: 12px;
-        color: white;
+        color: var(--page-text);
         font-size: 1rem;
         transition: all 0.3s ease;
 
         &::placeholder {
-          color: rgba(255, 255, 255, 0.5);
+          color: var(--page-muted);
         }
 
         &:focus {
           outline: none;
           border-color: rgba(51, 153, 255, 0.5);
-          background: rgba(255, 255, 255, 0.12);
+          background: rgb(var(--ink) / 0.12);
           box-shadow: 0 0 0 4px rgba(51, 153, 255, 0.15);
         }
       }
@@ -73,11 +73,11 @@
     }
 
     .success {
-      color: #33ff99;
+      color: var(--ui-good);
     }
 
     .error {
-      color: #ff5533;
+      color: var(--ui-bad);
     }
   }
 }

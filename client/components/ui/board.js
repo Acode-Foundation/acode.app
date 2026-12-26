@@ -1,24 +1,21 @@
 import Chart from 'chart.js/auto';
+import { Notice, Panel } from '.';
 import { drawChart } from './charts';
 import masonry from './masonry';
-import { Notice, Panel } from './ui';
+import { skeletonItems } from './skeleton';
 
 /**
- * Cards, charts and lists of an admin tab in a masonry layout. An item has an `id` and either a `node`, or a `chart`:
- * `{ title, config, size?: 'small' | 'tall', controls?, note?, tab? }`, where `config` returns the Chart.js configuration.
+ * Cards, charts and lists in a masonry layout. An item has an `id` and either a `node`, or a `chart`:
+ * `{ title, config, size?: 'small' | 'tall', controls?, note?, tab?, href? }`, where `config` returns the Chart.js configuration for
+ * the part that is shown (see `drawChart`).
  * `wide` items get more room. Updating keeps the charts, so an update doesn't close a tooltip.
  * @param {object} options
  * @param {AbortSignal} options.signal
  * @param {object} [options.layout] See `DEFAULTS` in packing.js
+ * @param {import('./skeleton').BoardShape} [options.skeleton] What to show until the first update
  */
-export default function createBoard({ signal, layout }) {
-  const root = (
-    <div className='board'>
-      <div className='admin-loading board-wide' role='status'>
-        Loading…
-      </div>
-    </div>
-  );
+export default function createBoard({ signal, layout, skeleton = { cards: 4 } }) {
+  const root = <div className='board'>{skeletonItems(skeleton)}</div>;
   const charts = new Map();
   masonry(root, signal, layout);
   signal.addEventListener(
@@ -68,11 +65,11 @@ export default function createBoard({ signal, layout }) {
     return element;
   }
 
-  function createChart(id, { title, size, controls, note, tab }) {
+  function createChart(id, { title, size, controls, note, tab, href }) {
     const canvas = <canvas role='img' aria-label={title} />;
     charts.set(id, { canvas, title });
     return (
-      <Panel title={title} tab={tab} controls={controls}>
+      <Panel title={title} tab={tab} href={href} controls={controls}>
         <div className={`chart-container${size ? ` chart-container--${size}` : ''}`}>{canvas}</div>
         {note && <p className='panel-note'>{note}</p>}
       </Panel>
@@ -127,11 +124,16 @@ export function feed({ title, rows, tab, empty }) {
   return (
     <Panel title={title} tab={tab}>
       <ul className='feed'>
-        {rows.map(({ name, href, text, time }) => (
+        {rows.map(({ name, href, text, time, icon }) => (
           <li>
             <a href={href}>{name}</a>
             <time>{time}</time>
-            {text && <span>{text}</span>}
+            {text && (
+              <span>
+                {icon && <i className={`icon ${icon.name}`} role='img' aria-label={icon.label} data-tone={icon.tone} />}
+                {text}
+              </span>
+            )}
           </li>
         ))}
         {!rows.length && <li className='empty-cell'>{empty}</li>}

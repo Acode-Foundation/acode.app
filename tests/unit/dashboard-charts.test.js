@@ -1,5 +1,7 @@
 import { createChartLifecycle, createChartSafely, drawBarValueLabels, drawDoughnutPercentLabels } from '../../client/lib/dashboardCharts';
 
+vi.mock('../../client/lib/theme', () => ({ themeColor: (name) => name }));
+
 function createContext() {
   return {
     save: vi.fn(),

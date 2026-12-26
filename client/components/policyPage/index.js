@@ -41,6 +41,8 @@ export default function PolicyPage({ id }, children) {
 
   return (
     <section id={id} className='policy-page'>
+      {/* The title comes before the links, as on every page. */}
+      <div className='page-head'>{article.querySelector('h1')}</div>
       <nav className='policy-pages' aria-label='Legal policies'>
         {policies.map((policy) => (
           <a href={policy.href} aria-current={id === policy.id ? 'page' : undefined}>

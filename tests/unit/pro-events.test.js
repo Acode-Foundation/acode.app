@@ -60,15 +60,17 @@ it('summarizes the last 30 days and all time', () => {
     { name: 'Android', view: 2, tap: 0, purchase: 1 },
     { name: 'iOS', view: 1, tap: 0, purchase: 0 },
   ]);
-  expect(stats.daily).toHaveLength(30);
-  expect(stats.daily[0]).toEqual({ day: '2026-11-26', view: 1, tap: 0, purchase: 0 });
-  expect(stats.daily[29]).toEqual({ day: '2026-12-25', view: 2, tap: 0, purchase: 1 });
+  // Since the first event, for the charts.
+  expect(stats.daily).toHaveLength(31);
+  expect(stats.daily[0]).toEqual({ day: '2026-11-25', view: 1, tap: 0, purchase: 0 });
+  expect(stats.daily[30]).toEqual({ day: '2026-12-25', view: 2, tap: 0, purchase: 1 });
 });
 
 it('returns zeros before anything is counted', () => {
   const stats = summarizeEvents(db, NOW);
   expect(stats.total).toEqual({ view: 0, tap: 0, purchase: 0 });
   expect(stats.sources).toEqual([]);
+  expect(stats.daily).toHaveLength(30);
 });
 
 function loadEntity(filename, dependencies) {

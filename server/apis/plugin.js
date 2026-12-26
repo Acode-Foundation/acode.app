@@ -662,6 +662,9 @@ router.get('{/:pluginId}', async (req, res) => {
       const rank = pluginSearchRank(name);
       options.orderBy = [...rank.orderBy, ...options.orderBy];
       options.orderValues = rank.values;
+    } else if (!pluginId && !name && loggedInUser?.isAdmin && !isAppAdmin) {
+      // New plugins have no downloads or votes, so admins would only find those to review after all others.
+      options.orderBy = [`status = ${Plugin.STATUS_PENDING} DESC`, ...options.orderBy];
     }
 
     const rows = await Plugin.get(columns, where, options);

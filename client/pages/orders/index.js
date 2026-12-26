@@ -202,11 +202,9 @@ export default async function Orders() {
 
   return (
     <section id='orders'>
-      <div className='orders-header'>
-        <h1>
-          <span className='icon shopping_cart' /> My Orders
-        </h1>
-        <p>Your purchase history and pending orders</p>
+      <div className='page-head'>
+        <h1>My orders</h1>
+        <p>Your purchase history and pending orders.</p>
       </div>
 
       {orders.length === 0 ? (

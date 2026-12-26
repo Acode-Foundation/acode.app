@@ -1,13 +1,15 @@
+import { themeColor } from 'lib/theme';
 import './traffic.scss';
 import createRefreshButton from 'components/refreshButton';
+import { Button, Facts, Legend, Notice, Panel, PanelHeading, Toolbar } from 'components/ui';
+import createBoard from 'components/ui/board';
+import Card from 'components/ui/card';
+import Segments from 'components/ui/segments';
+import { BOARDS } from 'components/ui/skeleton';
 import { drawCrosshair } from 'lib/dashboardCharts';
-import createBoard from './board';
-import Card from './card';
 import FailedRequests from './failedRequests';
 import watchLive from './live';
-import Segments from './segments';
 import { formatBytes, formatDuration, formatRate } from './trafficFormat';
-import { Button, Facts, Legend, Notice, Panel, PanelHeading, Toolbar } from './ui';
 
 const RANGES = [
   { id: 'live', label: 'Live', title: 'last 5 minutes' },
@@ -93,7 +95,7 @@ export default function Traffic({ signal }) {
   const pause = <Button label='Pause' small={true} onclick={togglePause} />;
   const ranges = <Segments label='Time range' options={RANGES.map(({ id, label }) => [id, label])} value={range} onChange={setRange} />;
   const message = <Notice role='alert' hidden={true} text='Could not update. These are the last numbers received.' />;
-  const board = createBoard({ signal });
+  const board = createBoard({ signal, skeleton: BOARDS.traffic });
   const failures = <FailedRequests signal={signal} />;
   const countries = <Panel />;
   const endpoints = <Panel />;
@@ -515,7 +517,7 @@ function isAlone(values, index) {
 }
 
 function chartConfig({ series, format, max }, { points, range }) {
-  const muted = 'rgba(255, 255, 255, 0.5)';
+  const muted = () => themeColor('--page-muted');
   return {
     type: 'line',
     data: {
@@ -549,11 +551,12 @@ function chartConfig({ series, format, max }, { points, range }) {
         y: {
           beginAtZero: true,
           max,
-          grid: { color: 'rgba(255, 255, 255, 0.06)' },
+          grid: { color: () => themeColor('--page-line') },
           ticks: { color: muted, font: { size: 11 }, maxTicksLimit: 5, callback: (tick) => format(tick) },
         },
       },
     },
     plugins: [{ id: 'crosshair', afterDatasetsDraw: (chart) => drawCrosshair(chart) }],
+    zoom: { size: points.length, source: range },
   };
 }

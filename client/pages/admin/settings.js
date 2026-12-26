@@ -1,16 +1,17 @@
 import alert from 'components/dialogs/alert';
 import Input from 'components/input';
 import createRefreshButton from 'components/refreshButton';
+import { Button, Facts, Panel, Toggle } from 'components/ui';
+import createBoard from 'components/ui/board';
+import Card from 'components/ui/card';
+import { BOARDS } from 'components/ui/skeleton';
 import Ref from 'html-tag-js/ref';
 import { formatRupees } from 'lib/formatNumber';
-import createBoard from './board';
-import Card from './card';
-import { Button, Facts, Panel, Toggle } from './ui';
 
 const developers = (count) => `${count} developer${count === 1 ? '' : 's'}`;
 
 export default function AppSettings({ signal }) {
-  const cards = createBoard({ signal });
+  const cards = createBoard({ signal, skeleton: BOARDS.settings });
   let insightsLoaded = false;
   const price = createNumberSetting({
     key: 'acode_pro_price',

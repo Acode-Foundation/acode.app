@@ -1,4 +1,4 @@
-import { place, plan } from '../../client/pages/admin/packing';
+import { place, plan } from '../../client/components/ui/packing';
 
 const repeat = (type, count) => Array(count).fill(type);
 const arrange = (types, width, heights, settings, memory) => {

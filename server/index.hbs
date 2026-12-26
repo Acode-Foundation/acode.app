@@ -22,7 +22,17 @@
   {{#if appStoreBanner}}
   <meta name="apple-itunes-app" content="app-id={{app_store_app_id}}" />
   {{/if}}
-  <meta name="theme-color" content="#101421" />
+  <meta name="theme-color" content="#101011" />
+  <!-- Before the page is drawn, so that it never flashes in the other theme. The same as in client/lib/theme.js. -->
+  <script>
+    (function () {
+      var choice, light;
+      try { choice = localStorage.getItem('theme'); } catch (error) { choice = null; }
+      light = choice === 'light' || (choice !== 'dark' && window.matchMedia('(prefers-color-scheme: light)').matches);
+      document.documentElement.dataset.theme = light ? 'light' : 'dark';
+      document.querySelector('meta[name="theme-color"]').content = light ? '#f5f5f6' : '#101011';
+    })();
+  </script>
   <title>{{title}}</title>
 
   <!-- Primary meta tags -->
@@ -71,7 +81,6 @@
 <body>
   <template id="plugin-skeleton">
     <div class="plugin-skeleton" role="status" aria-label="Loading plugin details">
-      <div class="skeleton-tabs" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="skeleton-lines" aria-hidden="true"><span></span><span></span><span></span></div>
     </div>
   </template>

@@ -47,10 +47,13 @@ function loadMain(dependencies, globals) {
       'core-js': {},
       './main.scss': {},
       './common.scss': {},
+      'components/ui/style.scss': {},
+      'components/ui/board.scss': {},
+      'components/ui/pageSkeleton': () => '',
+      'lib/glass': { __esModule: true, default: vi.fn(), refract: vi.fn() },
       'res/icons/style.css': {},
       'lib/headerTitle': { setupHeaderTitle: vi.fn() },
-      'lib/theme': vi.fn(),
-      'themes/dark': {},
+      'lib/theme': { setupTheme: vi.fn() },
       ...dependencies,
     },
     {
@@ -84,7 +87,7 @@ describe('page startup', () => {
         }),
     );
     const view = {};
-    const detail = result === 'reject' ? {} : null;
+    const detail = result === 'reject' ? { querySelector: () => null } : null;
     const main = { append: vi.fn() };
     const applyRouteMetadata = vi.fn();
     const app = { querySelector: () => detail, get: vi.fn(() => main), addEventListener: vi.fn() };
@@ -121,6 +124,50 @@ describe('page startup', () => {
       expect(addProButton).toHaveBeenCalledWith();
     }
     expect(Router.listen).toHaveBeenCalledOnce();
+  });
+
+  it('says that an address has no page after the skeleton of the navigation', async () => {
+    const document = new EventTarget();
+    const window = { location: { pathname: '/missing' }, scrollTo: vi.fn() };
+    const main = {};
+    const routes = new Map();
+    const listeners = [];
+    await loadMain(
+      {
+        'lib/helpers': { getLoggedInUser: vi.fn().mockResolvedValue(null), showLoading: vi.fn(), hideLoading: vi.fn() },
+        'lib/Router': { add: (path, handler) => routes.set(path, handler), listen: vi.fn(), on: (_event, listener) => listeners.push(listener) },
+        'lib/pageMetadata': { applyRouteMetadata: vi.fn() },
+        './main.view': { __esModule: true, default: () => main, updateAccountButton: vi.fn(), addProButton: vi.fn() },
+        'components/ui/pageSkeleton': () => 'skeleton',
+      },
+      {
+        document,
+        window,
+        app: { querySelector: () => null, get: () => main, addEventListener: vi.fn() },
+        tag: Object.assign((type, ...args) => (typeof type === 'function' ? type(args[0]) : args.filter(Array.isArray).flat(9).join('')), {
+          get: () => ({}),
+        }),
+      },
+    );
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    // The router calls the route first, and its listeners right after it.
+    const navigate = (path) => {
+      window.location.pathname = path;
+      const shown = routes.get('*')();
+      for (const listener of listeners) listener(path);
+      return shown;
+    };
+    await navigate('/missing');
+    expect(main.content).toContain('Page not found');
+    const shown = navigate('/missing');
+    window.location.pathname = '/plugins';
+    await shown;
+    expect(main.content).toBe('skeleton');
+  });
+
+  it('lets the page scroll on landing pages, or their bar would not stick', () => {
+    const [, body] = fs.readFileSync(path.join(root, 'server/landing.hbs'), 'utf8').match(/\n\s+body \{([^}]*)\}/);
+    expect(body).not.toContain('overflow');
   });
 
   it.each(['offline', 'server error'])('clears loading when logout supersedes a page load and fails (%s)', async (failure) => {
@@ -274,9 +321,10 @@ it('preserves an existing return path when the header Login link is clicked on r
     {
       './main.scss': {},
       'components/announcementBanner': {},
+      'components/themeSwitch': vi.fn(),
       'html-tag-js/reactive': (value) => ({ value }),
       'html-tag-js/ref': () => {
-        const ref = { el: { replaceWith: vi.fn() } };
+        const ref = { el: { replaceWith: vi.fn(), querySelector: () => null } };
         refs.push(ref);
         return ref;
       },
@@ -297,6 +345,48 @@ it('preserves an existing return path when the header Login link is clicked on r
   location.href = 'https://acode.app/plugins?sort=new';
   refs[0].el.onclick();
   expect(getAccountRedirect).toHaveBeenCalledWith('/plugins?sort=new');
+});
+
+it('links to the admin panel for admins only, and once', async () => {
+  const refs = [];
+  const { window } = new JSDOM('<nav><a href="/plugins">Plugins</a></nav>');
+  const nav = window.document.querySelector('nav');
+  const view = await loadClient(
+    'client/main.view.js',
+    {
+      './main.scss': {},
+      'components/announcementBanner': {},
+      'components/themeSwitch': vi.fn(),
+      'html-tag-js/reactive': (value) => ({ value }),
+      'html-tag-js/ref': () => {
+        // The third one is the list of links.
+        const ref = { el: refs.length === 2 ? nav : { replaceWith: vi.fn() } };
+        refs.push(ref);
+        return ref;
+      },
+      'lib/appSource': {},
+      'lib/helpers': { gravatar: () => '' },
+      'res/digitalocean-icon.svg': '',
+      'res/logo.svg': '',
+      '../shared/adPolicy': {},
+    },
+    {
+      tag: (name, ...args) => {
+        const element = window.document.createElement(name);
+        const { href } = args.find((arg) => arg && typeof arg === 'object' && !Array.isArray(arg)) || {};
+        if (href) element.setAttribute('href', href);
+        return element;
+      },
+    },
+  );
+  const links = () => [...nav.querySelectorAll('a')].map((link) => link.getAttribute('href'));
+  view.updateAccountButton({ name: 'Developer' });
+  expect(links()).toEqual(['/plugins']);
+  view.updateAccountButton({ name: 'Admin', isAdmin: true });
+  view.updateAccountButton({ name: 'Admin', isAdmin: true });
+  expect(links()).toEqual(['/plugins', '/admin']);
+  view.updateAccountButton();
+  expect(links()).toEqual(['/plugins']);
 });
 
 it('keeps successful website sign-in on-site even when the incoming redirect is malicious', async () => {
@@ -450,7 +540,7 @@ describe('ad-free routes and account flows', () => {
     '/add-payment-method',
     '/add-payment-method/paypal',
   ];
-  const sponsorPaths = ['/sponsors', '/sponsors/', '/SPONSORS'];
+  const sponsorPaths = ['/sponsors', '/sponsors/', '/SPONSORS', '/become-sponsor', '/become-sponsor/'];
   const adminPaths = ['/admin', '/admin/', '/ADMIN', '/admin/promotions'];
   const companyPaths = ['/policy', '/terms', '/refund', '/about', '/contact'];
   const faqPaths = ['/faqs', '/faqs/', '/FAQS', '/faqs/question-id'];
@@ -484,8 +574,8 @@ describe('ad-free routes and account flows', () => {
       '/about-guide',
       '/policy/example',
       '/faqs-guide',
-      '/become-sponsor',
       '/sponsors-guide',
+      '/become-sponsor-guide',
       '/add-payment-method-guide',
     ]) {
       expect(isAdFreeRoute(pathname)).toBe(false);
@@ -502,11 +592,11 @@ describe('ad-free routes and account flows', () => {
     for (const link of homeLinks) expect(link).toContain('data-google-vignette="false"');
   });
 
-  it('does not create promotional banners or their rotation timers on account and sponsor pages', async () => {
+  it('does not create promotional banners or their rotation timers on account and admin pages', async () => {
     const setProperty = vi.fn();
     const tag = vi.fn();
     const setInterval = vi.fn();
-    for (const pathname of [...accountPaths, ...sponsorPaths, '/admin', '/admin/sponsors']) {
+    for (const pathname of [...accountPaths, '/admin', '/admin/sponsors']) {
       const banner = await loadClient(
         'client/components/announcementBanner/index.js',
         { './style.scss': {}, 'res/shellular-logo.png': '', '../../../shared/adPolicy': { isPromotionFreeRoute } },
@@ -520,28 +610,14 @@ describe('ad-free routes and account flows', () => {
     expect(isAccountRoute('/')).toBe(false);
     expect(isAccountRoute('/sponsors')).toBe(false); // Sponsors stay indexable and keep the upgrade button.
     expect(isPromotionFreeRoute('/plugins')).toBe(false);
+    // Sponsors share their page with our own promotions, but not with Google ads.
+    for (const pathname of sponsorPaths) {
+      expect(isPromotionFreeRoute(pathname)).toBe(false);
+      expect(isAdFreeRoute(pathname)).toBe(true);
+    }
   });
 
-  it.each([
-    ['/plugins', '/plugin/example', '/login?redirect=app&state=StateValue'],
-    ['/login', '/register?redirect=app&state=StateValue', '/plugins'],
-    ['/', '/index.html', '/plugins'],
-    ['/plugins', '/plugin/example', '/'],
-    ['/plugins', '/plugin/example', '/admin?tab=promotions'],
-    ['/', '/index.html', '/admin'],
-    ['/', '/index.html', '/login?redirect=app&state=StateValue'],
-    ['/login', '/register?redirect=app&state=StateValue', '/'],
-    ['/plugins', '/plugin/example', '/sponsors'],
-    ['/', '/index.html', '/sponsors'],
-    // The same ads and banners, but another header.
-    ['/sponsors', '/sponsors?src=ios', '/admin'],
-    ['/admin', '/admin?tab=users', '/sponsors'],
-    ['/plugins', '/plugin/example', '/add-payment-method/paypal'],
-    ...[...companyPaths, ...faqPaths].flatMap((pathname) => [
-      ['/plugins', '/plugin/example', pathname],
-      [pathname, '/index.html', '/plugins'],
-    ]),
-  ])('reloads when ads or the header change, including history navigation from %s', async (initialPath, samePolicyPath, destination) => {
+  async function loadRouter(initialPath, { adScript = false } = {}) {
     const location = new URL(initialPath, 'https://acode.app');
     location.reload = vi.fn();
     const history = {
@@ -549,49 +625,84 @@ describe('ad-free routes and account flows', () => {
         location.href = new URL(href, location.href).href;
       }),
     };
+    const page = { adScript };
+    const document = {
+      title: 'Acode',
+      dispatchEvent: vi.fn(),
+      querySelector: (selector) => (page.adScript && selector.includes('adsbygoogle') ? {} : null),
+    };
     const router = (
       await loadClient(
         'client/lib/Router.js',
         {
           './appSource': { withAppSource: (href) => href },
-          '../../shared/adPolicy': { isAccountRoute, isAdFreeRoute, isAdminRoute, isPromotionFreeRoute },
+          '../../shared/adPolicy': { isAccountRoute, isAdFreeRoute, isAdminRoute },
           '../../shared/landingPages.json': landingPages,
         },
-        { location, window: { location, history }, document: { title: 'Acode' }, CustomEvent, URL },
+        { location, window: { location, history }, document, CustomEvent, URL },
       )
     ).default;
     const render = vi.fn();
-    router.add('/plugins', render);
-    router.add('/plugin/:id', render);
-    router.add('/faqs', render);
-    router.add('/index.html', render);
-    router.add('/register', render);
-    router.add('/sponsors', render);
-    router.add('/admin', render);
+    router.add('*', render);
+    return { router, location, document, page, render };
+  }
 
-    router.loadUrl(samePolicyPath);
-    expect(render).toHaveBeenCalledOnce();
-    expect(location.reload).not.toHaveBeenCalled();
+  const adFreePaths = ['/', '/sponsors', ...companyPaths, ...faqPaths];
 
-    router.navigate(`${location.pathname}${location.search}#continue`);
-    expect(location.reload).not.toHaveBeenCalled();
-    expect(render).toHaveBeenCalledTimes(2);
-
-    router.loadUrl(destination);
-    expect(location.pathname + location.search).toBe(destination);
+  it.each([
+    ['/plugins', '/login?redirect=app&state=StateValue'],
+    ['/login', '/plugins'],
+    ['/', '/login'],
+    ['/login', '/'],
+    ['/plugins', '/add-payment-method/paypal'],
+    ['/plugins', '/admin?tab=promotions'],
+    ['/', '/admin'],
+    ['/admin', '/sponsors'],
+  ])('reloads from %s to %s, even without ads', async (from, to) => {
+    const { router, location, document, render } = await loadRouter(from);
+    router.loadUrl(to);
+    expect(location.pathname + location.search).toBe(to);
     expect(location.reload).toHaveBeenCalledOnce();
-    expect(render).toHaveBeenCalledTimes(2);
-
-    location.reload.mockClear();
     // popstate invokes navigate() after the browser has changed the URL.
     router.navigate();
-    expect(location.reload).toHaveBeenCalledOnce();
+    expect(location.reload).toHaveBeenCalledTimes(2);
+    router.setUrl(to);
+    expect(location.reload).toHaveBeenCalledTimes(3);
+    expect(render).not.toHaveBeenCalled();
+    expect(document.dispatchEvent).not.toHaveBeenCalled();
+  });
 
-    location.reload.mockClear();
-    router.setUrl(initialPath);
+  it.each(adFreePaths)('reloads on the way to %s only if the ad script is loaded', async (pathname) => {
+    const { router, location, document, page, render } = await loadRouter('/plugins');
+    router.loadUrl(pathname);
+    router.loadUrl('/plugins');
+    router.setUrl(pathname);
+    router.setUrl('/plugin/example');
     expect(location.reload).not.toHaveBeenCalled();
-    router.setUrl(destination);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(document.dispatchEvent.mock.calls.map(([{ type }]) => type)).toEqual(Array(4).fill('routechange'));
+
+    page.adScript = true;
+    router.loadUrl('/plugins');
+    expect(location.reload).not.toHaveBeenCalled();
+    router.loadUrl(pathname);
     expect(location.reload).toHaveBeenCalledOnce();
+    router.navigate();
+    router.setUrl(pathname);
+    expect(location.reload).toHaveBeenCalledTimes(3);
+    expect(render).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the document within account and admin pages', async () => {
+    for (const [from, to] of [
+      ['/login', '/register?redirect=app'],
+      ['/admin', '/admin?tab=users'],
+    ]) {
+      const { router, location, render } = await loadRouter(from);
+      router.loadUrl(to);
+      expect(location.reload).not.toHaveBeenCalled();
+      expect(render).toHaveBeenCalledOnce();
+    }
   });
 
   it.each([

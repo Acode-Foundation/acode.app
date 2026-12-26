@@ -80,7 +80,6 @@ describe('homepage screenshot carousel', () => {
   let triggers;
   let motion;
   let page;
-  let scroller;
   let observer;
   let reportVisibility;
   let dispose;
@@ -124,9 +123,6 @@ describe('homepage screenshot carousel', () => {
         '[data-slide]': dots,
         '[data-expand]': triggers,
       })[selector];
-    scroller = new Element();
-    scroller.style.overflow = 'auto';
-    gallery.closest = () => scroller;
     page = new Element();
     page.hidden = false;
     motion = new Element();
@@ -308,11 +304,10 @@ describe('homepage screenshot carousel', () => {
     expect(activeTitle()).toBe('Linux terminal');
   });
 
-  it('opens the selected full image, locks scrolling, and restores focus on close', () => {
+  it('opens the selected full image and restores focus on close', () => {
     start();
     fire(triggers[0], 'click');
     expect(get('dialog').open).toBe(true);
-    expect(scroller.style.overflow).toBe('hidden');
     expect(get('[data-viewer-image]').src).toBe('editor.jpg');
     fire(get('[data-viewer-next]'), 'click');
     expect(get('[data-viewer-source]').srcset).toBe('terminal.webp');
@@ -320,7 +315,6 @@ describe('homepage screenshot carousel', () => {
     expect(activeTitle()).toBe('Linux terminal');
     fire(get('[data-close]'), 'click');
     expect(get('dialog').open).toBe(false);
-    expect(scroller.style.overflow).toBe('auto');
     expect(triggers[1].focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
@@ -348,13 +342,12 @@ describe('homepage screenshot carousel', () => {
     expect(activeTitle()).toBe('Linux terminal');
   });
 
-  it('dismisses the viewer with Escape and restores scrolling', () => {
+  it('dismisses the viewer with Escape', () => {
     start();
     fire(triggers[0], 'click');
     const event = fire(get('dialog'), 'keydown', { key: 'Escape' });
     expect(event.defaultPrevented).toBe(true);
     expect(get('dialog').open).toBe(false);
-    expect(scroller.style.overflow).toBe('auto');
   });
 
   it('supports horizontal swipes without opening the viewer or hijacking vertical scrolling', () => {
@@ -370,13 +363,12 @@ describe('homepage screenshot carousel', () => {
     expect(fire(viewport, 'click').defaultPrevented).toBe(false);
   });
 
-  it('releases timers, observers, listeners, and the scroll lock on route cleanup', () => {
+  it('releases timers, observers, and listeners on route cleanup', () => {
     start();
     fire(triggers[0], 'click');
     dispose();
     expect(observer.disconnect).toHaveBeenCalled();
     expect(get('dialog').open).toBe(false);
-    expect(scroller.style.overflow).toBe('auto');
     expect(vi.getTimerCount()).toBe(0);
     fire(get('[data-next]'), 'click');
     expect(activeTitle()).toBe('Editor & LSP');

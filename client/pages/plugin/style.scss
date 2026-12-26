@@ -1,3 +1,5 @@
+@use '../../mixins' as *;
+
 #plugin {
   &.has-status-actions {
     padding-bottom: calc(88px + env(safe-area-inset-bottom));
@@ -17,35 +19,74 @@
     height: 100%;
   }
 
-  .verified {
-    color: #39f;
+  // The picture is white.
+  :root[data-theme='light'] & .thumbs-up {
+    filter: brightness(0) opacity(0.7);
+  }
+
+  .chip .verified {
+    color: var(--page-accent);
   }
 
   .plugin-head {
     height: fit-content;
-    border-bottom: solid 1px rgba(234, 234, 234, 0.486);
+    margin-bottom: 0;
+
+    &.row {
+      @include card;
+
+      width: 100%;
+      padding: var(--ui-padding);
+
+      gap: 20px;
+      align-items: flex-start;
+
+      @media (max-width: 600px) {
+        gap: 14px;
+      }
+    }
 
     .plugin-logo {
-      max-width: 150px;
+      flex: 0 0 auto;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      margin-bottom: 10px;
+      gap: 10px;
 
       img {
         width: 100px;
+        height: 100px;
+        object-fit: contain;
+        border-radius: var(--ui-radius);
+
+        @media (max-width: 600px) {
+          width: 68px;
+          height: 68px;
+        }
       }
     }
 
     .info-container {
       flex: 1;
-      width: 100%;
-      margin-bottom: 10px;
+      min-width: 0;
 
       .info {
         display: flex;
         flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+
+        .chip {
+          max-width: 100%;
+          margin: 0;
+          background-color: rgb(var(--ink) / 0.06);
+
+          @media (max-width: 600px) {
+            height: 27px;
+            padding: 0 10px;
+            font-size: 0.82rem;
+          }
+        }
 
         >*:not(.chip):not(:last-child)::after {
           content: '•';
@@ -56,7 +97,7 @@
       .purchase-section {
         margin-top: 16px;
         padding-top: 16px;
-        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        border-top: 1px solid rgb(var(--ink) / 0.1);
       }
     }
 
@@ -65,9 +106,9 @@
       align-items: center;
       gap: 8px;
       padding: 10px 20px;
-      background: #f4f6f8;
-      color: #111216;
-      border-radius: 10px;
+      background: var(--button-color);
+      color: var(--button-text-color);
+      border-radius: var(--ui-radius-button);
       font-weight: 600;
       text-decoration: none;
       transition: transform 0.2s ease, background-color 0.2s ease;
@@ -75,27 +116,27 @@
 
       &:hover {
         transform: translateY(-1px);
-        background: #fff;
+        background: var(--button-hover-color);
         box-shadow: none;
       }
     }
 
     .buy-button {
-      background: #f4f6f8;
-      color: #111216;
+      background: var(--button-color);
+      color: var(--button-text-color);
       border: none;
       padding: 10px 20px;
-      border-radius: 10px;
+      border-radius: var(--ui-radius-button);
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 8px;
       transition: all 0.2s ease;
-      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
+
 
       &:hover {
         transform: translateY(-2px);
-        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4);
+
       }
 
       &:active {
@@ -115,12 +156,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    margin-top: 16px;
+    margin: 0 0 12px;
     padding: 16px 20px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 12px;
-    margin-bottom: 16px;
+    @include card;
 
     &.purchased {
       background: rgba(16, 185, 129, 0.06);
@@ -132,7 +170,7 @@
       background: rgba(251, 191, 36, 0.05);
 
       .purchase-card-badge.pending {
-        color: #f59e0b;
+        color: var(--amber);
       }
 
       .view-orders-link {
@@ -141,7 +179,7 @@
         justify-content: center;
         gap: 0.25rem;
         padding: 0.5rem 1rem;
-        color: var(--link-color, #2563eb);
+        color: var(--link-color);
         text-decoration: none;
         font-weight: 600;
         font-size: 0.9rem;
@@ -159,7 +197,7 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      color: #10b981;
+      color: var(--ui-good);
       font-weight: 600;
       font-size: 15px;
 
@@ -190,7 +228,7 @@
       align-items: center;
       gap: 6px;
       font-size: 12px;
-      opacity: 0.55;
+      color: var(--page-muted);
       flex-wrap: wrap;
 
       .dot {
@@ -204,7 +242,7 @@
       gap: 6px;
       padding: 8px 16px;
       background: transparent;
-      color: #f87171;
+      color: var(--ui-bad);
       border: 1px solid rgba(248, 113, 113, 0.3);
       border-radius: 8px;
       font-weight: 500;
@@ -261,7 +299,7 @@
     height: 60px;
     align-items: center;
     justify-content: space-around;
-    border-bottom: solid 1px rgba(234, 234, 234, 0.486);
+    border-bottom: solid 1px var(--page-line);
     margin-bottom: 20px;
     overflow: auto;
     scrollbar-width: none;
@@ -320,101 +358,114 @@
     .review-help { margin: 20px 0 0; }
     .reviews-state { padding: 24px 0; }
 
-    .comment {
-      font-size: 14px;
+    .list {
       display: grid;
-      grid-template-columns: 32px minmax(0, 1fr);
-      column-gap: 14px;
-      padding: 24px 0;
-      border-bottom: 1px solid var(--page-line);
+      gap: 12px;
+    }
+
+    .comment {
+      @include card;
+
+      padding: 16px 18px;
       color: var(--page-text);
+      font-size: 0.9rem;
+      text-align: left;
+
+      // The name with the vote, the time below it, and the buttons at the end of both lines.
+      .comment-header {
+        display: grid;
+        grid-template-columns: 36px auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0 8px;
+        line-height: 1.4;
+      }
 
       .reviewer-avatar {
-        grid-column: 1;
-        grid-row: 1 / 3;
-        width: 32px;
-        height: 32px;
+        grid-row: 1 / span 2;
+        width: 36px;
+        height: 36px;
+        margin-right: 4px;
         border-radius: 50%;
         object-fit: cover;
       }
 
-      .comment-header,
-      .comment-text,
-      .comment-author-reply,
-      .comment-meta {
+      .reviewer-name {
         grid-column: 2;
         min-width: 0;
-      }
-
-      .comment-header {
-        display: flex;
-        align-items: baseline;
-        flex-wrap: wrap;
-        gap: 6px 10px;
-        line-height: 1.5;
-      }
-
-      .reviewer-name {
         font-weight: 600;
         overflow-wrap: anywhere;
       }
 
-      time {
-        margin-left: auto;
-        color: var(--page-muted);
-        font-size: 0.75rem;
-        white-space: nowrap;
+      .review-vote {
+        grid-column: 3;
+        font-size: 14px;
+
+        &.is-up { color: var(--ui-good); }
+        &.is-down { color: var(--ui-bad); }
       }
 
-      .review-vote {
+      time {
+        grid-area: 2 / 2 / auto / span 2;
         color: var(--page-muted);
-        font-size: 12px;
+        font-size: 0.78rem;
+      }
+
+      .comment-meta {
+        grid-area: 1 / 4 / span 2;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        margin-right: -8px;
+
+        &:empty { display: none; }
+
+        > span {
+          margin-right: 6px;
+          color: var(--ui-bad);
+        }
       }
 
       .comment-text,
       .comment-author-reply-text {
-        margin: 6px 0 0;
+        margin: 12px 0 0;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
-        line-height: 1.65;
+        line-height: 1.6;
       }
 
       .comment-author-reply {
-        margin-top: 18px;
-        padding-left: 16px;
-        border-left: 2px solid var(--page-line);
+        margin-top: 14px;
+        padding: 12px 14px;
+        border-radius: var(--ui-radius-small);
+        background: rgb(var(--ink) / 0.05);
+        font-size: 0.84rem;
 
         &:empty { display: none; }
 
         .plugin-author {
           display: flex;
-          align-items: baseline;
-          flex-wrap: wrap;
-          gap: 6px 10px;
+          align-items: center;
+          gap: 8px;
           overflow-wrap: anywhere;
-          font-size: 0.8125rem;
 
-          strong { font-weight: 600; }
-          button { margin-left: auto; }
+          strong {
+            min-width: 0;
+            font-weight: 600;
+          }
+
+          button { margin: -8px -8px -8px auto; }
         }
 
         .developer-label {
+          padding: 1px 8px;
+          border-radius: 6px;
+          background: rgb(var(--ink) / 0.08);
           color: var(--page-muted);
-          font-size: 0.75rem;
+          font-size: 0.72rem;
+          font-weight: 600;
         }
 
-        .comment-author-reply-text {
-          font-size: 0.8125rem;
-        }
-      }
-
-      .comment-meta {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin-top: 10px;
-
-        &:empty { display: none; }
+        .comment-author-reply-text { margin-top: 6px; }
       }
 
       button.icon {
@@ -426,42 +477,79 @@
         height: 36px;
         padding: 0;
         margin: 0;
-        border-radius: 4px;
+        border-radius: var(--ui-radius-small);
+        background: none !important;
+        color: var(--page-muted) !important;
+        font-size: 1.05rem;
 
-        &:hover { background: var(--page-surface) !important; }
+        &:hover {
+          background: var(--control-hover) !important;
+          color: var(--page-text) !important;
+        }
+
+        &.delete:hover,
+        &.flag { color: var(--ui-bad) !important; }
+
         &:focus-visible {
           outline: 2px solid var(--page-accent);
-          outline-offset: 3px;
+          outline-offset: -2px;
         }
       }
     }
 
     @media (max-width: 500px) {
       .comment {
-        column-gap: 10px;
-        padding: 20px 0;
+        padding: 14px;
 
-        time {
-          flex-basis: 100%;
-          margin-left: 0;
+        button.icon {
+          width: 44px;
+          height: 44px;
         }
-
-        .comment-author-reply { padding-left: 12px; }
       }
+    }
+  }
+
+  .plugin-orders {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-gap);
+  }
+
+  // One order per card on phones, instead of columns that don't fit.
+  .plugin-orders table {
+    @include stacked-rows('date amount' 'package status' 'provider provider');
+
+    @media (max-width: 600px) {
+      td:nth-child(1) { grid-area: date; }
+      td:nth-child(2) { grid-area: package; }
+      td:nth-child(3) { grid-area: provider; }
+      td:nth-child(4) { grid-area: amount; }
+      td:nth-child(5) { grid-area: status; }
+      td:is(:nth-child(4), :nth-child(5)) { text-align: right; }
+      td:is(:nth-child(2), :nth-child(3)) { color: var(--page-muted); }
+    }
+  }
+
+  .plugin-orders-period {
+    display: flex;
+    gap: 8px;
+
+    select {
+      margin: 0;
     }
   }
 
   .order-status {
     &.pending {
-      color: #f5bd60;
+      color: var(--ui-warning);
     }
 
     &.completed {
-      color: green;
+      color: var(--ui-good);
     }
 
     &.cancelled {
-      color: red;
+      color: var(--ui-bad);
     }
   }
 

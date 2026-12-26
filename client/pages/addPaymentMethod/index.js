@@ -72,10 +72,10 @@ export default async function AddPaymentMethod({ mode } = {}) {
 
   const content = (
     <section id='add-payment-method'>
-      <header className='page-head'>
+      <div className='page-head'>
         <h1>Add payment method</h1>
         <p>Choose how you want to receive your earnings. Payouts start once you have earned ₹{options.threshold.toLocaleString('en-IN')} or more.</p>
-      </header>
+      </div>
 
       <AjaxForm
         ref={form}
@@ -210,10 +210,10 @@ export default async function AddPaymentMethod({ mode } = {}) {
 function LimitReached({ limit }) {
   return (
     <section id='add-payment-method'>
-      <header className='page-head'>
+      <div className='page-head'>
         <h1>Add payment method</h1>
         <p>You already have {limit} payment methods, which is the maximum. Delete one from your profile to add another.</p>
-      </header>
+      </div>
       <div className='form-actions'>
         <a className='cancel' href='/profile'>
           Go to profile

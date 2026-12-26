@@ -1,14 +1,19 @@
+@use '../../mixins' as *;
+
 #pro-page {
-  --pro-accent: #f59e0b;
-  --page-accent: var(--pro-accent);
+  --pro-accent: var(--amber);
+  // For rings and lines; texts and icons use `--pro-accent`, which is darker in the light theme.
+  --page-accent: #f59e0b;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 24px 64px;
   align-items: center;
   box-sizing: border-box;
+  // In the middle of the window if it is taller than the content.
+  min-height: calc(100svh - var(--header-height) - var(--announcement-height));
   max-width: 1000px;
   margin: 0 auto;
-  padding: 48px 24px;
+  padding: var(--page-top) 24px 48px;
   color: var(--page-text);
 
   .pro-column {
@@ -16,11 +21,10 @@
   }
 
   h1 {
-    margin: 0 0 20px;
-    font-size: clamp(2rem, 5vw, 2.8rem);
-    font-weight: 600;
-    line-height: 1.1;
-    letter-spacing: -0.03em;
+    @include page-title;
+
+    margin-bottom: 20px;
+    // Above the icons, which are centred.
     text-align: center;
   }
 
@@ -181,7 +185,7 @@
       var(--mock-body) 36% 60%,
       var(--mock-active) 60%
     );
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
+    box-shadow: 0 0 0 1px rgb(var(--ink) / 0.16);
     pointer-events: none;
   }
 
@@ -224,7 +228,7 @@
     font-weight: 700;
     text-decoration: none;
     color: #000;
-    background: linear-gradient(135deg, #f59e0b, #f97316);
+    background: #f59e0b;
     cursor: pointer;
     transition: filter 200ms, transform 120ms;
 
@@ -274,7 +278,7 @@
     font: inherit;
     font-size: 0.85rem;
     font-weight: 600;
-    color: orangered;
+    color: var(--ui-bad);
     background: transparent;
     cursor: pointer;
 
@@ -321,6 +325,7 @@
 
   @media (max-width: 560px), (max-width: 760px) and (orientation: portrait) {
     display: block;
+    min-height: 0;
     padding: 24px 20px 32px;
 
     // Without a box here, the checkout can stick for the length of the page.
@@ -368,7 +373,7 @@
       z-index: 1;
       bottom: 0;
       padding: 4px 0 14px;
-      background: #12141a;
+      background: var(--page-background);
 
       &::before {
         content: '';
@@ -377,7 +382,7 @@
         bottom: 100%;
         left: 0;
         height: 16px;
-        background: linear-gradient(to top, #12141a, transparent);
+        background: linear-gradient(to top, var(--page-background), transparent);
         pointer-events: none;
       }
     }

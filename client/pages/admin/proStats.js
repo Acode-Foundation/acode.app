@@ -1,9 +1,10 @@
 import createRefreshButton from 'components/refreshButton';
-import createBoard from './board';
-import Card from './card';
-import { dailyCountConfig } from './charts';
+import { Panel } from 'components/ui';
+import createBoard from 'components/ui/board';
+import Card from 'components/ui/card';
+import { dailyCountConfig } from 'components/ui/charts';
+import { BOARDS } from 'components/ui/skeleton';
 import watchLive from './live';
-import { Panel } from './ui';
 
 const STEPS = [
   { key: 'view', title: 'Opened the page', icon: 'person' },
@@ -20,7 +21,7 @@ const LABELS = {
 };
 
 export default function ProStats({ signal }) {
-  const board = createBoard({ signal, layout: { wideMin: 260, wideMax: 3, panelMin: 460 } });
+  const board = createBoard({ signal, layout: { wideMin: 260, wideMax: 3, panelMin: 460 }, skeleton: BOARDS.subscriptions });
   const { root } = board;
   let ready = false;
   const refresh = createRefreshButton({ label: 'Refresh subscriptions', onRefresh: load, signal });

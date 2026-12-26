@@ -1,41 +1,62 @@
+@use '../../mixins' as *;
+
 #earnings {
-  .payments {
-    width: 100%;
+  @include page(1120px);
 
-    td,
-    th {
-      width: fit-content;
-    }
-
-    .amount {
-      white-space: nowrap;
-    }
-
-    .download {
-      background-color: transparent;
-    }
-
-    .payment-method > div {
-      display: flex;
-      width: 100%;
-      height: calc(100% + 20px);
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      box-sizing: border-box;
-    }
+  select {
+    margin: 0;
   }
 
   .info {
-    tr > :first-child {
-      width: 28%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: var(--ui-gap);
+    margin-bottom: var(--ui-gap);
+  }
+
+  .payments table {
+    @include stacked-rows('amount status' 'method receipt' 'date receipt');
+
+    @media (max-width: 600px) {
+      td:nth-child(1) { grid-area: date; }
+      td:nth-child(2) { grid-area: amount; }
+      td:nth-child(3) { grid-area: method; }
+      td:nth-child(4) { grid-area: status; }
+      td:nth-child(5) { grid-area: receipt; }
+      td:is(:nth-child(4), :nth-child(5)) { justify-self: end; }
+      td:is(:nth-child(1), :nth-child(3)) { color: var(--page-muted); }
+      td:nth-child(2) { font-weight: 600; }
     }
   }
 
-  .mini-info {
-    td,
-    th {
-      width: fit-content;
-    }
+  .period {
+    display: flex;
+    gap: 6px;
+  }
+
+  .amount-large {
+    font-size: 1.9rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  .panel-note a {
+    margin: 0;
+    font-size: inherit;
+  }
+
+  .amount {
+    white-space: nowrap;
+  }
+
+  .payment-method > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  .status {
+    text-transform: capitalize;
   }
 }

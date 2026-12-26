@@ -5,7 +5,11 @@ import { transformFromAstSync, transformSync, types } from '@babel/core';
 import tag from 'html-tag-js';
 import { safeSponsorWebsite } from '../../shared/sponsorWebsite';
 
-const cards = ['sponsors', 'home'].map((page) => {
+const cards = [
+  ['sponsors', 'SponsorCard'],
+  ['sponsors', 'PreviousSponsor'],
+  ['home', 'renderSponsorCard'],
+].map(([page, component]) => {
   const { ast } = transformSync(fs.readFileSync(`client/pages/${page}/index.js`, 'utf8'), {
     ast: true,
     code: false,
@@ -13,13 +17,16 @@ const cards = ['sponsors', 'home'].map((page) => {
     babelrc: false,
     plugins: ['html-tag-js/jsx/syntax-parser.js'],
   });
-  const declarations = ast.program.body.filter((node) => ['renderSponsorCard', 'ensureAbsoluteUrl'].includes(node.id?.name));
+  // The components of the page and what they use, without its imports.
+  const declarations = ast.program.body.filter(
+    (node) => node.type === 'FunctionDeclaration' || node.declarations?.every(({ id }) => id.name.startsWith('WITH_')),
+  );
   const { code } = transformFromAstSync(types.file(types.program(declarations)), undefined, {
     configFile: false,
     babelrc: false,
     plugins: ['html-tag-js/jsx/jsx-to-tag.js'],
   });
-  return [page, vm.runInNewContext(`${code}\nrenderSponsorCard`, { tag, safeSponsorWebsite })];
+  return [`${page} ${component}`, vm.runInNewContext(`${code}\n${component}`, { tag, safeSponsorWebsite })];
 });
 
 it.each([
@@ -61,7 +68,7 @@ it('handles repeated-dot input without a host-port match', () => {
   expect(safeSponsorWebsite(value)).toBe(new URL(`https://${value}`).href);
 });
 
-it.each(cards)('never renders unsafe stored website links on %s cards', (_page, render) => {
+it.each(cards)('never renders unsafe stored website links in %s', (_page, render) => {
   for (const website of [
     'javascript:alert(1)',
     'java\tscript:alert(1)',

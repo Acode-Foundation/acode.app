@@ -386,7 +386,7 @@ export default async function BuyButton({ pluginId, user, onPurchaseComplete }) 
     buttonTextRef.el.textContent = 'Processing...';
 
     const handleSuccess = () => {
-      buttonTextRef.el.textContent = 'Purchased ✓';
+      buttonTextRef.el.textContent = 'Purchased';
       buttonRef.el.disabled = true;
       if (onPurchaseComplete) onPurchaseComplete();
     };

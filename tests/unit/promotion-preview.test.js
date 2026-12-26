@@ -140,28 +140,29 @@ it('toggles additional mobile analytics without hiding sources or making request
   expect(writes()).toHaveLength(0);
 });
 
-it('compares impressions with clicks on one line chart and toggles each line', async () => {
+it('shows clicks, or impressions once they are chosen, but never both in one chart', async () => {
   const chart = () => Chart.getChart(root.querySelector('.promotion-card canvas'));
-  const first = chart();
-  expect(first.config.type).toBe('line');
-  expect(first.config.data.datasets.map(({ label, data }) => [label, data])).toEqual([
-    ['Impressions', [null, 30]],
-    ['Clicks', [4, 5]],
-  ]);
+  const lines = () => chart().config.data.datasets.map(({ label, data }) => [label, data]);
+  const pressed = () => [...root.querySelectorAll('[data-metric][aria-pressed=true]')].map(({ dataset }) => dataset.metric);
+  const columns = () => [...root.querySelectorAll('.promotion-card .promotion-breakdowns table')].map((table) => table.rows[0].cells[1].textContent);
+  expect(chart().config.type).toBe('line');
+  expect(lines()).toEqual([['Clicks', [4, 5]]]);
+  expect(pressed()).toEqual(['clicks']);
+  expect(columns()).toEqual(['Clicks', 'Clicks', 'Clicks']);
   // Only the day on which impressions were counted: 5 of 30.
   expect(root.querySelector('.promotion-card .promotion-rate strong').textContent).toBe('16.7%');
   expect(root.querySelector('.promotion-card').textContent).not.toContain('Requests');
-  const impressions = () => root.querySelector('[data-metric=impressions]');
-  expect(impressions().getAttribute('aria-pressed')).toBe('true');
-  impressions().click();
-  expect(impressions().getAttribute('aria-pressed')).toBe('false');
-  expect(first.setDatasetVisibility).toHaveBeenCalledWith(0, false);
+  root.querySelector('[data-metric=impressions]').click();
+  expect(pressed()).toEqual(['impressions']);
+  expect(columns()).toEqual(['Impressions', 'Impressions', 'Impressions']);
+  expect(root.querySelector('.promotion-card .promotion-chart-caption').textContent).toBe('Impressions per day · UTC');
+  const first = chart();
   root.refreshButton.click();
   await vi.waitFor(() => expect(chart()).not.toBe(first));
   expect(Chart.count()).toBe(2);
-  expect(chart().config.data.datasets.map(({ hidden }) => hidden)).toEqual([true, false]);
-  impressions().click();
-  expect(chart().setDatasetVisibility).toHaveBeenCalledWith(0, true);
+  expect(lines()).toEqual([['Impressions', [null, 30]]]);
+  root.querySelector('[data-metric=clicks]').click();
+  expect(pressed()).toEqual(['clicks']);
   lifecycle.abort();
   expect(Chart.count()).toBe(0);
 });
@@ -315,7 +316,7 @@ it('shows pushed counts in place without closing an editor or losing its text', 
   expect(root.querySelector('[data-metric=impressions] strong').textContent).toBe('31');
   expect(root.querySelector('.promotion-requests strong').textContent).toBe('451');
   expect(Chart.getChart(root.querySelector('.promotion-card canvas'))).toBe(chart);
-  expect(chart.data.datasets.map(({ data }) => data)).toEqual([[31], [10]]);
+  expect(chart.data.datasets.map(({ data }) => data)).toEqual([[10]]);
   expect(document.activeElement).toBe(input);
   expect(input.value).toBe('Unsaved title');
   click('Cancel');

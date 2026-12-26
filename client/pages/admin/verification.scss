@@ -3,7 +3,7 @@
   --signal-reach: #3499fe;
   --signal-momentum: #22d3ee;
   --signal-quality: #34d399;
-  --signal-portfolio: #a78bfa;
+  --signal-portfolio: #d0a98f;
   --signal-maintenance: #fbbf24;
   --signal-engagement: #f472b6;
   --signal-profile: #94a3b8;
@@ -85,7 +85,7 @@
     }
 
     .icon.verified {
-      color: #39f;
+      color: var(--page-accent);
     }
   }
 

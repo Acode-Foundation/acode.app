@@ -1,3 +1,5 @@
+import { isLight, onThemeChange } from './theme';
+
 class Particle {
   /** * @param {HTMLCanvasElement} canvas
    * @param {HTMLCanvasElement} canvas
@@ -76,6 +78,10 @@ export default function background(canvas) {
   let wasConnected = false;
 
   init();
+  const stop = onThemeChange(() => {
+    if (canvas.isConnected) init();
+    else stop();
+  });
 
   window.addEventListener('resize', () => {
     canvas.width = window.innerWidth * 2;
@@ -89,15 +95,8 @@ export default function background(canvas) {
 
     particles = [];
 
-    // Dramatic color palette: electric blues, cyans, and deep purples
-    const colors = [
-      '#00d4ff', // Electric cyan
-      '#0099ff', // Bright blue
-      '#3366ff', // Deep blue
-      '#6b5bff', // Purple-blue
-      '#00ffcc', // Aqua
-      '#1a8fff', // Ocean blue
-    ];
+    // Neutral, like the rest of the page.
+    const colors = isLight() ? ['#8b8b92', '#a9a9af', '#c4c4c9'] : ['#ffffff', '#d9d9dc', '#a6a6aa'];
 
     for (let i = 0; i < numParticles; ++i) {
       const r = Math.random() * 2.5 + 1.5; // Slightly larger particles
@@ -144,7 +143,7 @@ export default function background(canvas) {
           // Create gradient line from p1 to p2
           const gradient = ctx.createLinearGradient(p1.x, p1.y, p2.x, p2.y);
           gradient.addColorStop(0, p1.color);
-          gradient.addColorStop(0.5, '#00aaff'); // Electric blue middle
+          gradient.addColorStop(0.5, isLight() ? '#b5b5ba' : '#6e6e73');
           gradient.addColorStop(1, p2.color);
 
           ctx.strokeStyle = gradient;

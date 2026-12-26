@@ -13,9 +13,9 @@ export default async function AboutUs() {
 
   return (
     <section id='about-us'>
-      <div className='hero'>
-        <h1>About Us</h1>
-        <p className='subtitle'>The code editor built for mobile developers.</p>
+      <div className='page-head'>
+        <h1>About us</h1>
+        <p>The code editor built for mobile developers.</p>
       </div>
 
       <div className='about-section'>
@@ -32,8 +32,8 @@ export default async function AboutUs() {
         <span className='section-label'>The Company</span>
         <h2>Foxbiz Software</h2>
         <p className='section-body'>
-          <strong style='color: #ffffff'>Foxbiz Software Pvt. Ltd.</strong> is the company behind Acode. We build developer tools for coding on mobile
-          devices, including Android, iPhone, and iPad.
+          <strong>Foxbiz Software Pvt. Ltd.</strong> is the company behind Acode. We build developer tools for coding on mobile devices, including
+          Android, iPhone, and iPad.
         </p>
       </div>
 

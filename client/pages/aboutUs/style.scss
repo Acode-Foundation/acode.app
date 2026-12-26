@@ -1,19 +1,10 @@
+@use '../../mixins' as *;
+
 @use '../../informationPage' as info;
 
 #about-us {
-  @include info.page(790px);
+  @include info.page;
   @include info.links;
-
-  .hero {
-    margin-bottom: 36px;
-
-    h1 { @include info.title; }
-
-    .subtitle {
-      @include info.copy;
-      margin: 0;
-    }
-  }
 
   .about-section {
     margin-bottom: 36px;
@@ -49,9 +40,9 @@
     display: flex;
     gap: 16px;
     padding: 20px;
-    background: var(--page-surface);
+    @include glass-card;
     border: 1px solid var(--page-line);
-    border-radius: 12px;
+    border-radius: var(--ui-radius);
     margin: 0;
     text-decoration: none;
     cursor: pointer;
@@ -67,17 +58,17 @@
       inset: 0;
       border-radius: 12px;
       background: radial-gradient(circle at top right,
-          rgba(52, 153, 254, 0.06),
+          rgb(var(--ink) / 0.05),
           transparent 60%);
       opacity: 0;
       transition: opacity 0.4s ease;
     }
 
     &:hover {
-      background: rgba(255, 255, 255, 0.06);
-      border-color: rgba(52, 153, 254, 0.2);
+      background: rgb(var(--ink) / 0.06);
+      border-color: rgb(var(--ink) / 0.14);
       transform: translateY(-2px);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 12px 32px rgb(0 0 0 / calc(0.35 * var(--shade)));
       z-index: 2;
 
       &::before {
@@ -86,7 +77,7 @@
 
       .team-avatar {
         transform: scale(1.05);
-        box-shadow: 0 0 0 3px rgba(52, 153, 254, 0.3);
+        box-shadow: 0 0 0 3px rgb(var(--ink) / 0.21);
       }
     }
 
@@ -114,7 +105,7 @@
       font-family: inherit;
       font-size: 1rem;
       font-weight: 600;
-      color: #ffffff;
+      color: var(--page-text);
       margin: 0;
       line-height: 1.2;
     }
@@ -127,7 +118,7 @@
 
     .team-bio {
       font-size: 0.9rem;
-      color: #c5cad4;
+      color: var(--page-muted);
       line-height: 1.5;
       margin: 4px 0 2px;
     }
@@ -152,9 +143,9 @@
         width: 28px;
         height: 28px;
         border-radius: 8px;
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        color: #c5cad4;
+        @include glass-control;
+        border: 1px solid rgb(var(--ink) / 0.08);
+        color: var(--page-muted);
         text-decoration: none;
         transition: all 0.2s ease;
         margin: 0;
@@ -165,9 +156,9 @@
         }
 
         &:hover {
-          background: rgba(52, 153, 254, 0.12);
-          border-color: rgba(52, 153, 254, 0.25);
-          color: #3499fe;
+          background: rgb(var(--ink) / 0.08);
+          border-color: rgb(var(--ink) / 0.17);
+          color: var(--page-accent);
         }
       }
     }
@@ -177,8 +168,8 @@
     cursor: default;
 
     &:hover {
-      background: var(--page-surface);
-      border-color: rgba(255, 255, 255, 0.07);
+      @include glass-card;
+      border-color: rgb(var(--ink) / 0.07);
       transform: none;
       box-shadow: none;
       z-index: auto;
@@ -192,7 +183,7 @@
       width: 56px;
       height: 56px;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.05);
+      background: rgb(var(--ink) / 0.05);
       flex-shrink: 0;
       animation: shimmer 1.5s ease-in-out infinite;
     }
@@ -200,7 +191,7 @@
     .name-placeholder {
       width: 65%;
       height: 14px;
-      background: rgba(255, 255, 255, 0.05);
+      background: rgb(var(--ink) / 0.05);
       border-radius: 4px;
       margin-top: 6px;
       animation: shimmer 1.5s ease-in-out infinite;
@@ -209,7 +200,7 @@
     .bio-placeholder {
       width: 85%;
       height: 12px;
-      background: rgba(255, 255, 255, 0.04);
+      background: rgb(var(--ink) / 0.04);
       border-radius: 4px;
       margin-top: 8px;
       animation: shimmer 1.5s ease-in-out infinite;
@@ -238,7 +229,7 @@
     font-size: 0.95rem;
 
     a {
-      color: #3499fe;
+      color: var(--page-accent);
       text-decoration: none;
       font-weight: 500;
 
