@@ -19,9 +19,14 @@ let alert;
 let location;
 let user;
 let history;
+let page;
+let dashboard;
+const Dashboard = vi.fn();
 
 beforeEach(() => {
   alert = vi.fn();
+  page = new AbortController();
+  dashboard = { error: 'No dashboard' };
   location = new URL('https://acode.app/profile?linked=apple&tab=owned#account');
   user = { id: 7, name: 'Example User', apple_id: true, github_id: true, google_id: true };
   history = { state: { retained: true }, replaceState: vi.fn() };
@@ -59,6 +64,17 @@ it('does not show success for an unlinked account or someone else’s profile', 
   user.apple_id = true;
   await profile()({ userId: 8 });
   expect(alert).not.toHaveBeenCalled();
+});
+
+it('builds the dashboard only while the profile is open', async () => {
+  dashboard = { plugins: [{ id: 'demo' }], totals: { plugins: 1 } };
+  const root = await profile()({});
+  const { tagName: ProfileTabs } = find(root, ({ tagName }) => tagName?.name === 'ProfileTabs');
+  const { content } = ProfileTabs().tabs.find(({ id }) => id === 'dashboard');
+  expect(await content()).toMatchObject({ tagName: Dashboard, signal: page.signal });
+  const late = content();
+  page.abort();
+  expect(await late).toBeUndefined();
 });
 
 it('renders the success logo, check and Done button while retaining ordinary dialog defaults', () => {
@@ -99,7 +115,9 @@ function profile() {
     'lib/appSource': { isIOSSource: () => false },
     'lib/helpers': { getLoggedInUser: async () => user, gravatar: () => '/avatar.svg', showLoading: vi.fn(), hideLoading: vi.fn() },
     'lib/pageMetadata': { beginProfileMetadataRequest: vi.fn(), applyProfileMetadata: vi.fn() },
+    'lib/pageSignal': () => page.signal,
     'lib/Router': { loadUrl: vi.fn() },
+    './dashboard': { __esModule: true, default: Dashboard },
     './pluginManager': vi.fn(),
     './transferRequests': vi.fn(),
   });
@@ -119,7 +137,7 @@ function load(file, dependencies) {
     fetch: async (url) => ({
       json: async () => {
         if (url.startsWith('/api/user/payment-methods')) return [];
-        if (url.startsWith('/api/user/dashboard')) return { error: 'No dashboard' };
+        if (url.startsWith('/api/user/dashboard')) return dashboard;
         return { id: 8, name: 'Other User' };
       },
     }),

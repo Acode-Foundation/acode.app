@@ -216,9 +216,9 @@ export function ScanDetails({ scan }) {
   const failed = scan.recommendation === 'error';
   const risk = failed ? 'unknown' : scan.risk || 'none';
   const newFindings = groupFindings(scan.newFindings);
-  // New ones are listed first, and only once.
-  const isNew = new Set(newFindings.map(ruleOf));
-  const findings = groupFindings(scan.findings).filter((finding) => !isNew.has(ruleOf(finding)));
+  // New ones are listed first, and only once. The same rule can also match in places that were there before.
+  const isNew = new Set((scan.newFindings || []).map(placeOf));
+  const findings = groupFindings(scan.findings?.filter((finding) => !isNew.has(placeOf(finding))));
   return (
     <div className='scan-details'>
       <Facts
@@ -295,6 +295,10 @@ function groupFindings(findings = []) {
 
 function ruleOf({ id, severity, message }) {
   return [id, severity, message].join('|');
+}
+
+function placeOf({ file, line, evidence, ...finding }) {
+  return [ruleOf(finding), file, line, evidence].join('|');
 }
 
 function FindingList({ findings }) {

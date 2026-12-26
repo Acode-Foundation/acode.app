@@ -76,14 +76,14 @@ function mount(fetch) {
   for (const name of ['html-tag-js/ref', 'html-tag-js/reactive']) dependencies[name] = evaluate(fs.readFileSync(require.resolve(name), 'utf8'));
   for (const file of ['components/MonthSelect.js', 'components/YearSelect.js', 'lib/formatNumber.js'])
     dependencies[file.slice(0, -3)] = evaluate(compiled.get(file));
-  dependencies['lib/pageSignal'] = () => new dom.window.AbortController().signal;
   for (const name of uiFiles) {
     const loaded = evaluate(compiled.get(`components/ui/${name}.js`));
     const path = name === 'index' ? '' : `/${name}`;
     dependencies[`components/ui${path}`] = loaded;
     dependencies[`.${path}`] = loaded;
   }
-  return { render: (file, props) => evaluate(compiled.get(file)).default(props), charts };
+  const { signal } = new dom.window.AbortController();
+  return { render: (file, props) => evaluate(compiled.get(file)).default({ signal, ...props }), charts };
 }
 
 const reply = (body, status = 200) => ({ status, json: async () => body });

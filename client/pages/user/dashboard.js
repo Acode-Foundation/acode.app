@@ -4,7 +4,6 @@ import Card from 'components/ui/card';
 import { dailyCountConfig, monthlyAmountsConfig } from 'components/ui/charts';
 import { skeletonLine } from 'components/ui/skeleton';
 import { formatExactNumber } from 'lib/formatNumber';
-import pageSignal from 'lib/pageSignal';
 import { themeColor } from 'lib/theme';
 import moment from 'moment';
 
@@ -21,12 +20,13 @@ const STATUS_LABELS = { 0: ['Pending', 'warning'], 2: ['Rejected', 'bad'] };
 /**
  * Developer dashboard tab shown on the profile page to the owner (and admins). It is a board like those of the admin panel.
  * @param {object} props
+ * @param {AbortSignal} props.signal Aborted when another page opens
  * @param {object} props.user Profile user
  * @param {object} props.stats Response of `/api/user/dashboard`
  * @param {HTMLElement} props.paymentMethods Payment methods list element
  */
-export default function DeveloperDashboard({ user, stats, paymentMethods }) {
-  const board = createBoard({ signal: pageSignal() });
+export default function DeveloperDashboard({ signal, user, stats, paymentMethods }) {
+  const board = createBoard({ signal });
   const { totals } = stats;
   const daily = (stats.history?.daily || stats.daily).map(({ date, count }) => ({ day: date, count }));
   const monthly = stats.history?.monthly || stats.monthly;

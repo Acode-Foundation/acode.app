@@ -10,6 +10,7 @@ import Ref from 'html-tag-js/ref';
 import { isIOSSource } from 'lib/appSource';
 import { getLoggedInUser, gravatar, hideLoading, showLoading, withRedirect } from 'lib/helpers';
 import { applyProfileMetadata, beginProfileMetadataRequest } from 'lib/pageMetadata';
+import pageSignal from 'lib/pageSignal';
 import Router from 'lib/Router';
 import { PAYMENT_METHOD_ICONS, PAYMENT_METHOD_LABELS, PAYMENT_METHOD_LIMIT } from '../../../shared/paymentMethods';
 import { safeSponsorWebsite } from '../../../shared/sponsorWebsite';
@@ -18,6 +19,8 @@ import TransferRequests from './transferRequests';
 
 export default async function User({ userId }) {
   const profileMetadataRequest = beginProfileMetadataRequest();
+  // From the start: later, it would miss that someone left while something loaded.
+  const signal = pageSignal();
   const loggedInUser = await getLoggedInUser();
   /** @type {import('lib/helpers').User} */
   let user = null;
@@ -174,7 +177,8 @@ export default async function User({ userId }) {
         content: async () => {
           // Most visitors have no dashboard, so its charts are loaded only here.
           const { default: DeveloperDashboard } = await import('./dashboard');
-          return <DeveloperDashboard user={user} stats={stats} paymentMethods={paymentMethodsList} />;
+          if (signal.aborted) return;
+          return <DeveloperDashboard signal={signal} user={user} stats={stats} paymentMethods={paymentMethodsList} />;
         },
       },
       {
