@@ -169,8 +169,13 @@ function pluginPage(path, detail) {
 function ownProfile() {
   const tabs = knownProfileTabs();
   const active = tabs.some(({ id }) => id === query('tab')) ? query('tab') : tabs[0].id;
-  const contents = { dashboard: () => board(BOARDS.profile), plugins: () => block([760, 1200]), owned: () => skeletonPlugins(6) };
-  return sidePage({ label: 'Profile sections', tabs, active, content: [profile([140, 148]), contents[active]()] });
+  return sidePage({ label: 'Profile sections', tabs, active, content: [profile([140, 148]), profileContent(active)] });
+}
+
+function profileContent(tab) {
+  if (tab === 'dashboard') return board(BOARDS.profile);
+  if (tab === 'plugins') return block([760, 1200]);
+  return skeletonPlugins(6);
 }
 
 function policy(title) {
