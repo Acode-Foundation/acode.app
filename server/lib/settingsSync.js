@@ -16,7 +16,7 @@ function read(userId) {
 
 /**
  * Applies the changes a device made to the revision it knows. If that isn't the current one, nothing is saved and the
- * current settings are returned, for the device to merge.
+ * current settings are returned, so that the device can ask which ones to keep.
  * @param {number} userId
  * @param {number} baseRevision
  * @param {object} changes see `applyChanges`

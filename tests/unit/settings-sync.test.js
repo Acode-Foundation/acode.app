@@ -215,6 +215,25 @@ describe('sync', () => {
 });
 
 describe('earlier versions', () => {
+  it('keeps the first upload even if it is replaced right away', async () => {
+    const first = (await save(0, { tabSize: 4 })).body.revision;
+    await save(first, { tabSize: 2 });
+    expect((await request('GET', '/history')).body.versions.map(({ revision }) => revision)).toEqual([first]);
+    expect((await request('GET', `/history/${first}`)).body.data.settings).toEqual({ tabSize: 4 });
+  });
+
+  it('keeps versions while settings change all the time, but at most one in 10 minutes', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    const start = Date.now();
+    let revision = 0;
+    for (let i = 0; i <= 10; i++) {
+      clock.mockReturnValue(start + i * 4 * MINUTE);
+      revision = (await save(revision, { tabSize: i })).body.revision;
+    }
+    const { versions } = (await request('GET', '/history')).body;
+    expect(versions.map((version) => (version.revision - start) / MINUTE)).toEqual([36, 24, 12, 0]);
+  });
+
   it('keeps settled versions, but not every step of a change', async () => {
     const clock = vi.spyOn(Date, 'now');
     const start = Date.now();
@@ -225,12 +244,16 @@ describe('earlier versions', () => {
     at(30);
     const reset = (await save(first, { tabSize: 2 })).body.revision;
     at(31);
-    await save(reset, { tabSize: 3 });
+    const step = (await save(reset, { tabSize: 3 })).body.revision;
+    at(32);
+    const last = (await save(step, { tabSize: 5 })).body.revision;
+    at(60);
+    await save(last, { tabSize: 6 });
 
     const { versions } = (await request('GET', '/history')).body;
-    expect(versions).toEqual([{ revision: first, savedAt: new Date(first).toISOString() }]);
+    expect(versions).toEqual([last, reset, first].map((revision) => ({ revision, savedAt: new Date(revision).toISOString() })));
     expect((await request('GET', `/history/${first}`)).body).toEqual({ revision: first, data: { settings: { tabSize: 4 }, keyBindings: {} } });
-    for (const missing of [reset, 'abc', '-1']) expect((await request('GET', `/history/${missing}`)).status).toBe(404);
+    for (const missing of [step, 'abc', '-1']) expect((await request('GET', `/history/${missing}`)).status).toBe(404);
   });
 
   it('keeps only the newest ones, and deletes them with the settings', async () => {

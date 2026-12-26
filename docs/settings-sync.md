@@ -9,7 +9,7 @@ Keeps a copy of a Pro user's Acode settings and key bindings on their account. T
 Each row names its dictionary. **Never change or remove a dictionary file**, or the settings stored with it can't be read. When the defaults have moved on, add the next number and raise `CURRENT_DICTIONARY` in `server/lib/settingsCodec.js`; rows move over when they are next written. An outdated dictionary only costs some bytes.
 
 - `user_settings`: the current document, one row per user. After a deletion only its revision stays, so that revisions never repeat
-- `user_settings_history`: up to 20 earlier versions. A version is kept if it was current for at least 10 minutes, so the steps of one change don't push out older versions
+- `user_settings_history`: up to 20 earlier versions. A version is kept if it was current for at least 10 minutes. Of those replaced sooner, one in 10 minutes is kept, so the steps of one change don't push out older versions
 
 Deleting an account deletes both. Losing Pro deletes nothing, it only stops the sync.
 
@@ -17,7 +17,7 @@ Deleting an account deletes both. Losing Pro deletes nothing, it only stops the 
 
 - The server doesn't know the settings. A key from a newer app version or a plugin is stored like any other.
 - Devices send only the keys that changed. A version that doesn't know a setting never mentions it, so it stays. Only `remove` deletes a key.
-- A write names the revision it is based on. If another device was faster, nothing is saved and the answer has the current document to merge.
+- A write names the revision it is based on. If another device was faster, nothing is saved and the answer has the current document, so that the user can choose.
 
 ## API
 
@@ -45,13 +45,17 @@ All requests need the session of the app (`x-auth-token`) and, except for `DELET
 
 ## What the app does
 
-1. Keep the last synced revision and document (the base).
-2. At start, `GET` with the known revision.
+An account has one app session, so signing in on another device signs the first one out. Two devices therefore rarely change settings at the same time, and the rules are simple: the newer settings win, and if both sides changed, the user decides.
+
+1. Keep the last synced revision and document (the base) for the signed-in account, and forget them on sign-out.
+2. At start, `GET` with the known revision. If the server has a newer one and nothing changed locally, apply its settings.
 3. When settings change, collect the changes for a few seconds and `PATCH` the keys that differ from the base.
-4. On new data or `409`, merge by key: take the server's value for keys that didn't change locally, keep the local value for those that did, and send these again with the new revision.
+4. If both sides changed (new data at start while local changes were not sent, or `409`), or a device without a base finds other settings on the server, ask the user whether to keep the settings of this device:
+   - **Keep**: `PATCH` the keys that differ from the received `data`, with the received revision. Leave keys that only the server has; this version of the app may not know them.
+   - **Don't keep**: apply the received settings.
 5. `data: null` for a known base means that the copy was deleted on another device: stop syncing instead of uploading it again.
 6. On `413`, show the setting named by `key`. Everything saved before stays.
-7. To go back to an earlier version, load it, apply it locally and let step 3 send the difference.
+7. To go back to an earlier version, load it, apply it locally and let step 3 send the difference. After "Keep" in step 4, the replaced settings are usually there too, unless another version was kept in the 10 minutes before them. After "Don't keep", the settings of this device are not, because they were never sent.
 
 ## Limits
 
