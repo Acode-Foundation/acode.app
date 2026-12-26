@@ -117,7 +117,8 @@ async function main() {
     if (ALLOWED_ORIGINS.has(origin)) {
       res.header('Access-Control-Allow-Origin', origin);
       res.header('Access-Control-Allow-Credentials', 'true');
-      res.header('Access-Control-Allow-Headers', 'Content-Type, x-auth-token, X-Requested-With');
+      res.header('Access-Control-Allow-Headers', 'Content-Type, x-auth-token, X-Requested-With, X-Build-Flavor');
+      res.header('Access-Control-Max-Age', '7200');
       res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     }
     if (_req.method === 'OPTIONS') {
