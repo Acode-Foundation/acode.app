@@ -53,7 +53,14 @@ beforeEach(() => {
     '../entities/entity': { execSql },
     '../entities/plugin': { ID: 'id', NAME: 'name', get: vi.fn().mockResolvedValue([{ name: 'Test plugin' }]) },
     '../entities/purchaseOrder': purchaseOrder,
-    '../entities/user': { ID: 'id', EMAIL: 'email', NAME: 'name', get: vi.fn().mockResolvedValue([{ email: 'test@example.com', name: 'Test' }]) },
+    '../entities/user': {
+      ID: 'id',
+      EMAIL: 'email',
+      NAME: 'name',
+      ROLE: 'role',
+      ROLE_DELETED: 'deleted',
+      get: vi.fn().mockResolvedValue([{ email: 'test@example.com', name: 'Test' }]),
+    },
     '../entities/razorpayOrder': razorpayOrder,
     '../entities/appConfig': {},
     '../entities/sponsor': {},
@@ -68,7 +75,7 @@ beforeEach(() => {
     '../lib/notifyRefund': vi.fn(),
     '../lib/notifyPurchase': vi.fn(),
     '../lib/sponsorImage': {},
-    '../lib/rateLimits': { sponsorOrderLimiter: vi.fn() },
+    '../lib/rateLimits': { sponsorOrderLimiter: vi.fn(), sponsorVerifyLimiter: vi.fn() },
     '../../shared/sponsorWebsite': {},
   };
   const module = { exports: {} };

@@ -20,7 +20,7 @@ const activateSponsor = require('../lib/activateSponsor');
 const notifyRefund = require('../lib/notifyRefund');
 const notifyPurchase = require('../lib/notifyPurchase');
 const { decodeSponsorImage } = require('../lib/sponsorImage');
-const { sponsorOrderLimiter } = require('../lib/rateLimits');
+const { sponsorOrderLimiter, sponsorVerifyLimiter } = require('../lib/rateLimits');
 const { safeSponsorWebsite } = require('../../shared/sponsorWebsite');
 
 const router = Router();
@@ -846,11 +846,9 @@ router.post('/webhook', async (req, res) => {
         if (!failedRzpOrder) break;
 
         const isSponsor = failedRzpOrder.product_type === RazorpayOrder.PRODUCT_SPONSOR;
-        // Sponsors may have no account, so write to the address in the form.
-        const [failedUser] = isSponsor
-          ? await Sponsor.get([Sponsor.EMAIL], [Sponsor.ORDER_ID, orderId])
-          : await User.get([User.EMAIL, User.NAME], [User.ID, failedRzpOrder.user_id]);
-        if (failedUser) {
+        const [failedUser] = await User.get([User.EMAIL, User.NAME, User.ROLE], [User.ID, failedRzpOrder.user_id]);
+        // Not to guests: nothing was paid, so the address in the form can be anyone's. They see the failure on the page.
+        if (failedUser && failedUser.role !== User.ROLE_DELETED) {
           let itemName = 'your purchase';
           if (failedRzpOrder.product_type === 'acode_pro') {
             itemName = 'Acode Pro';
@@ -864,8 +862,7 @@ router.post('/webhook', async (req, res) => {
           if (latest?.status !== RazorpayOrder.STATUS_FAILED) break;
           sendEmail(
             failedUser.email,
-            // Not the name in the form: nothing was paid, so anyone could have their text sent to someone else.
-            isSponsor ? 'there' : failedUser.name,
+            failedUser.name,
             'Your payment was not completed',
             `Your payment for <strong>${itemName}</strong> could not be completed. No charges were made. You can try again anytime from the ${isSponsor ? '<a href="https://acode.app/become-sponsor">sponsorship page</a>' : '<a href="https://acode.app/orders">Orders page</a>'}.<br><br>If you need help, reach out at <a href="https://acode.app/contact">acode.app/contact</a>.`,
           ).catch((err) => console.error('Failed to send payment failure email:', err));
@@ -1566,7 +1563,7 @@ router.post('/create-sponsor-order', sponsorOrderLimiter, async (req, res) => {
  * POST /api/razorpay/verify-sponsor
  * Body: { razorpay_order_id, razorpay_payment_id, razorpay_signature }
  */
-router.post('/verify-sponsor', async (req, res) => {
+router.post('/verify-sponsor', sponsorVerifyLimiter, async (req, res) => {
   try {
     // Works without an account: only Razorpay can sign a payment, and it gives the signature to who paid.
     const user = await getWebLoggedInUser(req);

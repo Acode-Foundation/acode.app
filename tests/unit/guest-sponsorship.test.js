@@ -50,7 +50,8 @@ beforeAll(async () => {
       fetchPayments: async (id) => ({ items: [{ id: `pay_${id}`, status: orders.get(id).status === 'paid' ? 'captured' : 'failed' }] }),
     },
   }));
-  stub('lib/rateLimits.js', { sponsorOrderLimiter: (_req, _res, next) => next() });
+  const unlimited = (_req, _res, next) => next();
+  stub('lib/rateLimits.js', { sponsorOrderLimiter: unlimited, sponsorVerifyLimiter: unlimited });
   db = load('lib/db.js');
   for (const name of ['user', 'plugin', 'login', 'sponsor', 'razorpayOrder', 'purchaseOrder']) load(`entities/${name}.js`);
   load('migrations/021_sponsor_purchase_integrity.js').up(db);
@@ -148,14 +149,19 @@ it('activates a guest whose browser closed before the payment was confirmed', as
   expect(sendEmail.mock.calls[0][0]).toBe(FORM.email);
 });
 
-it('tells a guest about a failed payment', async () => {
-  const { orderId } = await create();
+it('writes about a failed payment only to the account, never to the address in the form', async () => {
+  const guest = await create();
+  await event('payment.failed', guest.orderId);
+  expect(order(guest.orderId).status).toBe('failed');
+  expect(sendEmail).not.toHaveBeenCalled();
+
+  const { orderId } = await create({}, 101);
   await event('payment.failed', orderId);
-  expect(order(orderId).status).toBe('failed');
+  const { email, name } = db.prepare('SELECT email, name FROM user WHERE id = 101').get();
+  expect(email).not.toBe(FORM.email);
   expect(sendEmail).toHaveBeenCalledOnce();
-  expect(sendEmail.mock.calls[0][0]).toBe(FORM.email);
+  expect(sendEmail.mock.calls[0].slice(0, 2)).toEqual([email, name]);
   expect(sendEmail.mock.calls[0][3]).toContain('/become-sponsor');
-  // Nothing was paid, so what was typed isn't sent to an address that may be someone else's.
   expect(JSON.stringify(sendEmail.mock.calls[0])).not.toContain(FORM.name);
 });
 
