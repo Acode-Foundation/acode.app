@@ -227,8 +227,10 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
 
     reader.onload = async () => {
       showLoading();
-      const zip = await jsZip.loadAsync(reader.result);
       try {
+        const zip = await jsZip.loadAsync(reader.result).catch(() => {
+          throw new Error('This file is not a valid zip. Please select your plugin as a .zip file.');
+        });
         const manifest = JSON.parse(await zip.file('plugin.json').async('string'));
         const iconFileFromManifest = manifest?.icon || 'icon.png';
         const icon = await zip.file(iconFileFromManifest)?.async('base64');
@@ -302,6 +304,8 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
       } catch (error) {
         console.error(error);
         errorText.value = error.message;
+        submitButton.el.disabled = true;
+        submitButton.el.ariaDisabled = true;
       }
       hideLoading();
     };
