@@ -30,13 +30,13 @@ it.each([
   expect(decoded.buffer.equals(buffer)).toBe(true);
 });
 
-it('stores other images, including SVG, as PNG', async () => {
-  const gif = await decodeSponsorImage(await dataUrl('image/gif', await image('gif')));
-  const svg = await decodeSponsorImage(
-    await dataUrl('image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><script>alert(1)</script></svg>')),
-  );
+it('stores other images, including SVG, as PNG, but only if they are allowed', async () => {
+  const gif = await dataUrl('image/gif', await image('gif'));
+  const svg = await dataUrl('image/png', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><script>alert(1)</script></svg>'));
 
-  for (const decoded of [gif, svg]) {
+  for (const upload of [gif, svg]) {
+    expect(await decodeSponsorImage(upload)).toBeNull();
+    const decoded = await decodeSponsorImage(upload, { anyFormat: true });
     expect(decoded.extension).toBe('png');
     expect((await sharp(decoded.buffer).metadata()).format).toBe('png');
   }
@@ -68,8 +68,41 @@ it.each(['png', 'jpeg'])('rejects a %s whose header reads fine but whose pixels 
   expect(await decodeSponsorImage(await dataUrl(`image/${format}`, full))).not.toBeNull();
 });
 
+it.each([
+  ['noise, which compresses badly', { channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 60 } }, 'jpeg', 1800],
+  ['a transparent PNG', { channels: 4, background: { r: 52, g: 153, b: 254, alpha: 0.4 } }, 'png', 3000],
+])('makes %s small enough to store', async (_name, create, format, size) => {
+  const upload = await sharp({ create: { width: size, height: size / 2, ...create } })
+    [format]()
+    .toBuffer();
+  const decoded = await decodeSponsorImage(await dataUrl(`image/${format}`, upload));
+  const stored = await sharp(decoded.buffer).metadata();
+
+  expect(decoded.extension).toBe('webp');
+  expect(decoded.buffer.length).toBeLessThanOrEqual(512 * 1024);
+  expect([stored.format, stored.width, stored.height]).toEqual(['webp', 1024, 512]);
+  expect(stored.hasAlpha).toBe(format === 'png');
+});
+
+it('keeps a photo upright when it is resized', async () => {
+  const photo = await sharp({ create: { ...pixel, width: 1600, height: 800 } })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  const { buffer } = await decodeSponsorImage(await dataUrl('image/jpeg', photo));
+  const { width, height } = await sharp(buffer).metadata();
+  expect([width, height]).toEqual([512, 1024]);
+});
+
+it('rejects a large image that is cut off', async () => {
+  const full = await sharp({ create: { width: 2000, height: 2000, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 30 } } })
+    .jpeg()
+    .toBuffer();
+  expect(await decodeSponsorImage(await dataUrl('image/jpeg', full.subarray(0, full.length / 2)))).toBeNull();
+});
+
 it('rejects images over the size limit', async () => {
-  expect(await decodeSponsorImage(await dataUrl('image/png', Buffer.alloc(1024 * 1024 + 1)))).toBeNull();
+  expect(await decodeSponsorImage(await dataUrl('image/png', Buffer.alloc(5 * 1024 * 1024 + 1)))).toBeNull();
 });
 
 it('writes stored logos under a random name with their real extension', async () => {

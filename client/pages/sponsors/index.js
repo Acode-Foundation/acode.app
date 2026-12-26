@@ -1,5 +1,5 @@
 import './style.scss';
-import { fetchSponsorMix } from 'lib/sponsors';
+import { fetchSponsorMix, sponsorInitials } from 'lib/sponsors';
 import getSponsorTiers, { TIER_ORDER } from 'lib/sponsorTiers';
 import { safeSponsorWebsite } from '../../../shared/sponsorWebsite';
 
@@ -13,8 +13,6 @@ export default async function Sponsors() {
   const active = sponsors.filter((sponsor) => !sponsor.expired);
   const previous = sponsors.filter((sponsor) => sponsor.expired);
   const known = TIER_ORDER.filter((tier) => tiers[tier]);
-  const isOpen = (tier) => !active.some((sponsor) => sponsor.tier === tier);
-  const openTiers = known.filter(isOpen);
 
   return (
     <section id='sponsors-page'>
@@ -24,7 +22,7 @@ export default async function Sponsors() {
       </div>
 
       {known
-        .filter((tier) => !isOpen(tier))
+        .filter((tier) => active.some((sponsor) => sponsor.tier === tier))
         .map((tier) => (
           <div className='sponsor-group'>
             <h2>
@@ -53,32 +51,23 @@ export default async function Sponsors() {
       )}
 
       <div className='sponsor-cta'>
-        <div className='sponsor-cta-head'>
-          <div className='card-head'>
-            <h2>Support Acode</h2>
-            <p>Sponsorships keep Acode free and open source. Sponsors are listed on this page.</p>
-          </div>
-          <a href='/become-sponsor' className='btn-become-sponsor'>
-            Become a sponsor
-            <span className='icon chevron_right' aria-hidden='true' />
-          </a>
+        <div className='card-head'>
+          <h2>Become a sponsor</h2>
+          <p>Pick a tier to keep Acode free and open source, and get listed on this page.</p>
         </div>
-        {openTiers.length > 0 && (
-          <div className='open-tiers'>
-            <h3>Pick a tier and get listed here</h3>
-            <ul>
-              {openTiers.map((tier) => (
-                <li>
-                  <a href={`/become-sponsor?tier=${tier}`} title={tiers[tier].description || ''}>
-                    <TierDot tier={tier} />
-                    <span>{tiers[tier].label}</span>
-                    <span className='open-tier-price'>{`${symbol}${String(tiers[tier].price).replace(/\.00$/, '')}`}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <ul className='tiers'>
+          {known.map((tier) => (
+            <li>
+              <a href={`/become-sponsor?tier=${tier}`} title={tiers[tier].description || ''}>
+                <span className='tier-name'>
+                  <TierDot tier={tier} />
+                  {tiers[tier].label}
+                </span>
+                <span className='tier-price'>{`${symbol}${String(tiers[tier].price).replace(/\.00$/, '')}`}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
@@ -120,12 +109,7 @@ function SponsorName({ name, url }) {
 
 function Logo({ name, image }) {
   if (image) return <img className='sponsor-logo' src={`/sponsor/image/${image}`} alt='' loading='lazy' />;
-  const initials = name
-    .split(/\s+/)
-    .map((word) => word[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+  const initials = sponsorInitials(name);
   return (
     <span className='sponsor-logo' aria-hidden='true'>
       {initials}

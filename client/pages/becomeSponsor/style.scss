@@ -3,555 +3,351 @@
 #become-sponsor-page {
   @include page(1120px);
 
-  .highlight {
-    background: linear-gradient(135deg, var(--amber), var(--amber-end));
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
+  form {
+    display: block;
+    max-width: none;
+    margin: 0;
   }
 
-  .section-heading {
-    margin: 0 0 20px;
+  h2 {
+    margin: 0;
     color: var(--page-text);
-    font-size: 1.3rem;
+    font-size: 1.1rem;
     font-weight: 600;
-    letter-spacing: -0.02em;
     text-align: left;
   }
 
-  .empty-state {
-    text-align: center;
-    color: var(--page-faint);
-    font-size: 1rem;
-    padding: 40px 0;
-  }
-
-  .sponsors-perks {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
+  .tiers-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 16px;
-    margin-bottom: 60px;
+    margin-bottom: 12px;
 
-    .perk-card {
-      @include glass-card;
-      border: 1px solid rgb(var(--ink) / 0.08);
-      border-radius: 16px;
-      padding: 28px 20px;
-      text-align: center;
-      transition: all 0.3s ease;
+    .currency-selector {
+      color: var(--page-muted);
+      font-size: 0.9rem;
+      white-space: nowrap;
+    }
+  }
 
-      &:hover {
-        border-color: rgba(245, 158, 11, 0.3);
-        transform: translateY(-4px);
-      }
+  // ── Tiers ───────────────────────────────────────────────────
+  .tiers {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
 
-      .perk-icon {
-        width: 48px;
-        height: 48px;
-        border-radius: 12px;
-        background: rgba(245, 158, 11, 0.1);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 16px;
-
-        .icon {
-          font-size: 1.3rem;
-          color: var(--amber);
-        }
-      }
-
-      h3 {
-        font-size: 0.95rem;
-        font-weight: 600;
-        margin-bottom: 8px;
-        color: var(--page-text);
-      }
-
-      p {
-        font-size: 0.8rem;
-        color: var(--page-muted);
-        line-height: 1.5;
-        margin: 0;
-      }
+    @media (max-width: 900px) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    @media screen and (max-width: 600px) {
-      grid-template-columns: 1fr;
+    @media (max-width: 480px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
-
-      .perk-card {
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr);
-        align-content: center;
-        text-align: left;
-        padding: 16px;
-        column-gap: 14px;
-
-        // Beside the title and the text.
-        .perk-icon {
-          grid-row: span 2;
-          align-self: center;
-          margin: 0;
-        }
-
-        h3 {
-          margin: 0 0 2px;
-        }
-      }
     }
   }
 
-  .sponsors-tiers {
-    margin-bottom: 60px;
+  .tier {
+    @include glass-control;
 
-    .tiers-grid {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    box-sizing: border-box;
+    padding: 12px 14px;
+    border: 1px solid var(--page-line);
+    border-radius: var(--ui-radius-button);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--control-hover);
+    }
+
+    &:has(:checked) {
+      border-color: #f59e0b;
+      background: linear-gradient(rgb(245 158 11 / 0.1) 0 100%), var(--control-background);
+      box-shadow: 0 0 0 1px #f59e0b, var(--control-shadow);
+    }
+
+    &:has(:focus-visible) {
+      outline: 2px solid var(--page-accent);
+      outline-offset: 2px;
+    }
+
+    // The whole card is the radio button.
+    input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+  }
+
+  .tier-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--page-muted);
+    font-size: 0.86rem;
+  }
+
+  .tier-price {
+    color: var(--page-text);
+    font-size: 1.15rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .tier-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+
+    &.tier-crystal { background: #2dd4bf; }
+    &.tier-bronze { background: #d97706; }
+    &.tier-silver { background: #c9cbd3; }
+    &.tier-gold { background: #ffd700; }
+    &.tier-platinum { background: #96a5aa; }
+    &.tier-titanium { background: #a5a498; }
+  }
+
+  // ── What it does, and the form ──────────────────────────────
+  .sponsor-columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 16px;
+
+    @media (max-width: 800px) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+  }
+
+  .support,
+  .details {
+    @include card;
+
+    padding: 24px;
+
+    @media (max-width: 600px) {
+      padding: 20px 16px;
+    }
+  }
+
+  .support {
+    color: var(--page-muted);
+    font-size: 0.92rem;
+    line-height: 1.55;
+
+    > .icon {
+      margin: 0 0 12px;
+      color: #f59e0b;
+      font-size: 1.75rem;
+    }
+
+    h2 {
+      font-size: 1.4rem;
+      letter-spacing: -0.03em;
+    }
+
+    h3 {
+      margin: 0 0 10px;
+      color: var(--page-text);
+      font-size: 0.92rem;
+      font-weight: 600;
+      text-align: left;
+    }
+
+    p {
+      margin: 8px 0 20px;
+    }
+
+    ul {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
     }
 
-    .tier-card {
-      @include glass-card;
-      border: 1px solid rgb(var(--ink) / 0.08);
-      border-radius: 16px;
-      padding: 28px 20px;
-      text-align: center;
-      transition: all 0.3s ease;
-      cursor: pointer;
-      position: relative;
-
-      &:hover {
-        border-color: rgba(245, 158, 11, 0.3);
-        transform: translateY(-4px);
-      }
-
-      &.selected {
-        border-color: rgba(245, 158, 11, 0.5);
-        background: rgba(245, 158, 11, 0.08);
-      }
-
-      &.popular {
-        border-color: rgba(245, 158, 11, 0.4);
-        box-shadow: 0 0 30px rgba(245, 158, 11, 0.1);
-
-        &:hover {
-          border-color: rgba(245, 158, 11, 0.5);
-          box-shadow: 0 0 40px rgba(245, 158, 11, 0.15);
-        }
-      }
-
-      .popular-badge {
-        position: absolute;
-        top: -12px;
-        left: 50%;
-        transform: translateX(-50%);
-        background: #f59e0b;
-        color: #000;
-        font-size: 0.7rem;
-        font-weight: 700;
-        padding: 4px 16px;
-        border-radius: 20px;
-        white-space: nowrap;
-      }
-
-      .tier-name {
-        font-size: 1.15rem;
-        font-weight: 700;
-        margin-bottom: 12px;
-
-        &.tier-silver {
-          color: var(--page-muted);
-        }
-
-        &.tier-bronze {
-          color: var(--amber);
-        }
-
-        &.tier-crystal {
-          color: var(--crystal);
-        }
-
-        &.tier-gold {
-          color: var(--amber);
-        }
-
-        &.tier-platinum {
-          background: linear-gradient(135deg, var(--platinum), #96a5aa);
-          -webkit-background-clip: text;
-          -webkit-text-fill-color: transparent;
-          background-clip: text;
-        }
-
-        &.tier-titanium {
-          background: linear-gradient(135deg, var(--amber), var(--amber-end));
-          -webkit-background-clip: text;
-          -webkit-text-fill-color: transparent;
-          background-clip: text;
-        }
-
-        &.tier-crystal {
-          color: var(--crystal);
-        }
-      }
-
-      .tier-price {
-        font-size: 2.2rem;
-        font-weight: 700;
-        color: var(--page-text);
-        margin-bottom: 12px;
-        cursor: pointer;
-
-        .currency-selector {
-          display: inline-flex;
-          align-items: baseline;
-          gap: 2px;
-
-          .currency {
-            font-size: 1.3rem;
-          }
-
-          .amount {
-            font-size: 2.2rem;
-          }
-        }
-      }
-
-      .tier-desc {
-        font-size: 0.8rem;
-        color: var(--page-muted);
-        line-height: 1.5;
-        margin-bottom: 20px;
-      }
-
-      .btn-select {
-        background: transparent;
-        border: 1px solid rgb(var(--ink) / 0.2);
-        color: var(--page-text);
-        padding: 10px 28px;
-        border-radius: 10px;
-        font-size: 0.9rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s ease;
-
-        &:hover {
-          border-color: rgba(245, 158, 11, 0.4);
-          color: var(--amber);
-        }
-      }
-
-      &.popular .btn-select {
-        background: #f59e0b;
-        color: #000;
-        border-color: transparent;
-
-        &:hover {
-          opacity: 0.9;
-          transform: translateY(-2px);
-        }
-      }
-    }
-
-    @media screen and (max-width: 900px) {
-      .tiers-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
-    }
-
-    @media screen and (max-width: 480px) {
-      .tiers-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-  }
-
-  .sponsors-form-section {
-    // Not under the header when a tier is chosen.
-    scroll-margin-top: calc(var(--header-height) + 20px);
-    margin-bottom: 60px;
-    animation: slideDown 0.3s ease;
-
-    &[data-tier="crystal"] {
-      .form-row-image,
-      .form-row-tagline {
-        display: none;
-      }
-    }
-
-    &[data-tier="bronze"] {
-      .form-row-image,
-      .form-row-tagline {
-        display: none;
-      }
-    }
-
-    &[data-tier="silver"] {
-      .form-row-image,
-      .form-row-tagline {
-        display: none;
-      }
-    }
-
-    &[data-tier="gold"] {
-      .form-row-tagline {
-        display: none;
-      }
-    }
-  }
-
-  .sponsorship-form {
-    @include glass-card;
-    border: 1px solid rgb(var(--ink) / 0.08);
-    border-radius: 16px;
-    padding: 32px 28px;
-
-    .form-header {
-      text-align: center;
-      margin-bottom: 28px;
-
-      h3 {
-        font-size: 1.1rem;
-        font-weight: 600;
-        color: var(--page-text);
-        margin-bottom: 6px;
-      }
-
-      .form-tier-hint {
-        font-size: 0.8rem;
-        color: var(--page-faint);
-      }
-    }
-
-    .form-row {
-      margin-bottom: 18px;
-
-      .custom-input {
-        margin: 8px 0 0;
-      }
-
-      // Only the logo row still uses a plain label; the text fields use Input.
-      &.form-row-image label {
-        display: block;
-
-        >span {
-          display: block;
-          font-size: 0.8rem;
-          font-weight: 600;
-          color: var(--page-muted);
-          margin-bottom: 6px;
-        }
-      }
-    }
-
-    .file-upload-zone {
-      position: relative;
-      border: 2px dashed rgb(var(--ink) / 0.15);
-      border-radius: 12px;
-      padding: 28px 20px;
-      text-align: center;
-      cursor: pointer;
-      transition: all 0.3s ease;
-      overflow: hidden;
-      min-height: 120px;
+    li {
       display: flex;
       align-items: center;
-      justify-content: center;
+      gap: 10px;
 
-      &:hover {
-        border-color: rgba(245, 158, 11, 0.4);
-      }
-
-      &.drag-over {
-        border-color: #f59e0b;
-        background: rgba(245, 158, 11, 0.08);
-      }
-
-      &.has-file {
-        .upload-placeholder {
-          opacity: 0;
-          pointer-events: none;
-        }
-      }
-
-      input[type='file'] {
-        position: absolute;
-        width: 0;
-        height: 0;
-        opacity: 0;
-        pointer-events: none;
-      }
-
-      .logo-preview {
-        position: absolute;
-        inset: 0;
-        background-size: cover;
-        background-position: center;
-        background-repeat: no-repeat;
-        opacity: 0;
-        transition: opacity 0.3s ease;
-        pointer-events: none;
-      }
-
-      &.has-file .logo-preview {
-        opacity: 0.35;
-      }
-
-      .upload-placeholder {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 8px;
-        transition: opacity 0.3s ease;
-        z-index: 1;
-
-        .icon {
-          font-size: 1.8rem;
-          color: var(--page-faint);
-          margin: 0;
-        }
-
-        .upload-text {
-          font-size: 0.85rem;
-          color: var(--page-muted);
-          font-weight: 500;
-        }
-
-        .upload-hint {
-          font-size: 0.7rem;
-          color: var(--page-faint);
-        }
-      }
-
-      .upload-file-info {
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        display: none;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        padding: 10px 14px;
-        background: linear-gradient(0deg, rgba(245, 158, 11, 0.15) 0%, transparent 100%);
-        z-index: 2;
-      }
-
-      &.has-file .upload-file-info {
-        display: flex;
-      }
-
-      .upload-filename {
-        font-size: 0.75rem;
-        color: var(--page-muted);
-        max-width: 200px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .upload-remove-btn {
-        background: rgb(var(--ink) / 0.1);
-        border: none;
-        border-radius: 50%;
-        width: 26px;
-        height: 26px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: all 0.2s ease;
-        flex-shrink: 0;
-        padding: 0;
-
-        .icon {
-          font-size: 0.8rem;
-          color: var(--page-muted);
-          margin: 0;
-        }
-
-        &:hover {
-          background: rgba(220, 38, 38, 0.5);
-
-          .icon {
-            color: #fff;
-          }
-        }
-      }
-    }
-
-    .form-actions {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      margin-top: 28px;
-      justify-content: center;
-
-      .btn-submit {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        padding: 14px 40px;
-        border: none;
-        border-radius: 12px;
+      .icon {
+        flex: none;
+        margin: 0;
+        color: var(--ui-good);
         font-size: 1.1rem;
-        font-weight: 700;
-        cursor: pointer;
-        background: #f59e0b;
-        color: #000;
-        transition: all 0.3s ease;
-        box-shadow: 0 4px 20px rgba(245, 158, 11, 0.3);
-
-        .icon {
-          font-size: 1.2rem;
-          margin: 0;
-        }
-
-        &:hover {
-          transform: translateY(-2px);
-          box-shadow: 0 6px 28px rgba(245, 158, 11, 0.4);
-        }
-
-        &:active {
-          transform: translateY(0);
-        }
-
-        &:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-          transform: none;
-        }
-      }
-
-      .btn-cancel {
-        background: transparent;
-        border: 1px solid rgb(var(--ink) / 0.15);
-        color: var(--page-muted);
-        padding: 14px 28px;
-        border-radius: 12px;
-        font-size: 0.9rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s ease;
-
-        &:hover {
-          border-color: rgb(var(--ink) / 0.3);
-          color: var(--page-muted);
-        }
       }
     }
-  }
-}
 
-@keyframes slideDown {
-  from {
-    opacity: 0;
-    transform: translateY(-12px);
+    .support-note {
+      margin: 18px 0 0;
+      padding-top: 16px;
+      border-top: 1px solid var(--page-line);
+      font-size: 0.86rem;
+    }
   }
 
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  .details {
+    .custom-input {
+      margin: 0 0 18px;
+    }
+
+    [hidden] {
+      display: none;
+    }
+  }
+
+  // ── Logo ────────────────────────────────────────────────────
+  .logo-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px dashed var(--field-edge);
+    border-radius: 10px;
+    cursor: pointer;
+
+    &:hover,
+    &.drag-over {
+      background: var(--control-hover);
+    }
+
+    &.drag-over {
+      border-color: var(--page-accent);
+    }
+
+    &:has(input:focus-visible) {
+      outline: 2px solid var(--page-accent);
+      outline-offset: 2px;
+    }
+
+    input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      padding: 0;
+      opacity: 0;
+    }
+
+    &:not(.has-logo) .logo-remove,
+    &.has-logo .logo-image .icon {
+      display: none;
+    }
+  }
+
+  // Whole, as on the sponsors page.
+  .logo-image {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    overflow: hidden;
+    border-radius: 12px;
+    background: rgb(var(--ink) / 0.06);
+
+    .icon {
+      margin: 0;
+      color: var(--page-muted);
+      font-size: 1.5rem;
+    }
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+  }
+
+  .logo-text {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
+    color: var(--page-muted);
+    font-size: 0.82rem;
+    text-align: left;
+  }
+
+  .logo-name {
+    overflow: hidden;
+    color: var(--page-text);
+    font-size: 0.92rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .logo-remove {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+    border-radius: var(--ui-radius-button);
+    background: transparent;
+    color: var(--page-muted);
+
+    &:hover {
+      background: rgb(var(--ink) / 0.08);
+      color: var(--page-text);
+    }
+
+    .icon {
+      margin: 0;
+    }
+  }
+
+  // ── Button ──────────────────────────────────────────────────
+  .btn-pay {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    min-height: 50px;
+    margin: 22px 0 0;
+    padding: 8px 16px;
+    border-radius: var(--ui-radius-button);
+    background: #f59e0b;
+    box-shadow: var(--tint-shadow);
+    color: #000;
+    font: inherit;
+    font-size: 1.05rem;
+    font-weight: 700;
+    white-space: normal;
+
+    &:hover {
+      filter: brightness(1.08);
+    }
+  }
+
+  .form-note {
+    margin: 12px 0 0;
+    color: var(--page-muted);
+    font-size: 0.84rem;
+    line-height: 1.5;
+    text-align: center;
+
+    a {
+      margin: 0;
+      color: var(--page-link);
+    }
   }
 }

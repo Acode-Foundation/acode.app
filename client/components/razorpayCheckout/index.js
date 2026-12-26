@@ -271,11 +271,12 @@ export async function initiateProCheckout(userInfo = {}, onSuccess, onCancel) {
 /**
  * Initiate Razorpay checkout for a sponsorship
  * @param {Object} sponsorData - { tier, name, email, website, tagline, image }
- * @param {Function} onSuccess - Callback on successful payment
- * @param {Function} [onCancel] - Callback when checkout cancelled
- * @returns {Promise<void>}
+ * @param {object} options
+ * @param {() => void} options.onPaid - Once Razorpay took the payment, even if it isn't confirmed yet
+ * @param {() => void} options.onSuccess - After the message about the finished payment
+ * @returns {Promise<void>} Once the payment window is open, or an error is shown
  */
-export async function initiateSponsorCheckout(sponsorData, onSuccess, onCancel) {
+export async function initiateSponsorCheckout(sponsorData, { onPaid, onSuccess }) {
   try {
     await loadRazorpayScript();
 
@@ -285,10 +286,11 @@ export async function initiateSponsorCheckout(sponsorData, onSuccess, onCancel) 
       body: JSON.stringify(sponsorData),
     });
 
-    const orderData = await orderRes.json();
+    // A proxy answers with a page and not with JSON.
+    const orderData = await orderRes.json().catch(() => ({ error: 'Could not start the payment. Please try again.' }));
 
     if (orderData.error) {
-      alert('ERROR', orderData.error);
+      alert('Error', orderData.error);
       return;
     }
 
@@ -297,10 +299,11 @@ export async function initiateSponsorCheckout(sponsorData, onSuccess, onCancel) 
     const options = {
       key: keyId,
       name: 'Acode',
-      description: `Sponsor: ${tier} Tier`,
+      description: `Support open source - ${tier} sponsor`,
       image: RAZORPAY_CONFIG.branding.image,
       order_id: orderId,
       handler: async (response) => {
+        onPaid();
         try {
           const verifyRes = await fetch('/api/razorpay/verify-sponsor', {
             method: 'POST',
@@ -312,24 +315,13 @@ export async function initiateSponsorCheckout(sponsorData, onSuccess, onCancel) 
             }),
           });
 
-          const verifyData = await verifyRes.json().catch(() => ({}));
-
-          if (verifyData.success) {
-            alert('SUCCESS', 'Thank you for sponsoring Acode!', onSuccess);
-          } else if (!verifyRes.ok && verifyData.code === 'PAYMENT_PROCESSING') {
-            alert(
-              'PAYMENT PENDING',
-              'Your payment is being processed. You will be notified once it is confirmed. You can check your order status on the Orders page.',
-              () => {
-                Router.loadUrl('/orders');
-              },
-            );
-          } else {
-            alert('ERROR', verifyData.error || 'Payment verification failed', onCancel);
-          }
+          const { success } = await verifyRes.json();
+          if (!success) throw new Error(`Server returned ${verifyRes.status}`);
+          alert('Thank you!', 'Your support helps keep Acode free and open source.', onSuccess);
         } catch (error) {
+          // Razorpay tells the server about the payment too. An error here would only make people pay twice.
           console.error('Verification error:', error);
-          alert('ERROR', 'Payment may have succeeded but verification failed. Please contact support if charged.', onCancel);
+          alert('Thank you!', `Your payment is being confirmed. We will write to ${sponsorData.email} once it is done.`, onSuccess);
         }
       },
       prefill: {
@@ -344,9 +336,6 @@ export async function initiateSponsorCheckout(sponsorData, onSuccess, onCancel) 
         confirm_close: true,
         escape: true,
         animation: true,
-        ondismiss: () => {
-          if (onCancel) onCancel();
-        },
       },
       notes: {
         type: 'sponsorship',
@@ -361,9 +350,8 @@ export async function initiateSponsorCheckout(sponsorData, onSuccess, onCancel) 
     });
     rzp.open();
   } catch (error) {
-    onCancel?.();
     console.error('Sponsor checkout error:', error);
-    alert('ERROR', error.message || 'Failed to initiate checkout');
+    alert('Error', 'The payment window could not be opened. Please check your connection and ad blocker, and try again.');
   }
 }
 

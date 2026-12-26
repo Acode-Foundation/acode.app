@@ -16,9 +16,12 @@ const getRazorpay = require('../lib/razorpay');
 const { CURRENCIES, getAllCurrencies, getSubunitDigits } = require('../lib/currencyMap');
 const { convertPrice } = require('../lib/exchangeRates');
 const ensurePurchaseOwnership = require('../lib/ensurePurchaseOwnership');
+const activateSponsor = require('../lib/activateSponsor');
 const notifyRefund = require('../lib/notifyRefund');
 const notifyPurchase = require('../lib/notifyPurchase');
 const { decodeSponsorImage } = require('../lib/sponsorImage');
+const { sponsorOrderLimiter } = require('../lib/rateLimits');
+const { safeSponsorWebsite } = require('../../shared/sponsorWebsite');
 
 const router = Router();
 
@@ -786,8 +789,9 @@ router.post('/webhook', async (req, res) => {
 
         const [rzpRecord] = await RazorpayOrder.get([RazorpayOrder.ID, RazorpayOrder.STATUS], [RazorpayOrder.RAZORPAY_ORDER_ID, orderId]);
         if (rzpRecord) {
-          if (rzpRecord.status === RazorpayOrder.STATUS_CANCELLED) {
-            console.log(`Ignoring payment.captured for cancelled order ${orderId}`);
+          // Razorpay can deliver it again after a refund.
+          if ([RazorpayOrder.STATUS_CANCELLED, RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED].includes(rzpRecord.status)) {
+            console.log(`Ignoring payment.captured for ${rzpRecord.status} order ${orderId}`);
             break;
           }
           await RazorpayOrder.update(
@@ -841,11 +845,17 @@ router.post('/webhook', async (req, res) => {
         );
         if (!failedRzpOrder) break;
 
-        const [failedUser] = await User.get([User.EMAIL, User.NAME], [User.ID, failedRzpOrder.user_id]);
+        const isSponsor = failedRzpOrder.product_type === RazorpayOrder.PRODUCT_SPONSOR;
+        // Sponsors may have no account, so write to the address in the form.
+        const [failedUser] = isSponsor
+          ? await Sponsor.get([Sponsor.EMAIL], [Sponsor.ORDER_ID, orderId])
+          : await User.get([User.EMAIL, User.NAME], [User.ID, failedRzpOrder.user_id]);
         if (failedUser) {
           let itemName = 'your purchase';
           if (failedRzpOrder.product_type === 'acode_pro') {
             itemName = 'Acode Pro';
+          } else if (isSponsor) {
+            itemName = 'your sponsorship';
           } else if (failedRzpOrder.plugin_id) {
             const [failedPlugin] = await Plugin.get([Plugin.ID, Plugin.NAME], [Plugin.ID, failedRzpOrder.plugin_id]);
             itemName = failedPlugin?.name || 'your plugin';
@@ -854,9 +864,10 @@ router.post('/webhook', async (req, res) => {
           if (latest?.status !== RazorpayOrder.STATUS_FAILED) break;
           sendEmail(
             failedUser.email,
-            failedUser.name,
+            // Not the name in the form: nothing was paid, so anyone could have their text sent to someone else.
+            isSponsor ? 'there' : failedUser.name,
             'Your payment was not completed',
-            `Your payment for <strong>${itemName}</strong> could not be completed. No charges were made. You can try again anytime from the <a href="https://acode.app/orders">Orders page</a>.<br><br>If you need help, reach out at <a href="https://acode.app/contact">acode.app/contact</a>.`,
+            `Your payment for <strong>${itemName}</strong> could not be completed. No charges were made. You can try again anytime from the ${isSponsor ? '<a href="https://acode.app/become-sponsor">sponsorship page</a>' : '<a href="https://acode.app/orders">Orders page</a>'}.<br><br>If you need help, reach out at <a href="https://acode.app/contact">acode.app/contact</a>.`,
           ).catch((err) => console.error('Failed to send payment failure email:', err));
         }
         break;
@@ -868,8 +879,9 @@ router.post('/webhook', async (req, res) => {
 
         const [rzpRecord] = await RazorpayOrder.get([RazorpayOrder.ID, RazorpayOrder.STATUS], [RazorpayOrder.RAZORPAY_ORDER_ID, orderId]);
         if (rzpRecord) {
-          if (rzpRecord.status === RazorpayOrder.STATUS_CANCELLED) {
-            console.log(`Ignoring order.paid for cancelled order ${orderId}`);
+          // Razorpay can deliver it again after a refund.
+          if ([RazorpayOrder.STATUS_CANCELLED, RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED].includes(rzpRecord.status)) {
+            console.log(`Ignoring order.paid for ${rzpRecord.status} order ${orderId}`);
             break;
           }
           if (rzpRecord.status === RazorpayOrder.STATUS_PAID) {
@@ -1377,95 +1389,82 @@ router.post('/verify-pro', async (req, res) => {
 });
 
 /**
- * Create a Razorpay order for Sponsor purchase
+ * @param {object} body The sponsorship form
+ * @returns {{ error: string } | { tier: string, name: string, email: string, website: string, tagline: string, image?: string }}
+ */
+function readSponsorForm(body) {
+  // On one line, because the name is also in the header of emails.
+  const text = (field) => (typeof body?.[field] === 'string' ? body[field].trim().replace(/\s+/g, ' ') : '');
+  const form = { tier: text('tier'), name: text('name'), email: text('email'), website: '', tagline: text('tagline'), image: body?.image };
+  if (!form.tier || !form.name || !form.email) return { error: 'Tier, name, and email are required' };
+  if (!Object.hasOwn(Sponsor.SPONSOR_TIERS, form.tier)) return { error: 'Invalid tier' };
+  if (form.name.length > 200) return { error: 'The name is too long' };
+  if (form.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return { error: 'Please enter a valid email address' };
+  if (form.tagline.length > 500) return { error: 'The tagline is too long' };
+  const website = text('website');
+  if (website) {
+    form.website = website.length <= 2048 ? safeSponsorWebsite(website) : '';
+    if (!form.website || !new URL(form.website).hostname.includes('.')) return { error: 'Please enter a valid website, such as https://example.com' };
+  }
+  return form;
+}
+
+/**
+ * Create a Razorpay order for Sponsor purchase. Works without an account. Every attempt is a new order and an earlier
+ * one stays as it is, because it can still be paid, such as in another tab or with a late UPI approval.
  * POST /api/razorpay/create-sponsor-order
  */
-router.post('/create-sponsor-order', async (req, res) => {
+router.post('/create-sponsor-order', sponsorOrderLimiter, async (req, res) => {
   try {
     const user = await getWebLoggedInUser(req);
-    if (!user) {
-      res.status(401).send({ error: 'Please log in to sponsor Acode' });
+    const userId = user?.id ?? (await User.getGuestId());
+    const form = readSponsorForm(req.body);
+    if (form.error) {
+      res.status(400).send({ error: form.error });
       return;
     }
 
-    const { tier, name, email, website, tagline, image } = req.body;
+    const { tier, name, email, website, tagline, image } = form;
+    const { price } = Sponsor.SPONSOR_TIERS[tier];
 
-    if (!tier || !name || !email) {
-      res.status(400).send({ error: 'Tier, name, and email are required' });
-      return;
-    }
-
-    if (website && !/^https?:\/\/.+/i.test(website)) {
-      res.status(400).send({ error: 'Website must start with http:// or https://' });
-      return;
-    }
-
-    const tierInfo = Sponsor.SPONSOR_TIERS[tier];
-    if (!tierInfo) {
-      res.status(400).send({ error: 'Invalid tier' });
-      return;
-    }
-
-    const price = tierInfo.price;
-
-    const existingOrderStatuses = [
-      RazorpayOrder.STATUS_CREATED,
-      RazorpayOrder.STATUS_PENDING,
-      RazorpayOrder.STATUS_PAID,
-      RazorpayOrder.STATUS_FAILED,
-      RazorpayOrder.STATUS_CANCELLED,
-      RazorpayOrder.STATUS_REFUNDED,
-      RazorpayOrder.STATUS_REFUNDING,
-    ];
-
-    const [existingOrder] = await RazorpayOrder.get(
-      [RazorpayOrder.ID, RazorpayOrder.RAZORPAY_ORDER_ID, RazorpayOrder.STATUS, RazorpayOrder.AMOUNT, RazorpayOrder.CURRENCY],
-      [
-        [RazorpayOrder.USER_ID, user.id],
-        [RazorpayOrder.PRODUCT_TYPE, RazorpayOrder.PRODUCT_SPONSOR],
-        [RazorpayOrder.STATUS, existingOrderStatuses, 'IN'],
-      ],
-    );
-
-    let reuseOrderId = null;
-
-    const currency = detectUserCurrency(req);
-
-    if (existingOrder) {
-      if (existingOrder.status === RazorpayOrder.STATUS_PENDING) {
+    if (user) {
+      const [pending] = await RazorpayOrder.get(
+        [RazorpayOrder.ID],
+        [
+          [RazorpayOrder.USER_ID, user.id],
+          [RazorpayOrder.PRODUCT_TYPE, RazorpayOrder.PRODUCT_SPONSOR],
+          [RazorpayOrder.STATUS, RazorpayOrder.STATUS_PENDING],
+        ],
+      );
+      if (pending) {
         res.status(409).send({ error: 'A payment is already being processed for your sponsorship. Please wait for it to complete.' });
         return;
       }
 
-      if (existingOrder.status === RazorpayOrder.STATUS_PAID) {
-        const [linkedSponsor] = await Sponsor.get([Sponsor.EXPIRES_AT, Sponsor.STATUS], [Sponsor.ORDER_ID, existingOrder.razorpay_order_id]);
-
-        if (linkedSponsor?.status === Sponsor.STATE_PURCHASED && linkedSponsor.expires_at) {
-          const expired = new Date(linkedSponsor.expires_at) <= new Date();
-          if (!expired) {
-            await ensurePurchaseOwnership(existingOrder.razorpay_order_id, null);
-            res.status(400).send({ error: 'Your sponsorship is already active' });
-            return;
-          }
-        }
-      }
-
-      if (existingOrder.status !== RazorpayOrder.STATUS_REFUNDED && existingOrder.status !== RazorpayOrder.STATUS_REFUNDING) {
-        if (existingOrder.status !== RazorpayOrder.STATUS_CANCELLED && existingOrder.status !== RazorpayOrder.STATUS_FAILED) {
-          await RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_CANCELLED]], [RazorpayOrder.ID, existingOrder.id]);
-        }
-
-        reuseOrderId = existingOrder.id;
+      const active = await Sponsor.get(
+        [Sponsor.EXPIRES_AT],
+        [
+          [Sponsor.USER_ID, user.id],
+          [Sponsor.PACKAGE_NAME, 'web'],
+          [Sponsor.STATUS, Sponsor.STATE_PURCHASED],
+        ],
+      );
+      const until = active.map(({ expires_at: expiresAt }) => new Date(expiresAt ?? 0)).find((date) => date > new Date());
+      if (until) {
+        const day = until.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+        res.status(400).send({ error: `You already sponsor Acode until ${day}. Thank you! You can sponsor again after that.` });
+        return;
       }
     }
 
+    const currency = detectUserCurrency(req);
     let imageFilename = null;
     let imageData = null;
     if (image) {
       // Checked before payment, so an unusable image can simply be rejected.
       const decoded = await decodeSponsorImage(image);
       if (!decoded) {
-        res.status(400).send({ error: 'Invalid image format' });
+        res.status(400).send({ error: 'This image can’t be used. Please choose a PNG, JPEG or WebP image of up to 5 MB.' });
         return;
       }
       imageFilename = `s_${crypto.randomUUID()}.${decoded.extension}`;
@@ -1474,15 +1473,15 @@ router.post('/create-sponsor-order', async (req, res) => {
 
     const converted = await convertPrice(price, currency.code);
     const subunitMultiplier = 10 ** getSubunitDigits(converted.currency);
-    const receipt = `sponsor_${user.id}_${Date.now()}`.slice(0, 40);
+    const receipt = `sponsor_${userId}_${Date.now()}`.slice(0, 40);
     const order = await getRazorpay().orders.create({
       amount: Math.round(converted.amount * subunitMultiplier),
       currency: converted.currency,
       receipt,
       notes: {
         type: 'sponsor',
-        userId: user.id,
-        userEmail: user.email,
+        userId,
+        userEmail: user?.email || email,
         tier,
         sponsorName: name,
         original_amount_inr: price,
@@ -1510,146 +1509,40 @@ router.post('/create-sponsor-order', async (req, res) => {
       }
     }
 
-    if (reuseOrderId) {
-      try {
-        const oldSponsorCols = [Sponsor.IMAGE];
-        const [oldSponsor] = await Sponsor.get(oldSponsorCols, [Sponsor.ORDER_ID, existingOrder.razorpay_order_id]);
-        const oldImage = oldSponsor?.image;
-
-        await RazorpayOrder.update(
-          [
-            [RazorpayOrder.RAZORPAY_ORDER_ID, order.id],
-            [RazorpayOrder.AMOUNT, Math.round(converted.amount * subunitMultiplier)],
-            [RazorpayOrder.CURRENCY, converted.currency],
-            [RazorpayOrder.AMOUNT_INR, price],
-            [RazorpayOrder.RECEIPT, receipt],
-            [RazorpayOrder.RAZORPAY_PAYMENT_ID, null],
-            [RazorpayOrder.STATUS, RazorpayOrder.STATUS_CREATED],
-          ],
-          [RazorpayOrder.ID, reuseOrderId],
-        );
-
-        const sponsorUpdateCols = [
-          [Sponsor.ORDER_ID, order.id],
-          [Sponsor.NAME, name],
-          [Sponsor.EMAIL, email],
-          [Sponsor.WEBSITE, website || ''],
-          [Sponsor.TAGLINE, tagline || ''],
-          [Sponsor.TIER, tier],
-          [Sponsor.AMOUNT, price],
-          [Sponsor.STATUS, Sponsor.STATE_PENDING],
-          [Sponsor.TOKEN, order.id],
-        ];
-
-        if (imageFilename) {
-          sponsorUpdateCols.push([Sponsor.IMAGE, imageFilename]);
-        }
-
-        if (imageData) writeImageFile(imageFilename, imageData);
-        await Sponsor.update(sponsorUpdateCols, [Sponsor.ORDER_ID, existingOrder.razorpay_order_id]);
-        if (oldImage && imageFilename) removeImageFile(oldImage);
-      } catch (err) {
-        removeImageFile(imageFilename);
-        console.error('Failed to update razorpay_order (sponsor):', err);
-        res.status(500).send({ error: 'Failed to update order' });
-        return;
-      }
-    } else {
-      try {
-        await Sponsor.insert(
-          [Sponsor.NAME, name],
-          [Sponsor.EMAIL, email],
-          [Sponsor.WEBSITE, website || ''],
-          [Sponsor.TAGLINE, tagline || ''],
-          [Sponsor.TIER, tier],
-          [Sponsor.IMAGE, imageFilename || ''],
-          [Sponsor.ORDER_ID, order.id],
-          [Sponsor.TOKEN, order.id],
-          [Sponsor.STATUS, Sponsor.STATE_PENDING],
-          [Sponsor.PUBLIC, 1],
-          [Sponsor.AMOUNT, price],
-          [Sponsor.USER_ID, user.id],
-          [Sponsor.PACKAGE_NAME, 'web'],
-        );
-
-        if (imageData) writeImageFile(imageFilename, imageData);
-      } catch (err) {
-        removeImageFile(imageFilename);
-        console.error('Failed to insert sponsor record:', err);
-
-        const [raceSponsor] = await Sponsor.get(
-          [Sponsor.ORDER_ID, Sponsor.STATUS],
-          [
-            [Sponsor.USER_ID, user.id],
-            [Sponsor.STATUS, [Sponsor.STATE_PENDING, Sponsor.STATE_PURCHASED], 'IN'],
-          ],
-        );
-
-        if (raceSponsor) {
-          if (raceSponsor.status === Sponsor.STATE_PURCHASED) {
-            res.status(400).send({ error: 'Your sponsorship is already active' });
-            return;
-          }
-
-          res.send({
-            orderId: raceSponsor.order_id,
-            amount: Math.round(converted.amount * subunitMultiplier),
-            currency: converted.currency,
-            keyId: process.env.PG_KEY_ID,
-            userEmail: user.email,
-            tier,
-            originalPrice: price,
-            displayCurrency: converted.currency,
-            existingOrder: true,
-          });
-          return;
-        }
-      }
-
-      try {
-        await RazorpayOrder.insert(
-          [RazorpayOrder.RAZORPAY_ORDER_ID, order.id],
-          [RazorpayOrder.USER_ID, user.id],
-          [RazorpayOrder.PLUGIN_ID, null],
-          [RazorpayOrder.PRODUCT_TYPE, RazorpayOrder.PRODUCT_SPONSOR],
-          [RazorpayOrder.AMOUNT, Math.round(converted.amount * subunitMultiplier)],
-          [RazorpayOrder.CURRENCY, converted.currency],
-          [RazorpayOrder.AMOUNT_INR, price],
-          [RazorpayOrder.RECEIPT, receipt],
-        );
-      } catch (err) {
-        removeImageFile(imageFilename);
-        console.error('Failed to insert razorpay_order (sponsor):', err);
-
-        const [raceRec] = await RazorpayOrder.get(
-          [RazorpayOrder.RAZORPAY_ORDER_ID, RazorpayOrder.STATUS, RazorpayOrder.AMOUNT, RazorpayOrder.CURRENCY],
-          [
-            [RazorpayOrder.USER_ID, user.id],
-            [RazorpayOrder.PRODUCT_TYPE, RazorpayOrder.PRODUCT_SPONSOR],
-            [RazorpayOrder.STATUS, [RazorpayOrder.STATUS_CREATED, RazorpayOrder.STATUS_PENDING], 'IN'],
-          ],
-        );
-
-        if (raceRec) {
-          await Sponsor.delete([Sponsor.ORDER_ID, order.id]).catch(() => {});
-          res.send({
-            orderId: raceRec.razorpay_order_id,
-            amount: raceRec.amount,
-            currency: raceRec.currency,
-            keyId: process.env.PG_KEY_ID,
-            userEmail: user.email,
-            tier,
-            originalPrice: price,
-            displayCurrency: raceRec.currency,
-            existingOrder: true,
-          });
-          return;
-        }
-
-        await Sponsor.delete([Sponsor.ORDER_ID, order.id]).catch(() => {});
-        res.status(500).send({ error: 'Failed to create order' });
-        return;
-      }
+    try {
+      if (imageData) writeImageFile(imageFilename, imageData);
+      await Sponsor.insert(
+        [Sponsor.NAME, name],
+        [Sponsor.EMAIL, email],
+        [Sponsor.WEBSITE, website],
+        [Sponsor.TAGLINE, tagline],
+        [Sponsor.TIER, tier],
+        [Sponsor.IMAGE, imageFilename || ''],
+        [Sponsor.ORDER_ID, order.id],
+        [Sponsor.TOKEN, order.id],
+        [Sponsor.STATUS, Sponsor.STATE_PENDING],
+        [Sponsor.PUBLIC, 1],
+        [Sponsor.AMOUNT, price],
+        [Sponsor.USER_ID, userId],
+        [Sponsor.PACKAGE_NAME, 'web'],
+      );
+      await RazorpayOrder.insert(
+        [RazorpayOrder.RAZORPAY_ORDER_ID, order.id],
+        [RazorpayOrder.USER_ID, userId],
+        [RazorpayOrder.PLUGIN_ID, null],
+        [RazorpayOrder.PRODUCT_TYPE, RazorpayOrder.PRODUCT_SPONSOR],
+        [RazorpayOrder.AMOUNT, Math.round(converted.amount * subunitMultiplier)],
+        [RazorpayOrder.CURRENCY, converted.currency],
+        [RazorpayOrder.AMOUNT_INR, price],
+        [RazorpayOrder.RECEIPT, receipt],
+      );
+    } catch (error) {
+      // Without both there would be nothing to activate after the payment.
+      console.error('Failed to save the sponsor order:', error);
+      removeImageFile(imageFilename);
+      await Sponsor.delete([Sponsor.ORDER_ID, order.id]).catch(() => {});
+      res.status(500).send({ error: 'Failed to create order' });
+      return;
     }
 
     res.send({
@@ -1657,7 +1550,7 @@ router.post('/create-sponsor-order', async (req, res) => {
       amount: order.amount,
       currency: order.currency,
       keyId: process.env.PG_KEY_ID,
-      userEmail: user.email,
+      userEmail: user?.email || email,
       tier,
       originalPrice: price,
       displayCurrency: converted.currency,
@@ -1675,15 +1568,11 @@ router.post('/create-sponsor-order', async (req, res) => {
  */
 router.post('/verify-sponsor', async (req, res) => {
   try {
+    // Works without an account: only Razorpay can sign a payment, and it gives the signature to who paid.
     const user = await getWebLoggedInUser(req);
-    if (!user) {
-      res.status(401).send({ error: 'Unauthorized' });
-      return;
-    }
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
 
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
-
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    if (![razorpay_order_id, razorpay_payment_id, razorpay_signature].every((value) => value && typeof value === 'string')) {
       res.status(400).send({ error: 'Missing required fields' });
       return;
     }
@@ -1725,35 +1614,17 @@ router.post('/verify-sponsor', async (req, res) => {
       return;
     }
 
-    if (String(rzpOrder.notes?.userId) !== String(user.id)) {
+    // Someone may sign in after ordering as a guest.
+    if (user && ![user.id, await User.getGuestId()].map(String).includes(String(rzpOrder.notes?.userId))) {
       res.status(403).send({ error: 'Order does not belong to this user' });
       return;
     }
 
-    // TOCTOU: check if already purchased via webhook
-    const [sponsor] = await Sponsor.get([Sponsor.ID, Sponsor.STATUS], [Sponsor.ORDER_ID, razorpay_order_id]);
-
-    if (!sponsor || sponsor.status !== Sponsor.STATE_PENDING) {
-      if (sponsor?.status === Sponsor.STATE_PURCHASED) {
-        res.send({ success: true, message: 'Thank you for sponsoring Acode!' });
-        return;
-      }
+    const [sponsor] = await Sponsor.get([Sponsor.STATUS], [Sponsor.ORDER_ID, razorpay_order_id]);
+    if (!sponsor || sponsor.status === Sponsor.STATE_CANCELED) {
       res.status(400).send({ error: 'Sponsor order not found or already processed' });
       return;
     }
-
-    const sponsorUpdateCols = [
-      [Sponsor.STATUS, Sponsor.STATE_PURCHASED],
-      [Sponsor.TOKEN, razorpay_payment_id],
-      [Sponsor.EXPIRES_AT, new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()],
-    ];
-
-    const notesAmount = Number(rzpOrder.notes?.original_amount_inr);
-    if (notesAmount && notesAmount > 0) {
-      sponsorUpdateCols.push([Sponsor.AMOUNT, notesAmount]);
-    }
-
-    await Sponsor.update(sponsorUpdateCols, [Sponsor.ID, sponsor.id]);
 
     await RazorpayOrder.update(
       [
@@ -1762,10 +1633,7 @@ router.post('/verify-sponsor', async (req, res) => {
       ],
       [RazorpayOrder.RAZORPAY_ORDER_ID, razorpay_order_id],
     );
-
-    notifyPurchase(razorpay_payment_id, { email: user.email, name: user.name }).catch((err) =>
-      console.error('Failed to send sponsor purchase email:', err),
-    );
+    await activateSponsor(razorpay_order_id, razorpay_payment_id);
 
     res.send({ success: true, message: 'Thank you for sponsoring Acode!' });
   } catch (error) {

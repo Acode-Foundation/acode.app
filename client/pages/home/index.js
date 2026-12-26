@@ -5,7 +5,7 @@ import Ref from 'html-tag-js/ref';
 import { isIOSSource } from 'lib/appSource';
 import { scrollBehavior } from 'lib/efficiency';
 import Router from 'lib/Router';
-import { fetchSponsorMix } from 'lib/sponsors';
+import { fetchSponsorMix, sponsorInitials } from 'lib/sponsors';
 import { whenNear } from 'lib/whenNear';
 import demoLow from 'res/optimized/acode-demo-480.mp4';
 import demoVideo from 'res/optimized/acode-demo-720.mp4';
@@ -442,12 +442,7 @@ function avatarUrl(url) {
 
 function renderSponsorCard(sponsor) {
   const { id, name, tier, tagline, website, image, expired } = sponsor;
-  const initials = name
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+  const initials = sponsorInitials(name);
 
   const hasImage = ['gold', 'platinum', 'titanium'].includes(tier);
   const tierLabel = tier.charAt(0).toUpperCase() + tier.slice(1);

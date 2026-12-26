@@ -164,7 +164,8 @@ function validateSponsorRequest(body) {
     ['email', 320],
     ['website', 2048],
     ['tagline', 500],
-    ['image', 2 * 1024 * 1024],
+    // 5 MB as base64
+    ['image', 7 * 1024 * 1024],
   ]) {
     const value = body[field];
     if (!required && value == null) continue;

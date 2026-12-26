@@ -1483,9 +1483,27 @@
         }
       }
 
+      &.sponsor-card-platinum {
+        --logo: 52px;
+      }
+
+      &.sponsor-card-titanium {
+        --logo: 72px;
+
+        .sponsor-info .sponsor-name {
+          font-size: 1rem;
+        }
+
+        .sponsor-info .sponsor-tagline {
+          font-size: 0.8rem;
+        }
+      }
+
+      // Wide logos keep their shape and are never cropped.
       .sponsor-avatar {
-        width: 40px;
-        height: 40px;
+        min-width: var(--logo, 40px);
+        max-width: 45%;
+        height: var(--logo, 40px);
         border-radius: 10px;
         overflow: hidden;
         flex-shrink: 0;
@@ -1494,10 +1512,15 @@
         align-items: center;
         justify-content: center;
 
+        &:has(img) {
+          background: none;
+        }
+
         img {
-          width: 100%;
+          width: auto;
+          max-width: 100%;
           height: 100%;
-          object-fit: cover;
+          object-fit: contain;
         }
 
         .avatar-fallback {

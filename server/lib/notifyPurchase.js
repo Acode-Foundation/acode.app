@@ -45,12 +45,13 @@ async function notifyPurchase(paymentId, knownUser) {
     );
   } else if (order.product_type === RazorpayOrder.PRODUCT_SPONSOR) {
     const Sponsor = require('../entities/sponsor');
-    const [sponsor] = await Sponsor.get([Sponsor.TIER], [Sponsor.TOKEN, paymentId]);
+    // Sponsors may have no account, so write to the address in the form.
+    const [sponsor] = await Sponsor.get([Sponsor.TIER, Sponsor.EMAIL, Sponsor.NAME], [Sponsor.TOKEN, paymentId]);
     if (!sponsor) {
       console.error('Failed to send sponsor email: sponsor record not found for payment', paymentId);
       return;
     }
-    sendEmail(user.email, user.name, 'Thank you for sponsoring Acode!', sponsorWelcomeMessage(sponsor.tier)).catch((err) =>
+    sendEmail(sponsor.email, sponsor.name, 'Thank you for sponsoring Acode!', sponsorWelcomeMessage(sponsor.tier)).catch((err) =>
       console.error('Failed to send sponsor email:', err),
     );
   } else if (order.plugin_id) {

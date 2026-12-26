@@ -87,6 +87,8 @@ module.exports = {
   sponsorRegisterLimiter: limiter(20, 15, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),
   }),
+  // Sponsoring needs no account. Each attempt decodes a logo and creates an order, and both are kept for days.
+  sponsorOrderLimiter: [limiter(20, 15), limiter(60, 24 * 60)],
   appAuthCodeLimiter: limiter(process.env.NODE_ENV === 'development' ? 200 : 20, 15),
   appTokenExchangeLimiter: limiter(process.env.NODE_ENV === 'development' ? 400 : 120, 15, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),

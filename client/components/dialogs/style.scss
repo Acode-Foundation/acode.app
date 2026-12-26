@@ -50,6 +50,7 @@
     @include floating;
 
     min-width: 200px;
+    max-width: calc(100vw - 32px);
     z-index: 1;
     transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
     animation: scale 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
@@ -180,6 +181,7 @@
       button {
         width: 100%;
         background-color: transparent;
+        color: var(--page-text);
       }
     }
 
@@ -255,6 +257,7 @@
           margin: 0;
           border-radius: var(--ui-radius-button);
           background: var(--button-color);
+          color: var(--button-text-color);
 
           &:hover {
             background: var(--button-hover-color);

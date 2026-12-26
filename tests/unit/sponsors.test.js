@@ -1,4 +1,4 @@
-import { fetchSponsorMix, mergeSponsors } from '../../client/lib/sponsors';
+import { fetchSponsorMix, mergeSponsors, sponsorInitials } from '../../client/lib/sponsors';
 import { TIER_ORDER } from '../../shared/sponsorTiers';
 
 const { getSponsorQueryOptions, getSponsorScope, getSponsorWhereClause, normalizeExpiredLimit } = require('../../server/lib/sponsorScope');
@@ -67,6 +67,20 @@ describe('sponsor display merging', () => {
     expect(mergeSponsors(active, expired).map((sponsor) => sponsor.id)).toEqual([...TIER_ORDER, 'unknown', 'previous']);
   });
 
+  it('does not list who sponsors again as a previous sponsor', () => {
+    const expired = [
+      { id: 1, name: 'acme ' },
+      { id: 2, name: 'Other' },
+    ];
+    expect(mergeSponsors([{ id: 3, name: 'Acme' }], expired).map((sponsor) => sponsor.id)).toEqual([3, 2]);
+  });
+
+  it('lists who sponsored several times once, with the latest one, before it applies the limit', () => {
+    const expired = [{ id: 5, name: 'Acme' }, { id: 4, name: 'acme' }, { id: 3, name: 'Other' }, { id: 2 }, { id: 1 }];
+    expect(mergeSponsors([], expired).map((sponsor) => sponsor.id)).toEqual([5, 3, 2, 1]);
+    expect(mergeSponsors([], expired, { expiredLimit: 2 }).map((sponsor) => sponsor.id)).toEqual([5, 3]);
+  });
+
   it("preserves the API's expiry order ahead of tier when selecting expired fillers", () => {
     const expired = [
       { id: 1, tier: 'crystal', expires_at: '2026-10-30 12:00:00' },
@@ -130,7 +144,7 @@ describe('home page sponsor mix', () => {
 
     expect(sponsors).toHaveLength(7);
     expect(sponsors[6]).toEqual({ id: 6, tier: 'titanium', expired: true });
-    expect(fetch).toHaveBeenNthCalledWith(2, '/api/sponsors?scope=expired&limit=12');
+    expect(fetch).toHaveBeenNthCalledWith(2, '/api/sponsors?scope=expired&limit=100');
   });
 
   it('fills available cards with every returned active sponsor before previous sponsors', async () => {
@@ -158,7 +172,7 @@ describe('home page sponsor mix', () => {
 
     expect(sponsors.map((sponsor) => sponsor.id)).toEqual([2, 1, 3, 4, 5, 6]);
     expect(sponsors.map((sponsor) => sponsor.expired)).toEqual([false, false, true, true, true, true]);
-    expect(fetch).toHaveBeenNthCalledWith(2, '/api/sponsors?scope=expired&limit=4');
+    expect(fetch).toHaveBeenNthCalledWith(2, '/api/sponsors?scope=expired&limit=100');
   });
 
   it('selects a higher-tier active sponsor beyond the first six without requesting expired sponsors', async () => {
@@ -171,4 +185,13 @@ describe('home page sponsor mix', () => {
     expect(sponsors.map((sponsor) => sponsor.id)).toEqual([6, 0, 1, 2, 3, 4]);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each([
+  ['Acode Foundation Ltd', 'AF'],
+  ['🦊 émoji 株式会社', 'É株'],
+  ['  spaced  ', 'S'],
+  ['🦊', '#'],
+])('makes the initials of %s', (name, initials) => {
+  expect(sponsorInitials(name)).toBe(initials);
 });

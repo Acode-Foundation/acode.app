@@ -64,9 +64,12 @@ beforeEach(() => {
     '../lib/currencyMap': {},
     '../lib/exchangeRates': {},
     '../lib/ensurePurchaseOwnership': vi.fn(),
+    '../lib/activateSponsor': vi.fn(),
     '../lib/notifyRefund': vi.fn(),
     '../lib/notifyPurchase': vi.fn(),
     '../lib/sponsorImage': {},
+    '../lib/rateLimits': { sponsorOrderLimiter: vi.fn() },
+    '../../shared/sponsorWebsite': {},
   };
   const module = { exports: {} };
   vm.runInNewContext(
