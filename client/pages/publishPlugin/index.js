@@ -18,7 +18,6 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
 
   /** @type {object} */
   const plugin = id ? await fetch(`/api/plugin/${id}`).then((res) => res.json()) : null;
-  const jsZip = new JSZip();
   const errorText = Reactive();
   const updateType = Reactive();
   const successText = Reactive();
@@ -228,7 +227,8 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
     reader.onload = async () => {
       showLoading();
       try {
-        const zip = await jsZip.loadAsync(reader.result).catch(() => {
+        // A new instance for each file: JSZip keeps the entries of files it loaded before
+        const zip = await new JSZip().loadAsync(reader.result).catch(() => {
           throw new Error('This file is not a valid zip. Please select your plugin as a .zip file.');
         });
         const manifest = JSON.parse(await zip.file('plugin.json').async('string'));
