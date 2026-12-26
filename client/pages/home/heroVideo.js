@@ -1,13 +1,13 @@
-import { scrollBehavior } from '../../lib/efficiency';
+import { isEfficient, scrollBehavior } from '../../lib/efficiency';
 
 const BUFFER_STALL_MS = 4000;
 
-export function selectVideoSource(sources, width, connection) {
+export function selectVideoSource(sources, width, connection, efficient = false) {
   const slow =
     connection?.saveData ||
     ['slow-2g', '2g', '3g'].includes(connection?.effectiveType) ||
     (Number.isFinite(connection?.downlink) && connection.downlink >= 0 && connection.downlink < 1.5);
-  return width <= 700 || slow ? sources.low : sources.high;
+  return width <= 700 || slow || efficient ? sources.low : sources.high;
 }
 
 export function setupHeroVideo(container, signal, sources) {
@@ -190,7 +190,8 @@ export function setupHeroVideo(container, signal, sources) {
       behavior: scrollBehavior(),
     });
     try {
-      if (!selectedSource && sources) selectedSource = selectVideoSource(sources, window.innerWidth, navigator.connection);
+      // Only now, because the efficiency mode can be turned on after the page is shown.
+      if (!selectedSource && sources) selectedSource = selectVideoSource(sources, window.innerWidth, navigator.connection, isEfficient());
       if (selectedSource && !video.hasAttribute('src')) video.src = selectedSource;
       if (video.error) video.load();
       await playAndReveal();

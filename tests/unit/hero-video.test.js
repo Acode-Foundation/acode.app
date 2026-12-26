@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
+import { isEfficient } from '../../client/lib/efficiency';
 import { selectVideoSource, setupHeroVideo } from '../../client/pages/home/heroVideo';
+
+vi.mock('../../client/lib/efficiency', async (original) => ({ ...(await original()), isEfficient: vi.fn(() => false) }));
 
 let container;
 let video;
@@ -300,6 +303,17 @@ it('selects the source once on Play and retains it when the viewport changes', a
   toggle.click();
   await vi.advanceTimersByTimeAsync(0);
   expect(video.getAttribute('src')).toBe('/demo-480.mp4');
+});
+
+it.each([
+  [false, '/demo-720.mp4'],
+  [true, '/demo-480.mp4'],
+])('looks at the efficiency mode when it plays, not when the page is built (on: %s)', async (efficient, expected) => {
+  vi.stubGlobal('innerWidth', 1280);
+  isEfficient.mockReturnValueOnce(efficient);
+  play.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(video.getAttribute('src')).toBe(expected);
 });
 
 it('restores keyboard focus after browsers blur a disabled button, including resume', async () => {

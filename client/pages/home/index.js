@@ -3,7 +3,7 @@ import './style.scss';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import { isIOSSource } from 'lib/appSource';
-import { isEfficient, scrollBehavior } from 'lib/efficiency';
+import { scrollBehavior } from 'lib/efficiency';
 import Router from 'lib/Router';
 import { fetchSponsorMix } from 'lib/sponsors';
 import { whenNear } from 'lib/whenNear';
@@ -194,7 +194,7 @@ export default function home() {
     </section>
   );
 
-  setupHeroVideo(page.querySelector('.home-demo'), lifecycle.signal, { low: demoLow, high: isEfficient() ? demoLow : demoVideo });
+  setupHeroVideo(page.querySelector('.home-demo'), lifecycle.signal, { low: demoLow, high: demoVideo });
   whenNear(page.querySelector('.home-contributors'), () => loadContributors(contributorsMount, lifecycle.signal), lifecycle.signal);
   const disposeInteractions = setupHomeInteractions(page);
   const downloadLink = page.querySelector('[data-scroll-download]');
