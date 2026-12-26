@@ -1,3 +1,5 @@
+import { scrollBehavior } from '../../lib/efficiency';
+
 const BUFFER_STALL_MS = 4000;
 
 export function selectVideoSource(sources, width, connection) {
@@ -185,7 +187,7 @@ export function setupHeroVideo(container, signal, sources) {
     const bounds = container.getBoundingClientRect();
     window.scrollTo({
       top: window.scrollY + bounds.top + bounds.height / 2 - window.innerHeight / 2,
-      behavior: 'smooth',
+      behavior: scrollBehavior(),
     });
     try {
       if (!selectedSource && sources) selectedSource = selectVideoSource(sources, window.innerWidth, navigator.connection);

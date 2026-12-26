@@ -1,4 +1,5 @@
 import Carousel from 'components/carousel';
+import { measureAnimation, reducedMotion } from 'lib/efficiency';
 
 const MOCK_COLORS = ['header', 'headerText', 'body', 'text', 'active', 'button', 'buttonText'];
 
@@ -28,7 +29,7 @@ function showTheme(stage, theme) {
   const screen = <MockScreen />;
   paint(screen, theme);
 
-  if (!stage.childElementCount || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!stage.childElementCount || reducedMotion()) {
     stage.replaceChildren(screen);
     return;
   }
@@ -38,6 +39,7 @@ function showTheme(stage, theme) {
     duration: 450,
     easing: 'ease-out',
   });
+  measureAnimation(450);
   sweep.onfinish = () => {
     while (screen.previousSibling) screen.previousSibling.remove();
   };

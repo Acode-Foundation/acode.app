@@ -8,6 +8,7 @@ import 'components/ui/board.scss';
 import 'res/icons/style.css';
 
 import pageSkeleton from 'components/ui/pageSkeleton';
+import setupEfficiency from 'lib/efficiency';
 import setupGlass, { refract } from 'lib/glass';
 import { setupHeaderTitle } from 'lib/headerTitle';
 import { getLoggedInUser, hideLoading, invalidateLoggedInUser, showLoading } from 'lib/helpers';
@@ -19,6 +20,7 @@ import View, { addProButton, updateAccountButton } from './main.view';
 document.addEventListener('DOMContentLoaded', () => {
   showLoading();
   setupTheme();
+  setupEfficiency();
   setupGlass(document);
   let initialDetail = app.querySelector('.public-detail');
   app.content = (

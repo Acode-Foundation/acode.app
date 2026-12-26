@@ -54,7 +54,6 @@ html:not(.optional-ads-enabled) [data-acode-ad] {
   // Sizes and tones of cards and controls, on the site and in the admin panel (components/ui).
   --ui-radius: 16px;
   --ui-radius-small: 10px;
-  // Buttons are capsules.
   --ui-radius-button: 10px;
   --ui-padding: 18px;
   --ui-gap: 16px;
@@ -304,6 +303,51 @@ html:not(.optional-ads-enabled) [data-acode-ad] {
   --floating-filter: blur(5px) saturate(var(--lens-color)) var(--lens-light);
 }
 
+// The efficiency mode (lib/efficiency.js), on slow devices and with a low battery. Without `data-glass` everything is flat
+// already. What is left are the shadows, blurs and masks of single pages.
+:root[data-efficiency] {
+  // Shadows are multiplied with it, and clear ones aren't drawn.
+  --shade: 0;
+  --floating-shadow: inset 0 0 0 1px rgb(var(--ink) / 0.18);
+
+  *,
+  *::before,
+  *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  // The lines behind the page, which have a mask as large as the screen.
+  #app::before {
+    display: none;
+  }
+}
+
+// Nothing moves, not even what does so on purpose with reduced motion. Only what shows that something loads goes on:
+// standing still, it would look as if it had stopped.
+:root[data-motion='off'] {
+  scroll-behavior: auto;
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+
+  // It hides the browser's own color of these fields, see below.
+  input:-webkit-autofill,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    transition: background-color 9999s ease-out !important;
+  }
+
+  *:not(.circle, .dot, .refresh-button-loader, .is-loading .icon),
+  *:not(#main-header, .home-demo *)::before,
+  *:not(#main-header, .home-demo *)::after {
+    animation: none !important;
+  }
+}
+
 // Glass gives a little when it is pressed. `scale` and not `transform`, which some buttons use for their place.
 @media (prefers-reduced-motion: no-preference) {
   :root[data-glass] button:not(:disabled) {
@@ -452,16 +496,6 @@ html {
       animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
     }
   }
-}
-
-#background {
-  pointer-events: none;
-  width: 100%;
-  height: 100%;
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: -1;
 }
 
 // Shared page header: the title of a page, a short description and buttons (`.page-head-actions`).

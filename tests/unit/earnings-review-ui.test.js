@@ -55,6 +55,7 @@ function mount(fetch) {
       drawCrosshair() {},
     },
     'chart.js/auto': Chart,
+    'lib/efficiency': { reducedMotion: () => false, scrollBehavior: () => 'smooth' },
     'lib/theme': { themeColor: (name) => name, onThemeChange() {} },
   };
   function evaluate(code) {

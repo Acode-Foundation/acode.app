@@ -90,6 +90,7 @@ const promotion = {
 };
 
 beforeEach(async () => {
+  window.matchMedia = () => ({ matches: false });
   failSave = false;
   requestCounts = requests;
   confirm.mockReset();

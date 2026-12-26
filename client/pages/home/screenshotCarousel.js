@@ -1,5 +1,6 @@
 import { spring } from 'motion';
 import { animate } from 'motion/mini';
+import { measureAnimation, onEfficiencyChange, reducedMotion } from '../../lib/efficiency';
 
 const SLIDE_INTERVAL = 6000;
 const SLIDE_SPRING = { type: spring, duration: 0.65, bounce: 0 };
@@ -28,7 +29,10 @@ export function setupScreenshotCarousel(gallery, shots, { autoplay = true, prior
   let visible = false;
   let hovered = false;
   let focused = false;
-  let paused = !autoplay || motion.matches;
+  let still = reducedMotion();
+  let paused = !autoplay || still;
+  // It was only paused because nothing may move, and goes on when that is over.
+  let resumes = autoplay && still;
   let disposed = false;
   let returnFocus;
   let closing = false;
@@ -40,13 +44,14 @@ export function setupScreenshotCarousel(gallery, shots, { autoplay = true, prior
   function transition(element, keyframes, options) {
     // Retarget from the current visual position instead of queuing animations on rapid input.
     animations.get(element)?.stop();
-    if (motion.matches || disposed) {
+    if (reducedMotion() || disposed) {
       for (const [property, value] of Object.entries(keyframes)) {
         element.style[property] = Array.isArray(value) ? value.at(-1) : value;
       }
       return null;
     }
     const animation = animate(element, keyframes, options);
+    measureAnimation();
     animations.set(element, animation);
     return animation;
   }
@@ -98,6 +103,7 @@ export function setupScreenshotCarousel(gallery, shots, { autoplay = true, prior
     if (manual) {
       // Keep the selected screenshot in place until the visitor explicitly presses play.
       paused = true;
+      resumes = false;
       announcement.textContent = `${index + 1} of ${shots.length}: ${shots[index].title}`;
       schedule();
     }
@@ -177,6 +183,7 @@ export function setupScreenshotCarousel(gallery, shots, { autoplay = true, prior
   }
   listen(playback, 'click', () => {
     paused = !paused;
+    resumes = false;
     if (!paused) {
       hovered = false;
       focused = false;
@@ -261,13 +268,23 @@ export function setupScreenshotCarousel(gallery, shots, { autoplay = true, prior
     if (event.target === viewer || event.target === viewerStage) closeViewer();
   });
   listen(document, 'visibilitychange', schedule);
-  listen(motion, 'change', () => {
-    if (motion.matches) {
+  const onMotionChange = () => {
+    // The efficiency mode can also change while the system asks for less motion.
+    if (reducedMotion() === still) return;
+    still = !still;
+    if (still) {
+      resumes = !paused;
       paused = true;
-      for (const animation of animations.values()) animation.complete();
+      // One that has ended would start again and hold its old end above the styles.
+      for (const animation of animations.values()) if (animation.state === 'running') animation.complete();
+    } else if (resumes) {
+      paused = false;
+      resumes = false;
     }
     schedule();
-  });
+  };
+  listen(motion, 'change', onMotionChange);
+  onEfficiencyChange(onMotionChange, { signal: listeners.signal });
 
   const observer = new IntersectionObserver(
     ([entry]) => {

@@ -16,6 +16,7 @@ import { Button } from 'components/ui';
 import { skeletonPanels, skeletonRows } from 'components/ui/skeleton';
 import YearSelect from 'components/YearSelect';
 import Ref from 'html-tag-js/ref';
+import { reducedMotion } from 'lib/efficiency';
 import { calcRating, getLoggedInUser, gravatar, hideLoading, showLoading } from 'lib/helpers';
 import { applyErrorMetadata, applyPluginMetadata } from 'lib/pageMetadata';
 import Router from 'lib/Router';
@@ -319,7 +320,11 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
                 if (btn) btn.click();
               }}
             >
-              <img src='/thumbs-up.gif' alt='thumbs up' className='thumbs-up' />
+              {reducedMotion() ? (
+                <span className='icon thumb_up' role='img' aria-label='thumbs up' />
+              ) : (
+                <img src='/thumbs-up.gif' alt='thumbs up' className='thumbs-up' />
+              )}
               <span ref={ratingRef}>{calcRating(votesUp, votesDown)}</span>
             </div>
           )}

@@ -55,10 +55,12 @@ const { default: SideTabs } = loadClient('client/components/sideTabs/index.js', 
   './hero': () => tag('button', { className: 'side-hero' }),
   // html-tag-js checks instanceof Promise, so bridge the VM's async return into this realm.
   'components/tabs': (...args) => Promise.resolve(Tabs(...args)),
+  'lib/efficiency': { reducedMotion: () => false, scrollBehavior: () => 'smooth' },
   'lib/glass': { refract: vi.fn() },
   'lib/pageSignal': () => new AbortController().signal,
 });
 const dependencies = {
+  'lib/efficiency': { reducedMotion: () => false },
   'components/sideTabs/menus': menus,
   'components/ui': ui,
   'components/ui/skeleton': skeleton,

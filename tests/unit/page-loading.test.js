@@ -50,6 +50,7 @@ function loadMain(dependencies, globals) {
       'components/ui/style.scss': {},
       'components/ui/board.scss': {},
       'components/ui/pageSkeleton': () => '',
+      'lib/efficiency': vi.fn(),
       'lib/glass': { __esModule: true, default: vi.fn(), refract: vi.fn() },
       'res/icons/style.css': {},
       'lib/headerTitle': { setupHeaderTitle: vi.fn() },
@@ -240,6 +241,7 @@ describe('page startup', () => {
         './style.scss': {},
         'lib/helpers': helpers,
         'lib/Router': router,
+        'lib/efficiency': { reducedMotion: () => false },
         'lib/pageMetadata': {},
         'lib/relativeTime': {},
         'html-tag-js/ref': {},
@@ -402,7 +404,6 @@ it('keeps successful website sign-in on-site even when the incoming redirect is 
       'html-tag-js/reactive': (value) => ({ value }),
       'html-tag-js/ref': () => ({}),
       'lib/appSource': { safeAccountRedirect, getAccountRedirect: safeAccountRedirect, clearAccountRedirect: vi.fn() },
-      'lib/background': {},
       'lib/helpers': { getLoggedInUser: async () => ({ id: 7 }) },
       'lib/Router': {},
       './appSignIn': {},
@@ -437,7 +438,6 @@ it('ignores a stale registration return path when signing in', async () => {
       'html-tag-js/reactive': (value) => ({ value }),
       'html-tag-js/ref': () => ({}),
       'lib/appSource': { safeAccountRedirect, getAccountRedirect: safeAccountRedirect, clearAccountRedirect },
-      'lib/background': {},
       'lib/helpers': { getLoggedInUser: async () => null, invalidateLoggedInUser: vi.fn(), withRedirect: (url) => url },
       'lib/Router': {},
       './appSignIn': {},
@@ -476,7 +476,6 @@ it('redirects an authenticated registration visitor before building the form', a
       'html-tag-js/reactive': {},
       'html-tag-js/ref': {},
       'lib/appSource': { safeAccountRedirect, getAccountRedirect: safeAccountRedirect, clearAccountRedirect: vi.fn() },
-      'lib/background': {},
       'lib/helpers': { getLoggedInUser, withRedirect: (url, redirect) => `${url}?redirect=${redirect}` },
       'lib/Router': {},
       './deleteAccount': {},
@@ -506,7 +505,6 @@ it('still renders registration when the session lookup fails', async () => {
       'html-tag-js/reactive': (value) => ({ value }),
       'html-tag-js/ref': () => ({}),
       'lib/appSource': { safeAccountRedirect, getAccountRedirect: safeAccountRedirect },
-      'lib/background': {},
       'lib/helpers': {
         getLoggedInUser: async () => {
           throw new Error('Network unavailable');

@@ -1,3 +1,4 @@
+import { isMotionOff, measureAnimation, scrollBehavior } from 'lib/efficiency';
 import { refract } from 'lib/glass';
 import pageSignal from 'lib/pageSignal';
 
@@ -10,7 +11,8 @@ const EASE = 4;
  * Tells what the page is about once its title is scrolled away: the picture and the title fly to a place below the menu
  * (above the bar on small screens), and back when the title returns. A card around both flies along and turns from clear
  * to solid on the way. It goes to the top of the page when it is clicked.
- * It also flies with reduced motion, like the menu sheet: the movement is short and shows where the card is from.
+ * It also flies with reduced motion, like the menu sheet: the movement is short and shows where the card is from. Where
+ * animations are off (lib/efficiency.js), such as on slow devices, it is at its place at once.
  * It moves copies, which cover the originals exactly at the start, so it looks as if there was only one of each.
  * @param {{ image: HTMLImageElement, title: HTMLElement }} props What the page shows at its top
  */
@@ -80,6 +82,14 @@ export default function Hero({ image, title }) {
       return;
     }
     if (target === before) return;
+    if (isMotionOff()) {
+      cancelAnimationFrame(request);
+      request = 0;
+      state = { position: target, speed: 0 };
+      draw();
+      return;
+    }
+    measureAnimation(DURATION);
     from = state;
     // The time starts with the first frame, so that nothing is skipped if the page is busy before it.
     start = request ? last : null;
@@ -151,7 +161,7 @@ export default function Hero({ image, title }) {
 
   function toTop() {
     // The whole page would move, so this does follow the setting.
-    window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
   }
 }
 

@@ -47,7 +47,7 @@ describe('contributor Motion interactions', () => {
     page = { querySelectorAll: vi.fn(() => [avatar, repoLink]) };
     preference = new EventTarget();
     preference.matches = false;
-    vi.stubGlobal('window', { matchMedia: () => preference });
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { matchMedia: () => preference }));
     vi.stubGlobal(
       'MutationObserver',
       class {

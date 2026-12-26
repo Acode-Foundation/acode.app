@@ -3,6 +3,7 @@ import confirm from 'components/dialogs/confirm';
 import Input from 'components/input';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
+import { scrollBehavior } from 'lib/efficiency';
 import { getLoggedInUser, hideLoading, showLoading, withRedirect } from 'lib/helpers';
 import moment from 'moment';
 
@@ -520,7 +521,7 @@ export default async function ApiKeys() {
       </>
     );
     newToken.el.hidden = false;
-    newToken.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    newToken.el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
 
     async function copy() {
       if (await copyText(token)) copyLabel.value = 'Copied';

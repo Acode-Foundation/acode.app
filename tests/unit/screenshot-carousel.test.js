@@ -9,7 +9,7 @@ vi.mock('motion/mini', () => ({
       element.style[property] = Array.isArray(value) ? value.at(-1) : value;
     }
     // biome-ignore lint/suspicious/noThenProperty: Motion's animation controls are intentionally thenable.
-    return { stop: vi.fn(), complete: vi.fn(), then: (callback) => callback() };
+    return { state: 'running', stop: vi.fn(), complete: vi.fn(), then: (callback) => callback() };
   }),
 }));
 
@@ -127,8 +127,10 @@ describe('homepage screenshot carousel', () => {
     page.hidden = false;
     motion = new Element();
     motion.matches = false;
+    page.body = { classList: { contains: () => false } };
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
     vi.stubGlobal('document', page);
-    vi.stubGlobal('window', { matchMedia: () => motion });
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { matchMedia: () => motion }));
     vi.stubGlobal(
       'IntersectionObserver',
       class {
@@ -302,6 +304,46 @@ describe('homepage screenshot carousel', () => {
     fire(motion, 'change');
     vi.advanceTimersByTime(12000);
     expect(activeTitle()).toBe('Linux terminal');
+  });
+
+  it('goes on after motion comes back, but not if the visitor chose a slide meanwhile', () => {
+    start();
+    const setMotion = (reduced, event = 'change', target = motion) => {
+      motion.matches = reduced;
+      fire(target, event);
+    };
+    setMotion(true);
+    vi.advanceTimersByTime(12000);
+    expect(activeTitle()).toBe('Editor & LSP');
+    setMotion(false);
+    vi.advanceTimersByTime(6000);
+    expect(activeTitle()).toBe('Linux terminal');
+    setMotion(true);
+    fire(get('[data-next]'), 'click');
+    const title = activeTitle();
+    setMotion(false);
+    vi.advanceTimersByTime(12000);
+    expect(activeTitle()).toBe(title);
+  });
+
+  it('is not paused by the efficiency mode if it was started in spite of reduced motion', () => {
+    motion.matches = true;
+    start();
+    fire(get('[data-playback]'), 'click');
+    fire(window, 'efficiencychange');
+    vi.advanceTimersByTime(6000);
+    expect(activeTitle()).toBe('Linux terminal');
+  });
+
+  it('completes only animations that still run when motion is turned off', () => {
+    start();
+    fire(get('[data-next]'), 'click');
+    const [ended, running] = animate.mock.results.slice(-2).map(({ value }) => value);
+    ended.state = 'finished';
+    motion.matches = true;
+    fire(motion, 'change');
+    expect(ended.complete).not.toHaveBeenCalled();
+    expect(running.complete).toHaveBeenCalledTimes(1);
   });
 
   it('opens the selected full image and restores focus on close', () => {

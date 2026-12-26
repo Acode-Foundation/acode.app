@@ -1,5 +1,6 @@
 import Chart from 'chart.js/auto';
 import { createChartSafely, drawBarValueLabels, drawCrosshair } from 'lib/dashboardCharts';
+import { reducedMotion } from 'lib/efficiency';
 import { formatCompactNumber, formatExactNumber } from 'lib/formatNumber';
 import { onThemeChange, themeColor } from 'lib/theme';
 import { getZoom, setupZoom } from './chartZoom';
@@ -35,6 +36,7 @@ export function drawChart(canvas, createConfig, label) {
       canvas.parentElement?.classList.remove('chart-container--error');
       const config = zoomed(canvas, createConfig, label);
       markEmptyChart(canvas, config);
+      if (reducedMotion()) config.options = { ...config.options, animation: false };
       if (!instance) return new Chart(canvas, config);
       instance.data = config.data;
       instance.options = config.options;

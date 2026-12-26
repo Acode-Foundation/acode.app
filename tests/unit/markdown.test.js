@@ -94,6 +94,7 @@ describe('in-page links', () => {
   const onBodyClick = () => routed++;
 
   beforeEach(() => {
+    window.matchMedia = () => ({ matches: false });
     scrolled = [];
     routed = 0;
     // jsdom has neither; the browser provides both.

@@ -4,6 +4,7 @@ import alert from 'components/dialogs/alert';
 import Input from 'components/input';
 import { initiateSponsorCheckout } from 'components/razorpayCheckout';
 import Ref from 'html-tag-js/ref';
+import { scrollBehavior } from 'lib/efficiency';
 import { getLoggedInUser } from 'lib/helpers';
 import getSponsorTiers from 'lib/sponsorTiers';
 
@@ -105,7 +106,7 @@ export default async function BecomeSponsor({ tier: preselected } = {}) {
         tierBadge.textContent = tiers[tierKey]?.label || tierKey;
       }
       form.style.display = 'block';
-      form.scrollIntoView({ behavior: 'smooth' });
+      form.scrollIntoView({ behavior: scrollBehavior() });
     }
 
     const cards = tierCardsRef.el?.querySelectorAll('.tier-card');

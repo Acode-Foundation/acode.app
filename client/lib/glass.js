@@ -1,31 +1,46 @@
+import { isEfficient, onEfficiencyChange, scrollingIsSlow, slowShare } from './efficiency';
+
 /**
  * Decides how much glass this device gets, as `<html data-glass>` (the looks are in main.scss):
- * - no attribute: flat surfaces, for people who asked for more contrast
+ * - no attribute: flat surfaces, in the efficiency mode (lib/efficiency.js) and for people who asked for more contrast
  * - `light`: clear cards and controls, which cost no more than a flat background. What floats is opaque
  * - `frost`: what floats blurs the page behind it so much that only its colors come through, for people who asked for less
  *   transparency
  * - `blur`: bars, menus and dialogs are clear glass
  * On high-end devices cards blur what is behind them too (`<html data-glass-cards>`), and Chromium bends the page at the
- * edges of the bars, like a lens (`refract`). If scrolling turns out to be slow, cards lose their blur first, and if that
- * isn't enough, everything goes back to `light`. Both last for the rest of the visit.
+ * edges of the bars, like a lens (`refract`). If scrolling turns out to be slow, cards lose their blur first, then
+ * everything goes back to `light`, and if that isn't enough, the efficiency mode is turned on. All last for the rest of
+ * the visit.
  */
 const STORAGE_KEY = 'glass-level';
-/** Longer than a frame at 30 a second, which browsers draw to save energy and which isn't slow. */
-const SLOW_FRAME = 45;
 const FRAMES = 60;
 const SLOW_SHARE = 0.2;
 
 let bends = false;
 let filters = 0;
+/** What is in the storage, for browsers that block it. */
+let reducedTo = null;
 
 export default function setupGlass(scroller) {
-  const level = glassLevel();
-  bends = level === 'blur' && canRefract();
-  if (!level) return;
-  document.documentElement.dataset.glass = level;
-  if (level === 'light') return;
-  if (readStorage() !== 'bars' && isHighEnd()) document.documentElement.dataset.glassCards = '';
+  applyGlass();
+  onEfficiencyChange(applyGlass);
   watchFrames(scroller, reduceGlass);
+}
+
+function applyGlass() {
+  const root = document.documentElement;
+  const level = glassLevel();
+  const bent = bends;
+  bends = level === 'blur' && canRefract();
+  if (level) root.dataset.glass = level;
+  else root.removeAttribute('data-glass');
+  if (['blur', 'frost'].includes(level) && readStorage() !== 'bars' && isHighEnd()) root.dataset.glassCards = '';
+  else root.removeAttribute('data-glass-cards');
+  if (bent && !bends) removeLenses();
+}
+
+function removeLenses() {
+  for (const element of document.querySelectorAll('[data-refracts]')) element.style.removeProperty('--floating-filter');
 }
 
 /** @returns {'' | 'light' | 'frost' | 'blur'} */
@@ -34,37 +49,42 @@ export function glassLevel({
   matchMedia = window.matchMedia.bind(window),
   CSS = window.CSS,
   storage = readStorage(),
+  efficient = isEfficient(),
 } = {}) {
-  if (matchMedia('(prefers-contrast: more)').matches) return '';
+  if (efficient || matchMedia('(prefers-contrast: more)').matches) return '';
   const blurs = CSS?.supports?.('backdrop-filter', 'blur(1px)') || CSS?.supports?.('-webkit-backdrop-filter', 'blur(1px)');
-  // Unknown values, such as the memory in Safari and Firefox, count as enough. The frames decide then.
-  const slow = navigator.deviceMemory < 4 || navigator.hardwareConcurrency < 4 || navigator.connection?.saveData;
-  if (!blurs || slow || storage === 'light') return 'light';
+  if (!blurs || navigator.connection?.saveData || storage === 'light') return 'light';
   return matchMedia('(prefers-reduced-transparency: reduce)').matches ? 'frost' : 'blur';
 }
 
 /** Whether too many of these frame times (ms) were slow. */
 export function isSlow(frames) {
-  return frames.length >= FRAMES && frames.filter((time) => time > SLOW_FRAME).length / frames.length >= SLOW_SHARE;
+  return frames.length >= FRAMES && slowShare(frames) >= SLOW_SHARE;
 }
 
 /** One step less glass. @returns {boolean} Whether there is still some that could be too much */
 function reduceGlass() {
   const root = document.documentElement;
+  if (!root.dataset.glass || root.dataset.glass === 'light') {
+    scrollingIsSlow();
+    return false;
+  }
   const hadCards = 'glassCards' in root.dataset;
   if (hadCards) root.removeAttribute('data-glass-cards');
   else root.dataset.glass = 'light';
   bends = false;
-  for (const element of document.querySelectorAll('[data-refracts]')) element.style.removeProperty('--floating-filter');
+  removeLenses();
+  reducedTo = hadCards ? 'bars' : 'light';
   try {
-    sessionStorage.setItem(STORAGE_KEY, hadCards ? 'bars' : 'light');
+    sessionStorage.setItem(STORAGE_KEY, reducedTo);
   } catch {
     /* It is measured again on the next page then. */
   }
-  return hadCards;
+  return true;
 }
 
 function readStorage() {
+  if (reducedTo) return reducedTo;
   try {
     return sessionStorage.getItem(STORAGE_KEY);
   } catch {
@@ -83,13 +103,20 @@ function watchFrames(scroller, onSlow) {
 
   function onScroll() {
     scrolledAt = performance.now();
-    if (running) return;
+    // Nothing is left to take away.
+    if (running || isEfficient()) return;
     running = true;
     last = 0;
     requestAnimationFrame(measure);
   }
 
   function measure(now) {
+    if (isEfficient()) {
+      // The frames are from the time with glass.
+      frames = [];
+      running = false;
+      return;
+    }
     if (last) frames.push(now - last);
     last = now;
     if (isSlow(frames)) {

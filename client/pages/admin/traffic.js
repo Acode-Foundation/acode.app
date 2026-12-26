@@ -7,6 +7,7 @@ import Card from 'components/ui/card';
 import Segments from 'components/ui/segments';
 import { BOARDS } from 'components/ui/skeleton';
 import { drawCrosshair } from 'lib/dashboardCharts';
+import { scrollBehavior } from 'lib/efficiency';
 import FailedRequests from './failedRequests';
 import watchLive from './live';
 import { formatBytes, formatDuration, formatRate } from './trafficFormat';
@@ -247,7 +248,7 @@ export default function Traffic({ signal }) {
         requests ? percent((failed / requests) * 100) : '—',
         `${totals.serverErrors.toLocaleString()} server ${totals.serverErrors === 1 ? 'error' : 'errors'}`,
         errorLevel(totals.serverErrors, requests),
-        () => failures.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        () => failures.scrollIntoView({ behavior: scrollBehavior(), block: 'start' }),
       ),
       tile('settings', 'CPU now', load.cpu === undefined ? '—' : percent(load.cpu), `Load ${formatLoad(load)}`, level(load.cpu)),
       tile(

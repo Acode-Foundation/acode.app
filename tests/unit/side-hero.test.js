@@ -12,6 +12,7 @@ const { code } = transformSync(fs.readFileSync('client/components/sideTabs/hero.
 });
 
 let reduced;
+let motionOff;
 let page;
 let frames;
 let now;
@@ -21,7 +22,11 @@ let scrollTo;
 
 function load(extra = {}) {
   const module = { exports: {} };
-  const dependencies = { 'lib/glass': { refract: vi.fn() }, 'lib/pageSignal': () => page.signal };
+  const dependencies = {
+    'lib/efficiency': { isMotionOff: () => motionOff, measureAnimation: vi.fn(), scrollBehavior: () => (reduced ? 'auto' : 'smooth') },
+    'lib/glass': { refract: vi.fn() },
+    'lib/pageSignal': () => page.signal,
+  };
   observers = [];
   class Observer {
     constructor(callback, options) {
@@ -40,7 +45,6 @@ function load(extra = {}) {
     document,
     window: { scrollTo },
     getComputedStyle,
-    matchMedia: () => ({ matches: reduced }),
     requestAnimationFrame: (callback) => frames.push(callback),
     cancelAnimationFrame: () => {
       frames = [];
@@ -81,6 +85,7 @@ const docked = (hero) => Number(hero.style.getPropertyValue('--docked'));
 
 beforeEach(() => {
   reduced = false;
+  motionOff = false;
   page = new AbortController();
   frames = [];
   now = 0;
@@ -152,6 +157,21 @@ it('also flies with reduced motion, but then goes to the top at once', () => {
   expect(image.classList.contains('is-in-hero')).toBe(true);
   hero.click();
   expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
+});
+
+it('is in its place at once where animations are off, also when they are turned off on the way', () => {
+  const { image, hero } = mount(load().default);
+  titleMoved(1);
+  titleMoved(0);
+  run(60);
+  motionOff = true;
+  titleMoved(1);
+  expect(docked(hero)).toBe(0);
+  expect(image.classList.contains('is-in-hero')).toBe(false);
+  titleMoved(0);
+  expect(docked(hero)).toBe(1);
+  expect(hero.classList.contains('is-docked')).toBe(true);
+  expect(frames).toHaveLength(0);
 });
 
 it('stops with the page, and stays hidden without the observers', () => {

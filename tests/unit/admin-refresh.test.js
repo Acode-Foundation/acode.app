@@ -103,6 +103,7 @@ beforeEach(async () => {
     './chartZoom': { getZoom, setupZoom },
     './skeleton': skeleton,
     'components/ui/skeleton': skeleton,
+    'lib/efficiency': { reducedMotion: () => false, scrollBehavior: () => 'smooth' },
     'lib/theme': { themeColor: (name) => name, onThemeChange: vi.fn() },
     './empty': empty,
     '.': ui,

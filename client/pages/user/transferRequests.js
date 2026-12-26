@@ -1,6 +1,7 @@
 import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import Ref from 'html-tag-js/ref';
+import { scrollBehavior } from 'lib/efficiency';
 import { hideLoading, showLoading } from 'lib/helpers';
 
 /**
@@ -59,7 +60,7 @@ export default function TransferRequests({ highlight }) {
       </div>,
     );
     root.el.hidden = false;
-    root.el.querySelector('.is-highlighted')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    root.el.querySelector('.is-highlighted')?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
   }
 
   function IncomingRequest({ request }) {
