@@ -1,15 +1,10 @@
+@use '../../mixins' as *;
+
 @use '../../informationPage' as info;
 
 #contact-us {
-  @include info.page(790px);
+  @include info.page;
   @include info.links;
-
-  h1 { @include info.title; }
-
-  .subtitle {
-    @include info.copy;
-    margin: 0 0 28px;
-  }
 
   .contact-card {
     display: flex;
@@ -17,13 +12,13 @@
     gap: 18px;
     padding: 24px;
     margin-bottom: 36px;
-    background: var(--page-surface);
+    @include glass-card;
     border: 1px solid var(--page-line);
-    border-radius: 12px;
+    border-radius: var(--ui-radius);
 
     .icon.email {
       font-size: 1.5rem;
-      color: #72b8ff;
+      color: var(--page-link);
       flex-shrink: 0;
       margin-top: 3px;
     }
@@ -77,22 +72,22 @@
     gap: 12px;
     padding: 16px;
     min-width: 0;
-    background: var(--page-surface);
+    @include glass-card;
     border: 1px solid var(--page-line);
-    border-radius: 12px;
-    color: #c5cad4;
+    border-radius: var(--ui-radius);
+    color: var(--page-muted);
     text-decoration: none;
     font-size: 0.95rem;
     line-height: 1.6;
     overflow-wrap: anywhere;
     transition: background-color 140ms, border-color 140ms;
 
-    svg { flex-shrink: 0; color: #72b8ff; }
+    svg { flex-shrink: 0; color: var(--page-link); }
     span { min-width: 0; }
 
     &:hover {
-      background: rgba(255, 255, 255, 0.06);
-      border-color: rgba(52, 153, 254, 0.3);
+      background: rgb(var(--ink) / 0.06);
+      border-color: rgb(var(--ink) / 0.21);
     }
   }
 

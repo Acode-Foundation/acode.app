@@ -1,3 +1,5 @@
+@use '../../mixins' as *;
+
 .plugins {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -18,87 +20,111 @@
     width: auto;
     min-width: 0;
     margin: 0;
-    background-color: var(--page-surface, rgba(255, 255, 255, 0.035));
-    color: var(--secondary-text-color);
-    padding: 14px;
+    @include glass-card;
+    padding: 14px 14px 18px;
     text-align: center;
     border-radius: 16px;
     border: 1px solid var(--page-line, transparent);
     text-decoration: none;
     transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 
-    .badge {
-      position: absolute;
-      top: 10px;
-      left: 10px;
-      display: inline-block;
-      height: 20px;
-      width: 20px;
-      padding: 2px 6px;
-      border-radius: 3px;
-      font-size: 12px;
-      background-position: center;
-      background-repeat: no-repeat;
-      background-size: 100%;
-
-      &.owned {
-        left: auto;
-        right: 10px;
-        width: auto;
-        height: auto;
-        padding: 2px 8px;
-        background-color: #10b981;
-        color: #fff;
-        font-size: 11px;
-        font-weight: 600;
-        display: flex;
-        align-items: center;
-        gap: 4px;
-
-        .icon {
-          font-size: 13px;
-        }
-      }
-
-      &.price {
-        left: auto;
-        right: 10px;
-        width: auto;
-        height: auto;
-        padding: 2px 8px;
-        background-color: #3499fe;
-        color: #fff;
-        font-size: 11px;
-        font-weight: 600;
-      }
-    }
+    // Only two styles of text: the name, and one for everything else.
+    color: var(--page-muted);
+    font-size: 0.84rem;
+    line-height: 1.4;
 
     h2 {
-      margin-bottom: 5px;
+      margin: 0 0 8px;
+      overflow: hidden;
+      color: var(--page-text);
+      font-size: 1.1rem;
+      font-weight: 600;
+      line-height: 1.3;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
-    @media screen and (max-width: 925px) {
-      width: auto;
+    // The editors, when it was updated in the middle, and the menu at the end.
+    .plugin-head {
+      display: grid;
+      grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      margin: -4px -6px 0;
+      white-space: nowrap;
+
+      .editor-type {
+        margin-left: 6px;
+      }
+
+      .action-menu-button {
+        justify-self: end;
+      }
+
+      @media (any-pointer: coarse) {
+        min-height: 44px;
+        margin: -8px -10px 0;
+
+        .editor-type {
+          margin-left: 10px;
+        }
+      }
     }
 
-    @media screen and (max-width: 600px) {
-      width: auto;
+    .plugin-facts {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 2px 14px;
+      font-variant-numeric: tabular-nums;
+
+      + .plugin-facts {
+        margin-top: 4px;
+      }
+
+      > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .icon {
+        font-size: 0.95rem;
+      }
+    }
+
+    // The only colored text, because only admins and the owner see it.
+    .status-indicator {
+      color: var(--ui-bad);
+      text-transform: capitalize;
+
+      &.approved { color: var(--ui-good); }
+      &.pending { color: var(--ui-warning); }
+    }
+
+    // Easier to tap than it looks.
+    button.status-indicator {
+      margin: -10px -6px;
+      padding: 10px 6px;
+      cursor: pointer;
+
+      &:hover { text-decoration: underline; }
     }
 
     &:hover {
       transform: translateY(-2px);
-      border-color: rgba(255, 255, 255, 0.16);
-      box-shadow: 0 16px 40px rgba(8, 10, 16, 0.4);
+      border-color: rgb(var(--ink) / 0.16);
+      box-shadow: var(--card-shadow), 0 16px 40px rgb(0 0 0 / calc(0.4 * var(--shade)));
     }
 
     .plugin-icon {
-      height: 120px;
-      width: 120px;
+      width: 96px;
+      height: 96px;
       display: block;
       object-fit: contain;
-      box-sizing: border-box;
-      padding: 10px;
-      margin: auto;
+      margin: 10px auto 16px;
     }
   }
 
@@ -110,7 +136,7 @@
     padding: 0 22px;
     border: 1px solid var(--page-line);
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.05);
+    @include glass-control;
     color: var(--page-text);
     font: inherit;
     font-size: 0.875rem;
@@ -119,44 +145,14 @@
     transition: border-color 0.2s ease, background-color 0.2s ease;
 
     &:hover:not(:disabled) {
-      border-color: rgba(255, 255, 255, 0.16);
-      background: rgba(255, 255, 255, 0.08);
+      border-color: rgb(var(--ink) / 0.16);
+      background: var(--control-hover);
     }
 
     &:disabled {
       opacity: 0.6;
       cursor: default;
     }
-  }
-
-  .info {
-    display: flex;
-    justify-content: center;
-    cursor: default;
-
-    >*:not(:last-child)::after {
-      content: '•';
-      font-weight: bolder;
-      margin: 0 5px;
-    }
-  }
-
-  .status-indicator {
-    text-transform: capitalize;
-    cursor: pointer;
-  }
-
-  .pending {
-    color: #39f;
-  }
-
-  .approved {
-    color: #3f9;
-  }
-
-  .deleted,
-  .rejected {
-    color: #f33;
   }
 
   @media screen and (max-width: 925px) {

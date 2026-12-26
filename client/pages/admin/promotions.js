@@ -1,11 +1,11 @@
 import './promotions.scss';
+import { Badge, Button, Disclosure, IconButton, Panel, Toolbar } from 'components/ui';
+import { emptyState } from 'components/ui/empty';
 import confirm from '../../components/dialogs/confirm';
 import Input from '../../components/input';
 import createRefreshButton from '../../components/refreshButton';
-import { emptyState } from './empty';
 import watchLive from './live';
 import PromotionAnalytics, { destroyCharts, PromotionRequests } from './promotionAnalytics';
-import { Badge, Button, Disclosure, IconButton, Panel, Toolbar } from './ui';
 
 export default function Promotions({ signal } = {}) {
   const root = document.createElement('div');
@@ -49,7 +49,7 @@ export default function Promotions({ signal } = {}) {
   });
   root.refreshButton = refresh.button;
   root.help = [
-    'Select Impressions or Clicks on a promotion to hide or show its line in the chart.',
+    'Select Clicks or Impressions on a promotion to choose what its chart and lists show.',
     'Click rate is clicks per impression, on days when impressions were counted. Older app versions report clicks but no impressions.',
   ];
   signal?.addEventListener('abort', () => destroyCharts(root), { once: true });

@@ -1,23 +1,32 @@
 import './style.scss';
 import alert from 'components/dialogs/alert';
 import MonthSelect from 'components/MonthSelect';
+import { Facts, IconButton, Notice, Panel } from 'components/ui';
 import YearSelect from 'components/YearSelect';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
-import { hideLoading, showLoading } from 'lib/helpers';
+import { getLoggedInUser, hideLoading, showLoading } from 'lib/helpers';
+import Router from 'lib/Router';
 import moment from 'moment';
 import { PAYMENT_METHOD_ICONS, PAYMENT_METHOD_LABELS } from '../../../shared/paymentMethods';
 
 let loggedInUser;
 
+const formatDay = (date) => new Date(date).toLocaleDateString();
+
 export default async function Earnings({ user }) {
-  loggedInUser = user;
+  // Links to other developers have their id, the plain address is for your own.
+  loggedInUser = user || (await getLoggedInUser())?.id;
+  if (!loggedInUser) {
+    Router.loadUrl('/login?redirect=/earnings');
+    return null;
+  }
 
   const paymentsTable = Ref();
   const earningsYear = Ref();
   const earningsMonth = Ref();
   const paymentsYear = Ref();
-  const earnings = Reactive('Loading...');
+  const earnings = Reactive('…');
 
   let unpaidEarnings;
   let unpaidError;
@@ -31,83 +40,62 @@ export default async function Earnings({ user }) {
   paymentsTable.onref = renderPaymentsTable;
 
   return (
-    <section id='earnings'>
-      <h2 style={{ textAlign: 'center' }}>Earnings</h2>
-      <div className='table-wrapper'>
-        <table className='info'>
-          <tbody>
-            <tr>
-              <th>Month</th>
-              <td>
-                <YearSelect ref={earningsYear} onChange={updateEarnings} />
-                <MonthSelect ref={earningsMonth} onChange={updateEarnings} />
-              </td>
-            </tr>
-            <tr>
-              <th>Total Earnings</th>
-              <td>
-                <span title='Your earnings'>{earnings}</span>
-              </td>
-            </tr>
-            <tr>
-              <th>Unpaid earnings</th>
-              <td>
-                {unpaidEarnings ? (
-                  <table className='mini-info'>
-                    <tr>
-                      <td attr-colspan='2'>&#8377; {unpaidEarnings.earnings.toLocaleString()}</td>
-                    </tr>
-                    <tr>
-                      <th>From</th>
-                      <th>To</th>
-                    </tr>
-                    <tr>
-                      <td>{new Date(unpaidEarnings.from).toLocaleDateString()}</td>
-                      <td>{new Date(unpaidEarnings.to).toLocaleDateString()}</td>
-                    </tr>
-                    <tr>
-                      <td attr-colspan='2'>
-                        <p>Earnings for each month are calculated on the 16th of the next month.</p>
-                      </td>
-                    </tr>
-                  </table>
-                ) : (
-                  <span role='status'>{unpaidError}</span>
-                )}
-              </td>
-            </tr>
-            <tr>
-              <th>Payment Threshold</th>
-              <td>
-                <div>{unpaidEarnings ? `₹ ${unpaidEarnings.threshold.toLocaleString()}` : 'Unavailable'}</div>
-                <p>
-                  Eligible payouts are initiated on the 16th and processed within 10 business days. <a href='/terms'>Payout terms</a>.
-                </p>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+    <section id='earnings' className='ui'>
+      <div className='page-head'>
+        <h1>Earnings</h1>
+        <p>What your plugins earned, and what was paid out.</p>
       </div>
-      <div className='table-wrapper'>
-        <table className='payments'>
-          <thead>
-            <th>
-              <strong>Payments</strong>
-            </th>
-            <th attr-colspan={4}>
-              <YearSelect ref={paymentsYear} onChange={renderPaymentsTable} />
-            </th>
-          </thead>
-          <thead>
-            <th>Date</th>
-            <th>Amount</th>
-            <th>Payment Method</th>
-            <th>Status</th>
-            <th>Receipt</th>
-          </thead>
-          <tbody ref={paymentsTable} />
-        </table>
+      <div className='info'>
+        <Panel
+          title='Total earnings'
+          controls={
+            <div className='period'>
+              <YearSelect ref={earningsYear} onChange={updateEarnings} />
+              <MonthSelect ref={earningsMonth} onChange={updateEarnings} />
+            </div>
+          }
+        >
+          <div className='amount-large' role='status'>
+            <span title='Your earnings'>{earnings}</span>
+          </div>
+          <p className='panel-note'>Earnings for each month are calculated on the 16th of the next month.</p>
+        </Panel>
+        <Panel title='Unpaid earnings'>
+          {unpaidEarnings ? (
+            <Facts
+              items={[
+                {
+                  name: 'Balance',
+                  value: `₹ ${unpaidEarnings.earnings.toLocaleString()}`,
+                  note: `${formatDay(unpaidEarnings.from)} – ${formatDay(unpaidEarnings.to)}`,
+                },
+                { name: 'Payment threshold', value: `₹ ${unpaidEarnings.threshold.toLocaleString()}` },
+              ]}
+            />
+          ) : (
+            <Notice role='status' text={unpaidError} />
+          )}
+          <p className='panel-note'>
+            Eligible payouts are initiated on the 16th and processed within 10 business days. <a href='/terms'>Payout terms</a>
+          </p>
+        </Panel>
       </div>
+      <Panel title='Payments' controls={<YearSelect ref={paymentsYear} onChange={renderPaymentsTable} />}>
+        <div className='table-container payments'>
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Amount</th>
+                <th>Payment method</th>
+                <th>Status</th>
+                <th>Receipt</th>
+              </tr>
+            </thead>
+            <tbody ref={paymentsTable} />
+          </table>
+        </div>
+      </Panel>
     </section>
   );
 
@@ -137,7 +125,13 @@ export default async function Earnings({ user }) {
       showLoading();
       const year = paymentsYear.el.value;
       const payments = await fetchJson(`payments/${year}`);
-      let content = <td attr-colspan={4}>No payments yet.</td>;
+      let content = (
+        <tr>
+          <td attr-colspan={5} className='empty-cell'>
+            No payments yet
+          </td>
+        </tr>
+      );
       if (payments.length) {
         content = payments.map((payment) => <Payment {...payment} />);
       }
@@ -168,7 +162,7 @@ function Payment(props) {
       </td>
       <td className='status'>{props.status}</td>
       <td className='download'>
-        <button type='button' onclick={() => window.open(`/api/user/receipt/${props.id}`, '_blank')} title='download' className='icon download' />
+        <IconButton icon='download' label='Download receipt' onclick={() => window.open(`/api/user/receipt/${props.id}`, '_blank')} />
       </td>
     </tr>
   );

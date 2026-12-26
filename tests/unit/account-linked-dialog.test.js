@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformSync } from '@babel/core';
+import * as menus from '../../client/components/sideTabs/menus';
 import * as paymentMethods from '../../shared/paymentMethods';
 
 const sources = Object.fromEntries(
@@ -18,9 +19,14 @@ let alert;
 let location;
 let user;
 let history;
+let page;
+let dashboard;
+const Dashboard = vi.fn();
 
 beforeEach(() => {
   alert = vi.fn();
+  page = new AbortController();
+  dashboard = { error: 'No dashboard' };
   location = new URL('https://acode.app/profile?linked=apple&tab=owned#account');
   user = { id: 7, name: 'Example User', apple_id: true, github_id: true, google_id: true };
   history = { state: { retained: true }, replaceState: vi.fn() };
@@ -60,8 +66,23 @@ it('does not show success for an unlinked account or someone else’s profile', 
   expect(alert).not.toHaveBeenCalled();
 });
 
+it('builds the dashboard only while the profile is open', async () => {
+  dashboard = { plugins: [{ id: 'demo' }], totals: { plugins: 1 } };
+  const root = await profile()({});
+  const { tagName: ProfileTabs } = find(root, ({ tagName }) => tagName?.name === 'ProfileTabs');
+  const { content } = ProfileTabs().tabs.find(({ id }) => id === 'dashboard');
+  expect(await content()).toMatchObject({ tagName: Dashboard, signal: page.signal });
+  const late = content();
+  page.abort();
+  expect(await late).toBeUndefined();
+});
+
 it('renders the success logo, check and Done button while retaining ordinary dialog defaults', () => {
-  const DialogBox = load('client/components/dialogs/dialogBox.js', { './style.scss': {}, 'lib/Router': { on: vi.fn() } });
+  const DialogBox = load('client/components/dialogs/dialogBox.js', {
+    './style.scss': {},
+    'lib/glass': { refract: vi.fn() },
+    'lib/Router': { on: vi.fn() },
+  });
   const success = DialogBox({ title: 'Apple account linked', icon: 'apple', variant: 'success', message: 'Connected', onok: vi.fn() }, []);
   expect(find(success, (node) => node.role === 'dialog')).toMatchObject({
     className: 'dialog-box dialog-box--success',
@@ -82,16 +103,21 @@ function profile() {
   return load('client/pages/user/index.js', {
     './style.scss': {},
     '../../../shared/paymentMethods': paymentMethods,
+    '../../../shared/sponsorWebsite': { safeSponsorWebsite: () => '' },
     'components/dialogs/alert': alert,
     'components/dialogs/confirm': vi.fn(),
     'components/plugins': vi.fn(),
-    'components/tabs': vi.fn(),
+    'components/sideTabs': vi.fn(),
+    'components/ui': { Panel: vi.fn() },
+    'components/ui/skeleton': {},
+    'components/sideTabs/menus': menus,
     'html-tag-js/ref': () => ({ el: { querySelector: () => ({}), querySelectorAll: () => [] } }),
     'lib/appSource': { isIOSSource: () => false },
     'lib/helpers': { getLoggedInUser: async () => user, gravatar: () => '/avatar.svg', showLoading: vi.fn(), hideLoading: vi.fn() },
     'lib/pageMetadata': { beginProfileMetadataRequest: vi.fn(), applyProfileMetadata: vi.fn() },
+    'lib/pageSignal': () => page.signal,
     'lib/Router': { loadUrl: vi.fn() },
-    './dashboard': vi.fn(),
+    './dashboard': { __esModule: true, default: Dashboard },
     './pluginManager': vi.fn(),
     './transferRequests': vi.fn(),
   });
@@ -111,7 +137,7 @@ function load(file, dependencies) {
     fetch: async (url) => ({
       json: async () => {
         if (url.startsWith('/api/user/payment-methods')) return [];
-        if (url.startsWith('/api/user/dashboard')) return { error: 'No dashboard' };
+        if (url.startsWith('/api/user/dashboard')) return dashboard;
         return { id: 8, name: 'Other User' };
       },
     }),

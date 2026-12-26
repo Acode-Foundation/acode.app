@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
+
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformSync } from '@babel/core';
 import tag from 'html-tag-js';
 import createRefreshButton from '../../client/components/refreshButton';
-import * as empty from '../../client/pages/admin/empty';
+import * as ui from '../../client/components/ui';
+import * as empty from '../../client/components/ui/empty';
+import * as skeleton from '../../client/components/ui/skeleton';
 import * as extensions from '../../client/pages/admin/extensions';
-import * as ui from '../../client/pages/admin/ui';
 
 const { code } = transformSync(fs.readFileSync('client/pages/admin/modes.js', 'utf8'), {
   configFile: false,
@@ -48,11 +50,12 @@ beforeEach(() => {
     'components/dialogs/confirm': vi.fn(async () => true),
     'components/input': Input,
     'components/refreshButton': createRefreshButton,
-    './board': () => ({ root: document.createElement('div'), update: vi.fn(), showError: vi.fn() }),
-    './card': () => document.createElement('div'),
-    './empty': empty,
+    'components/ui/board': () => ({ root: document.createElement('div'), update: vi.fn(), showError: vi.fn() }),
+    'components/ui/card': () => document.createElement('div'),
+    'components/ui/empty': empty,
+    'components/ui/skeleton': skeleton,
     './extensions': extensions,
-    './ui': ui,
+    'components/ui': ui,
   };
   const module = { exports: {} };
   vm.runInNewContext(code, {

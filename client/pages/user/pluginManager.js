@@ -1,5 +1,7 @@
 import { deletePlugin } from 'components/plugins';
+import masonry from 'components/ui/masonry';
 import { formatCompactNumber, formatExactNumber } from 'lib/formatNumber';
+import pageSignal from 'lib/pageSignal';
 import { since } from 'lib/relativeTime';
 
 const SEARCH_THRESHOLD = 5;
@@ -19,11 +21,12 @@ export default function PluginManager({ plugins, isSelf }) {
   // Plugins that need attention (rejected, in review) first, then by name.
   const statusOrder = (plugin) => (STATUS[plugin.status] || STATUS[1]).order;
   const sorted = [...plugins].sort((a, b) => statusOrder(a) - statusOrder(b) || a.name.localeCompare(b.name));
-  const $list = <div className='manage-grid' />;
+  const $list = <div className='board manage-grid' />;
   const $empty = <p className='manage-empty' />;
   $empty.hidden = true;
 
   renderRows(sorted);
+  masonry($list, pageSignal(), { panelMin: 250, panelMax: 5 });
 
   return (
     <div className='plugin-manager'>
@@ -93,7 +96,7 @@ function Card({ plugin, isSelf }) {
   const meta = [plugin.version && `v${plugin.version}`, plugin.updatedAt && `Updated ${since(plugin.updatedAt)}`].filter(Boolean);
 
   return (
-    <div className={`manage-card manage-card--${status.className}`}>
+    <div className={`panel manage-card manage-card--${status.className}`}>
       <div className='manage-card-top'>
         <span className={`status-chip status-chip--${status.className}`}>{status.label}</span>
         {plugin.price > 0 && <span className='pill pill--paid'>&#8377;{plugin.price}</span>}

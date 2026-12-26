@@ -1,22 +1,24 @@
+@use '../../mixins' as *;
+
 #api-keys {
+  @include page;
+
   --keys-radius: 16px;
-  --keys-surface: var(--page-surface, rgba(255, 255, 255, 0.035));
-  --keys-raised: rgba(255, 255, 255, 0.05);
-  --keys-line: var(--page-line, rgba(255, 255, 255, 0.08));
-  --keys-line-strong: rgba(255, 255, 255, 0.16);
-  --keys-text: var(--page-text, #f1f2f4);
-  --keys-muted: var(--page-muted, rgba(241, 242, 244, 0.64));
-  --keys-faint: var(--page-faint, rgba(241, 242, 244, 0.4));
-  --keys-accent: var(--page-accent, #3499fe);
-  --keys-good: #22c55e;
-  --keys-warn: #f5b84a;
-  --keys-bad: #f87171;
+  --keys-surface: var(--page-surface, rgb(var(--ink) / 0.035));
+  --keys-raised: rgb(var(--ink) / 0.05);
+  --keys-line: var(--page-line, rgb(var(--ink) / 0.08));
+  --keys-line-strong: rgb(var(--ink) / 0.16);
+  --keys-text: var(--page-text);
+  --keys-muted: var(--page-muted, rgb(var(--ink) / 0.64));
+  --keys-faint: var(--page-faint, rgb(var(--ink) / 0.4));
+  --keys-accent: var(--page-accent);
+  --keys-good: var(--ui-good);
+  --keys-warn: var(--ui-warning);
+  --keys-bad: var(--ui-bad);
 
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 760px;
-  padding: 36px 0 64px;
   color: var(--keys-text);
 
   [hidden] {
@@ -42,7 +44,7 @@
     padding: 1px 6px;
     font-size: 0.78rem;
     font-weight: 400;
-    background: rgba(255, 255, 255, 0.06);
+    background: rgb(var(--ink) / 0.06);
     color: var(--keys-muted);
     border-radius: 6px;
     overflow-wrap: anywhere;
@@ -78,7 +80,7 @@
     margin: 0;
     padding: 0 18px;
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: var(--ui-radius-button);
     font-size: 0.9rem;
     font-weight: 600;
     transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
@@ -93,11 +95,11 @@
     }
 
     &--primary {
-      background: var(--keys-accent);
-      color: #fff;
+      background: var(--button-color);
+      color: var(--button-text-color);
 
       &:hover:not(:disabled) {
-        background: #4ba6ff;
+        background: var(--button-hover-color);
       }
     }
 
@@ -155,46 +157,6 @@
   }
 
   // ── Page head ──────────────────────────────────────────────
-  .page-head {
-    display: flex;
-    margin-bottom: 8px;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-  }
-
-  .page-title {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-width: 0;
-
-    h1 {
-      font-size: 1.6rem;
-      font-weight: 700;
-      letter-spacing: -0.03em;
-    }
-
-    p {
-      margin-top: 2px;
-      color: var(--keys-muted);
-      font-size: 0.92rem;
-    }
-  }
-
-  .title-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
-    background: rgba(52, 153, 254, 0.12);
-    color: var(--keys-accent);
-    font-size: 24px;
-  }
-
   // ── Cards ──────────────────────────────────────────────────
   .card {
     box-sizing: border-box;
@@ -240,7 +202,7 @@
 
   // ── Create form ────────────────────────────────────────────
   .create-card {
-    border-color: rgba(52, 153, 254, 0.3);
+    border-color: rgb(var(--ink) / 0.21);
   }
 
   .create-body {
@@ -283,7 +245,7 @@
   }
 
   .picker {
-    background: rgba(255, 255, 255, 0.05);
+    @include glass-control;
     border: 1px solid var(--keys-line);
     border-radius: 10px;
     transition: border-color 0.15s ease;
@@ -381,11 +343,11 @@
     }
 
     &:hover {
-      background: rgba(255, 255, 255, 0.03);
+      background: rgb(var(--ink) / 0.03);
     }
 
     &:has(input:checked) {
-      background: rgba(52, 153, 254, 0.07);
+      background: rgb(var(--ink) / 0.05);
     }
 
     input {
@@ -466,8 +428,8 @@
     gap: 14px;
     margin-top: 22px;
     padding: 18px;
-    background: rgba(52, 153, 254, 0.06);
-    border: 1px solid rgba(52, 153, 254, 0.25);
+    background: rgb(var(--ink) / 0.05);
+    border: 1px solid rgb(var(--ink) / 0.17);
     border-radius: 12px;
 
     h3 {
@@ -756,7 +718,7 @@
   .code-block {
     position: relative;
     margin-bottom: 16px;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--code-background);
     border: 1px solid var(--keys-line);
     border-radius: 12px;
 
@@ -838,20 +800,6 @@
       padding: 18px;
     }
 
-    .page-head {
-      flex-direction: column;
-      align-items: stretch;
-    }
-
-    .page-head .btn {
-      width: 100%;
-    }
-
-    .title-icon {
-      width: 40px;
-      height: 40px;
-      font-size: 20px;
-    }
 
     .key {
       flex-direction: column;

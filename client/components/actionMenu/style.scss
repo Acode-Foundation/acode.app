@@ -1,0 +1,100 @@
+@use '../../mixins' as *;
+
+.action-menu-button {
+  @include focus(-2px);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-small);
+  background: none;
+  color: var(--page-muted);
+  cursor: pointer;
+
+  // The three dots.
+  &::before {
+    content: '';
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 -6px, 0 6px;
+  }
+
+  &:is(:hover, [aria-expanded='true']) {
+    background: var(--control-hover);
+    color: var(--page-text);
+  }
+
+  @media (any-pointer: coarse) {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.action-menu-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 998;
+}
+
+.action-menu {
+  @include floating;
+
+  position: fixed;
+  z-index: 999;
+  min-width: 170px;
+  padding: 6px;
+  border-radius: 14px;
+  animation: action-menu-open 0.16s var(--glide);
+
+  button {
+    @include focus(-2px);
+
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    height: 42px;
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--page-text);
+    font: inherit;
+    font-size: 0.9rem;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--control-hover);
+    }
+
+    &.is-danger {
+      color: var(--ui-bad);
+    }
+
+    .icon {
+      font-size: 1.1rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes action-menu-open {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}

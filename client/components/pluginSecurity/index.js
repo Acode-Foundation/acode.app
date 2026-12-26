@@ -2,15 +2,26 @@ import './style.scss';
 import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import prompt from 'components/dialogs/prompt';
+import { Badge, Button, Disclosure, Facts, Notice, Panel } from 'components/ui';
+import { emptyState } from 'components/ui/empty';
+import { skeletonPanels } from 'components/ui/skeleton';
 import { downloadFile } from 'lib/helpers';
 import { since } from 'lib/relativeTime';
 
-const RECOMMENDATION_LABELS = {
-  pass: 'Passed',
-  review: 'Needs review',
-  block: 'Blocked',
-  error: 'Scan failed',
+/** What the scanner made of a version. */
+const RESULTS = {
+  pass: { label: 'Passed', title: 'Passed the security scan', icon: 'verified', tone: 'good' },
+  review: { label: 'Needs review', title: 'Needs a closer look', icon: 'warning', tone: 'warning' },
+  block: { label: 'Blocked', title: 'Dangerous code found', icon: 'warning', tone: 'bad' },
+  error: { label: 'Scan failed', title: 'The scan could not finish', icon: 'warning', tone: 'bad' },
 };
+const UNKNOWN_RESULT = { label: 'Unknown', title: 'No result', icon: 'info', tone: undefined };
+
+const SEVERITY_TONES = { critical: 'bad', high: 'bad', medium: 'warning', low: 'info' };
+
+/** Longer lists are folded after this many. */
+const VISIBLE_FINDINGS = 5;
+const VISIBLE_HOSTS = 12;
 
 const STATUS_LABELS = {
   recorded: 'Scanned on submit',
@@ -28,9 +39,9 @@ const STATUS_LABELS = {
  * also see the scanner's evidence and can approve or reject a held update.
  */
 export default function PluginSecurity({ pluginId, isAdmin }) {
-  const $root = <div className='plugin-security'>Loading security scans…</div>;
+  const $root = <div className='panel-list'>{skeletonPanels(2)}</div>;
   load();
-  return $root;
+  return <div className='plugin-security ui'>{$root}</div>;
 
   async function load() {
     try {
@@ -39,48 +50,76 @@ export default function PluginSecurity({ pluginId, isAdmin }) {
       if (!res.ok || data.error) throw new Error(data.error || 'Could not load scans');
       render(data);
     } catch (error) {
-      $root.textContent = error.message;
+      $root.replaceChildren(<Notice tone='bad' text={error.message} />);
     }
   }
 
   function render({ pending, scans }) {
-    const $rescan = isAdmin ? <RescanButton pluginId={pluginId} onScanned={load} /> : '';
+    const $rescan = isAdmin ? <RescanButton pluginId={pluginId} label={scans.length ? 'Scan again' : 'Run scan'} onScanned={load} /> : '';
     if (!scans.length) {
-      $root.replaceChildren(<p className='muted'>No security scans yet. Scans run when a new version is uploaded.</p>, $rescan);
+      $root.replaceChildren(
+        <Panel title='Security scan' controls={$rescan}>
+          {emptyState({ icon: 'verified', title: 'No scans yet', text: 'Every new version is scanned when it is uploaded.' })}
+        </Panel>,
+      );
       return;
     }
 
     const [latest] = scans;
+    // The scan of a held update is shown with the update.
+    const showLatest = latest.id !== pending?.id;
     $root.replaceChildren(
-      $rescan,
       pending ? <PendingUpdate scan={pending} isAdmin={isAdmin} onReviewed={load} /> : '',
-      isAdmin && latest.id !== pending?.id ? <ScanDetails scan={latest} title={`Latest scan · v${latest.version}`} showReasons={true} /> : '',
-      <h3>History</h3>,
-      <ul className='scan-history'>
-        {scans.map((scan) => (
-          <li>
-            <span className='scan-version'>v{scan.version}</span>
-            <RecommendationBadge recommendation={scan.recommendation} />
-            <span>{scan.kind === 'rescan' ? 'Rescanned by admin' : STATUS_LABELS[scan.status] || scan.status}</span>
-            <small className='muted'>{since(scan.createdAt)}</small>
-            {scan.recommendation === 'error' && scan.reasons[0] && <small className='scan-error-reason'>{scan.reasons[0]}</small>}
-          </li>
-        ))}
-      </ul>,
+      showLatest ? <LatestScan scan={latest} isAdmin={isAdmin} controls={$rescan} /> : '',
+      <Panel title='History' text='The latest scans of this plugin' controls={showLatest ? '' : $rescan}>
+        <ul className='scan-history'>
+          {scans.map((scan) => (
+            <HistoryItem scan={scan} />
+          ))}
+        </ul>
+      </Panel>,
     );
   }
 }
 
-/** Admin-only: scan the live zip again, e.g. after the scanner or its rules were upgraded. */
-function RescanButton({ pluginId, onScanned }) {
-  const $label = <span>Run security scan</span>;
-  const $button = (
-    <button type='button' className='scan-rescan' onclick={rescan}>
-      <span className='icon refresh' />
-      {$label}
-    </button>
+function LatestScan({ scan, isAdmin, controls }) {
+  const { title, icon, tone } = resultOf(scan);
+  return (
+    <Panel>
+      <div className='scan-result' dataset={{ tone }}>
+        <span className={`scan-result-icon icon ${icon}`} aria-hidden='true' />
+        <div>
+          <h3>{title}</h3>
+          <p>{`Version ${scan.version} · scanned ${since(scan.createdAt)}`}</p>
+        </div>
+        {controls}
+      </div>
+      {/* Admins see the same in the findings. */}
+      {!(isAdmin && scan.findings?.length) && <Reasons reasons={scan.reasons} />}
+      {isAdmin && <ScanDetails scan={scan} />}
+    </Panel>
   );
-  return <div className='scan-actions'>{$button}</div>;
+}
+
+function HistoryItem({ scan }) {
+  const { tone } = resultOf(scan);
+  const note = scan.recommendation === 'error' ? scan.reasons[0] : scan.reviewMessage;
+  return (
+    <li dataset={{ tone }}>
+      <strong>{`v${scan.version}`}</strong>
+      <span className='scan-history-status'>{scan.kind === 'rescan' ? 'Rescanned by admin' : STATUS_LABELS[scan.status] || scan.status}</span>
+      <RecommendationBadge recommendation={scan.recommendation} />
+      <time title={scan.createdAt}>{since(scan.createdAt)}</time>
+      {note && <p>{note}</p>}
+    </li>
+  );
+}
+
+/** Admin-only: scan the live zip again, e.g. after the scanner or its rules were upgraded. */
+function RescanButton({ pluginId, label, onScanned }) {
+  const $label = <span>{label}</span>;
+  const $button = <Button small={true} icon='refresh' label={$label} onclick={rescan} />;
+  return $button;
 
   async function rescan() {
     $button.disabled = true;
@@ -93,48 +132,36 @@ function RescanButton({ pluginId, onScanned }) {
     } catch (error) {
       alert('ERROR', error.message);
       $button.disabled = false;
-      $label.textContent = 'Run security scan';
+      $label.textContent = label;
     }
   }
 }
 
-/** Banner for an update that is held for review. */
-export function PendingUpdate({ scan, isAdmin, onReviewed }) {
+/** An update that is held for review. */
+function PendingUpdate({ scan, isAdmin, onReviewed }) {
   return (
-    <div className='pending-update'>
-      <p className='pending-update-title'>
-        <span className='icon hourglass_empty' />
-        Version {scan.version} is waiting for review
-        {scan.previousVersion && <span className='muted'> (live: v{scan.previousVersion})</span>}
-      </p>
-      <p className='muted'>
-        {isAdmin
-          ? 'The security scan held this update. Users keep the live version until it is approved.'
-          : 'The security scan flagged changes in this version, so an admin will check it before it reaches users. You will get an email once it is reviewed.'}
-      </p>
+    <Panel
+      tone='warning'
+      icon='hourglass_empty'
+      title={`Version ${scan.version} is waiting for review`}
+      text={
+        isAdmin
+          ? `The scan held this update. Users keep ${scan.previousVersion ? `v${scan.previousVersion}` : 'the live version'} until it is approved.`
+          : 'The scan flagged changes in this version. An admin checks it before it reaches users, and you get an email with the result.'
+      }
+      controls={<RecommendationBadge recommendation={scan.recommendation} />}
+    >
       <Reasons reasons={scan.reasons} />
       {isAdmin && <ScanDetails scan={scan} />}
       {isAdmin && <ReviewActions scan={scan} onReviewed={onReviewed} />}
-    </div>
+    </Panel>
   );
 }
 
 export function ReviewActions({ scan, onReviewed }) {
-  const $approve = (
-    <button type='button' className='scan-approve' onclick={() => review('approve')}>
-      <span className='icon check_circle' /> Approve v{scan.version}
-    </button>
-  );
-  const $reject = (
-    <button type='button' className='scan-reject' onclick={() => review('reject')}>
-      <span className='icon clear' /> Reject
-    </button>
-  );
-  const $download = (
-    <button type='button' className='scan-download' onclick={download}>
-      <span className='icon download' /> Download zip
-    </button>
-  );
+  const $approve = <Button variant='primary' icon='check_circle' label={`Approve v${scan.version}`} onclick={() => review('approve')} />;
+  const $reject = <Button variant='danger' icon='clear' label='Reject' onclick={() => review('reject')} />;
+  const $download = <Button icon='download' label='Download zip' onclick={download} />;
   return (
     <div className='scan-actions'>
       {$approve}
@@ -185,115 +212,220 @@ export function ReviewActions({ scan, onReviewed }) {
 }
 
 /** Scanner evidence, for admins. */
-export function ScanDetails({ scan, title, showReasons = false }) {
-  const newFindings = scan.newFindings || [];
-  const findings = scan.findings || [];
+export function ScanDetails({ scan }) {
   const failed = scan.recommendation === 'error';
+  const risk = failed ? 'unknown' : scan.risk || 'none';
+  const newFindings = groupFindings(scan.newFindings);
+  // New ones are listed first, and only once. The same rule can also match in places that were there before.
+  const isNew = new Set((scan.newFindings || []).map(placeOf));
+  const findings = groupFindings(scan.findings?.filter((finding) => !isNew.has(placeOf(finding))));
   return (
     <div className='scan-details'>
-      {title && <h3>{title}</h3>}
-      <p>
-        <RecommendationBadge recommendation={scan.recommendation} /> Risk: <strong>{failed ? 'unknown' : scan.risk || 'none'}</strong>
-        {scan.complete === false && <span className='scan-warning'> · scan incomplete</span>}
-        {scan.scannerVersion && (
-          <small className='muted'>
-            {' '}
-            · scanner {scan.scannerVersion} / rules {scan.rulesVersion}
-          </small>
-        )}
-      </p>
-      {showReasons && <Reasons reasons={scan.reasons} />}
+      <Facts
+        items={[
+          { name: 'Risk', value: capitalize(risk), tone: failed ? 'bad' : SEVERITY_TONES[risk] },
+          { name: 'Findings', value: count(scan.findings), hint: 'Medium severity and above' },
+          { name: 'New findings', value: count(scan.newFindings), hint: 'Low severity and above, since the live version' },
+          { name: 'Network hosts', value: count(scan.endpoints) },
+          ...(scan.scannerVersion ? [{ name: 'Scanner', value: scan.scannerVersion, note: `Rules ${scan.rulesVersion}` }] : []),
+        ]}
+      />
+      {scan.complete === false && <Notice text='The scan is incomplete: some files could not be checked.' />}
       {!!scan.newEndpoints?.length && (
-        <Section title='New network hosts in this version'>
-          <ul>
-            {scan.newEndpoints.map((endpoint) => (
-              <li>
-                <code>{endpoint.host}</code> {endpoint.tags?.length ? <strong>[{endpoint.tags.join(', ')}]</strong> : ''}
-              </li>
-            ))}
-          </ul>
+        <Section title='New network hosts' total={scan.newEndpoints.length}>
+          <Hosts endpoints={scan.newEndpoints} />
         </Section>
       )}
       {!!newFindings.length && (
-        <Section title={`New since the live version (${newFindings.length})`}>
+        <Section title='New since the live version' total={newFindings.length}>
           <FindingList findings={newFindings} />
         </Section>
       )}
+      {!!findings.length && (
+        <Section title={newFindings.length ? 'Other findings' : 'Findings'} total={findings.length}>
+          <FindingList findings={findings} />
+        </Section>
+      )}
       {!!scan.capabilities?.length && (
-        <Section title='Capabilities'>
-          <ul>
-            {scan.capabilities.map((capability) => (
-              <li>
-                <span className={`severity severity--${capability.severity}`}>{capability.severity}</span> {capability.title}
-                {capability.evidence?.length ? <small className='muted'> - {capability.evidence.join(', ')}</small> : ''}
+        <Section title='What it can do' total={scan.capabilities.length}>
+          <ul className='scan-capabilities'>
+            {scan.capabilities.map(({ title, severity, evidence }) => (
+              <li className='inset'>
+                <div className='scan-line'>
+                  <strong>{title}</strong>
+                  <SeverityBadge severity={severity} />
+                </div>
+                {!!evidence?.length && <Codes items={evidence} limit={5} />}
               </li>
             ))}
           </ul>
         </Section>
       )}
-      {!!findings.length && (
-        <Section title={`Findings (medium and above, ${findings.length})`}>
-          <FindingList findings={findings} />
-        </Section>
-      )}
       {!!scan.endpoints?.length && (
-        <Section title='Network hosts'>
-          <p className='scan-hosts'>{scan.endpoints.map((endpoint) => endpoint.host).join(', ')}</p>
+        <Section title='Network hosts' total={scan.endpoints.length}>
+          <Hosts endpoints={scan.endpoints} />
         </Section>
       )}
-      {scan.changedFiles && (
-        <Section title='Files'>
-          <p className='muted'>
-            {['added', 'removed', 'changed']
-              .filter((key) => scan.changedFiles[key]?.length)
-              .map((key) => `${key}: ${scan.changedFiles[key].join(', ')}`)
-              .join(' · ') || 'No file changes'}
-          </p>
-        </Section>
-      )}
+      <ChangedFiles files={scan.changedFiles} />
     </div>
   );
 }
 
-function Section({ title }, children) {
+function Section({ title, total }, children) {
   return (
-    <details className='scan-section' open>
-      <summary>{title}</summary>
+    <div className='scan-section'>
+      <h4>
+        {title} <small>{total}</small>
+      </h4>
       {children}
-    </details>
+    </div>
   );
+}
+
+/** One entry per rule, because a rule often matches in many places. */
+function groupFindings(findings = []) {
+  const groups = new Map();
+  for (const finding of findings || []) {
+    const key = ruleOf(finding);
+    if (!groups.has(key)) groups.set(key, { ...finding, places: [] });
+    groups.get(key).places.push(finding);
+  }
+  return [...groups.values()];
+}
+
+function ruleOf({ id, severity, message }) {
+  return [id, severity, message].join('|');
+}
+
+function placeOf({ file, line, evidence, ...finding }) {
+  return [ruleOf(finding), file, line, evidence].join('|');
 }
 
 function FindingList({ findings }) {
+  return <Folded items={findings} limit={VISIBLE_FINDINGS} className='scan-findings' render={(finding) => <Finding finding={finding} />} />;
+}
+
+function Finding({ finding }) {
   return (
-    <ul className='scan-findings'>
-      {findings.map((finding) => (
-        <li>
-          <span className={`severity severity--${finding.severity}`}>{finding.severity}</span> <strong>{finding.message}</strong>
-          <small className='muted'>
-            {' '}
-            {finding.id}
-            {finding.file ? ` · ${finding.file}${finding.line ? `:${finding.line}` : ''}` : ''}
-            {finding.occurrences > 1 ? ` · ×${finding.occurrences}` : ''}
-          </small>
-          {finding.evidence && <code className='scan-evidence'>{finding.evidence}</code>}
-        </li>
-      ))}
-    </ul>
+    <li className='inset'>
+      <div className='scan-line'>
+        <strong>{finding.message}</strong>
+        <SeverityBadge severity={finding.severity} />
+      </div>
+      <small className='scan-rule'>{finding.id}</small>
+      <Folded items={finding.places} limit={3} className='scan-places' render={(place) => <Place place={place} />} />
+    </li>
   );
 }
 
-function Reasons({ reasons }) {
+function Place({ place }) {
+  const where = place.file && `${place.file}${place.line ? `:${place.line}` : ''}`;
+  return (
+    <li>
+      {place.evidence && <code>{place.evidence}</code>}
+      <small>{[where, place.occurrences > 1 && `${place.occurrences} times`].filter(Boolean).join(' · ')}</small>
+    </li>
+  );
+}
+
+function Hosts({ endpoints }) {
+  return (
+    <Folded
+      items={endpoints}
+      limit={VISIBLE_HOSTS}
+      className='scan-codes'
+      render={({ host, tags, example }) => (
+        <li title={example || host}>
+          <code>{host}</code>
+          {!!tags?.length && <Badge tone='warning' text={tags.join(', ')} />}
+        </li>
+      )}
+    />
+  );
+}
+
+function ChangedFiles({ files }) {
+  const groups = ['added', 'changed', 'removed'].filter((key) => files?.[key]?.length);
+  if (!groups.length) return '';
+  return (
+    <Disclosure summary={`Files: ${groups.map((key) => `${files[key].length} ${key}`).join(', ')}`}>
+      {groups.map((key) => (
+        <div className='scan-files'>
+          <small>{capitalize(key)}</small>
+          <Codes items={files[key]} limit={30} />
+        </div>
+      ))}
+    </Disclosure>
+  );
+}
+
+function Codes({ items, limit }) {
+  return (
+    <Folded
+      items={items}
+      limit={limit}
+      className='scan-codes'
+      render={(item) => (
+        <li>
+          <code>{item}</code>
+        </li>
+      )}
+    />
+  );
+}
+
+/** A list with the rest behind "Show more". */
+function Folded({ items, limit, className, render }) {
+  // One more is not worth a button.
+  const visible = items.length <= limit + 1 ? items.length : limit;
+  const rest = items.slice(visible);
+  return (
+    <>
+      <ul className={className}>{items.slice(0, visible).map(render)}</ul>
+      {!!rest.length && (
+        <Disclosure summary={`${rest.length} more`}>
+          <ul className={className}>{rest.map(render)}</ul>
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+/** The scanner's reasons, such as "New High: Uses the billing bridge [native.in_app_purchase:consume]". */
+export function Reasons({ reasons }) {
   if (!reasons?.length) return '';
   return (
     <ul className='scan-reasons'>
-      {reasons.map((reason) => (
-        <li>{reason}</li>
-      ))}
+      {reasons.map((reason) => {
+        const [, text, rule] = reason.match(/^(.*\S)\s*\[([^[\]]+)\]$/s) || [null, reason];
+        return (
+          <li>
+            <span>{text}</span>
+            {rule && <code>{rule}</code>}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
+function SeverityBadge({ severity }) {
+  return <Badge text={severity || 'unknown'} tone={SEVERITY_TONES[severity]} />;
+}
+
 export function RecommendationBadge({ recommendation }) {
-  return <span className={`scan-badge scan-badge--${recommendation || 'unknown'}`}>{RECOMMENDATION_LABELS[recommendation] || 'Unknown'}</span>;
+  const { label, tone } = resultOf({ recommendation });
+  return <Badge text={label} tone={tone} />;
+}
+
+function resultOf({ recommendation }) {
+  return RESULTS[recommendation] || UNKNOWN_RESULT;
+}
+
+function count(list) {
+  return (list?.length || 0).toLocaleString();
+}
+
+function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

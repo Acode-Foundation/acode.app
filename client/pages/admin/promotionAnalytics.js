@@ -1,11 +1,13 @@
 import Chart from 'chart.js/auto';
-import { createChartSafely, drawCrosshair } from '../../lib/dashboardCharts';
-import { markEmptyChart } from './empty';
-import { Button, Disclosure, Notice, Panel } from './ui';
+import { Button, Disclosure, Notice, Panel } from 'components/ui';
+import { drawChart } from 'components/ui/charts';
+import { themeColor } from 'lib/theme';
+import { drawCrosshair } from '../../lib/dashboardCharts';
 
+/** Only one is shown at a time: there are so many more impressions that clicks would be a flat line beside them. */
 const METRICS = [
-  { key: 'impressions', title: 'Impressions', color: '#199e70', hint: 'Times this promotion was shown on screen' },
   { key: 'clicks', title: 'Clicks', color: '#d95926', hint: 'Times someone opened the link' },
+  { key: 'impressions', title: 'Impressions', color: '#199e70', hint: 'Times this promotion was shown on screen' },
 ];
 
 const REQUESTS = [{ key: 'requests', title: 'Requests', color: '#3987e5', hint: 'Times the website or an app loaded the promotion list' }];
@@ -23,30 +25,30 @@ const sourceLabels = new Map([
   ['unknown', 'Unknown'],
 ]);
 
-// Kept outside the cards so that a refresh or an edit doesn't bring hidden lines back.
-const hiddenMetrics = new Map();
+// Kept outside the cards so that a refresh or an edit doesn't change what is shown.
+const shownMetrics = new Map();
 let requestsOpen = false;
 
 /**
- * Impressions compared with clicks for one promotion.
- * `update(data)` shows new counts without losing focus, hover or hidden lines. It returns false if the section
- * has to be created again.
+ * Clicks of one promotion, or its impressions once they are chosen.
+ * `update(data)` shows new counts without losing focus, hover or the choice. It returns false if the section has to be
+ * created again.
  */
 export default function PromotionAnalytics(data, id) {
   const section = element('div', 'promotion-analytics');
   section.append(element('h4', '', 'Last 30 days'));
-  const hidden = hiddenMetrics.get(id) || new Set();
-  hiddenMetrics.set(id, hidden);
-  let chart;
+  let latest = data;
+  const shown = () => METRICS.find(({ key }) => key === shownMetrics.get(id)) || METRICS[0];
 
   const tiles = element('div', 'promotion-metrics');
-  for (const [index, metric] of METRICS.entries()) {
+  for (const metric of METRICS) {
     tiles.append(
-      metricTile(metric, data, !hidden.has(metric.key), (visible) => {
-        if (visible) hidden.delete(metric.key);
-        else hidden.add(metric.key);
-        chart?.setDatasetVisibility(index, visible);
-        chart?.update();
+      metricTile(metric, data, metric === shown(), () => {
+        shownMetrics.set(id, metric.key);
+        for (const tile of tiles.querySelectorAll('[data-metric]')) {
+          tile.setAttribute('aria-pressed', String(tile.dataset.metric === metric.key));
+        }
+        show();
       }),
     );
   }
@@ -55,22 +57,29 @@ export default function PromotionAnalytics(data, id) {
 
   const chartBox = chartSection(
     `promotion-chart-${id}`,
-    'Impressions vs clicks per day · UTC',
-    'Daily impressions and clicks over the last 30 days, UTC',
-    chartConfig(data?.daily || [], hidden),
+    `${shown().title} per day · UTC`,
+    `Daily ${shown().title.toLowerCase()} over the last 30 days, UTC`,
+    () => chartConfig(latest?.daily || [], [shown()]),
   );
-  chart = chartBox.chart;
   section.append(chartBox.box);
-  const { groups, detailIds } = breakdowns(data, METRICS, id);
+  const { groups, detailIds } = breakdowns(data, [shown()], id);
   section.append(groups, analyticsToggle(section, [chartBox.box.id, ...detailIds]));
   section.update = (next) => {
     for (const { key } of METRICS) updateMetric(tiles.querySelector(`[data-metric=${key}]`), key, next);
     tiles.querySelector('.promotion-rate strong').textContent = formatClickRate(next);
-    updateChart(chart, next.daily, METRICS);
-    groups.replaceChildren(...breakdowns(next, METRICS, id).groups.childNodes);
+    latest = next;
+    show();
     return true;
   };
   return section;
+
+  function show() {
+    const { title } = shown();
+    chartBox.box.firstElementChild.textContent = `${title} per day · UTC`;
+    chartBox.canvas.setAttribute('aria-label', `Daily ${title.toLowerCase()} over the last 30 days, UTC`);
+    chartBox.draw();
+    groups.replaceChildren(...breakdowns(latest, [shown()], id).groups.childNodes);
+  }
 }
 
 /**
@@ -98,17 +107,19 @@ export function PromotionRequests(requests) {
   };
   updateNumber(requests);
   const details = Disclosure({ summary: 'Requests per day and by source', open: requestsOpen });
-  const { box, chart } = chartSection(
+  let daily = requests.daily || [];
+  const { box, draw } = chartSection(
     'promotion-chart-requests',
     'Requests per day · UTC',
     'Daily promotion list requests over the last 30 days, UTC',
-    chartConfig(requests.daily || [], new Set(), REQUESTS),
+    () => chartConfig(daily, REQUESTS),
   );
   const { groups } = breakdowns(requests, REQUESTS, 'requests');
   details.append(box, groups);
   section.update = (counts) => {
     updateNumber(counts);
-    updateChart(chart, counts.daily, REQUESTS);
+    daily = counts.daily || [];
+    draw();
     groups.replaceChildren(...breakdowns(counts, REQUESTS, 'requests').groups.childNodes);
     return true;
   };
@@ -153,7 +164,7 @@ function clickRateTile(data) {
   return tile;
 }
 
-function chartSection(id, caption, label, config) {
+function chartSection(id, caption, label, createConfig) {
   const box = element('div', 'promotion-chart');
   box.id = id;
   const plot = element('div', 'chart-container chart-container--small');
@@ -162,15 +173,9 @@ function chartSection(id, caption, label, config) {
   canvas.setAttribute('aria-label', label);
   plot.append(canvas);
   box.append(element('p', 'promotion-chart-caption', caption), plot);
-  markEmptyChart(canvas, config);
-  const chart = createChartSafely({
-    createChart: () => new Chart(canvas, config),
-    onError: (error) => {
-      console.error('Failed to render the promotion chart', error);
-      plot.replaceChildren(element('div', 'chart-error', 'Chart unavailable'));
-    },
-  });
-  return { box, chart };
+  const draw = () => drawChart(canvas, createConfig, caption);
+  draw();
+  return { box, canvas, draw };
 }
 
 function breakdowns(data, metrics, id) {
@@ -194,19 +199,17 @@ export function destroyCharts(root) {
   for (const canvas of root.querySelectorAll('canvas')) Chart.getChart(canvas)?.destroy();
 }
 
-function metricTile({ key, title, color, hint }, data, visible, onToggle) {
+function metricTile({ key, title, color, hint }, data, pressed, onChoose) {
   const tile = element('button', 'promotion-metric inset');
   tile.type = 'button';
   tile.title = hint;
   tile.dataset.metric = key;
   tile.style.setProperty('--metric-color', color);
-  tile.setAttribute('aria-pressed', String(visible));
+  tile.setAttribute('aria-pressed', String(pressed));
   tile.append(element('span', 'promotion-metric-name', title), element('strong'));
   updateMetric(tile, key, data);
   tile.onclick = () => {
-    const next = tile.getAttribute('aria-pressed') !== 'true';
-    tile.setAttribute('aria-pressed', String(next));
-    onToggle(next);
+    if (tile.getAttribute('aria-pressed') !== 'true') onChoose();
   };
   return tile;
 }
@@ -219,18 +222,9 @@ function updateMetric(tile, key, data) {
   if (total !== recent) tile.append(element('small', '', `${total.toLocaleString()} all time`));
 }
 
-function updateChart(chart, daily, metrics) {
-  if (!chart) return;
-  const config = chartConfig(daily || [], new Set(), metrics);
-  const { labels, datasets } = config.data;
-  markEmptyChart(chart.canvas, config);
-  chart.data.labels = labels;
-  // Only the values: the chart keeps track of hidden lines itself.
-  for (const [index, { data }] of datasets.entries()) chart.data.datasets[index].data = data;
-  chart.update('none');
-}
-
-function breakdown(title, rows, isOrigin, metrics) {
+function breakdown(title, allRows, isOrigin, metrics) {
+  const [{ key: first }] = metrics;
+  const rows = allRows.filter((row) => row[first]).sort((a, b) => b[first] - a[first]);
   const group = element('div');
   const table = element('table');
   const head = element('thead');
@@ -270,8 +264,8 @@ function analyticsToggle(section, detailIds) {
   return toggle;
 }
 
-export function chartConfig(daily, hidden = new Set(), metrics = METRICS) {
-  const muted = 'rgba(255, 255, 255, 0.5)';
+export function chartConfig(daily, metrics) {
+  const muted = () => themeColor('--page-muted');
   return {
     type: 'line',
     data: {
@@ -283,7 +277,6 @@ export function chartConfig(daily, hidden = new Set(), metrics = METRICS) {
         return {
           label: title,
           data: values,
-          hidden: hidden.has(key),
           borderColor: color,
           backgroundColor: color,
           borderWidth: 2,
@@ -302,10 +295,11 @@ export function chartConfig(daily, hidden = new Set(), metrics = METRICS) {
       },
       scales: {
         x: { grid: { display: false }, ticks: { color: muted, maxTicksLimit: 6, maxRotation: 0 } },
-        y: { beginAtZero: true, grid: { color: 'rgba(255, 255, 255, 0.06)' }, ticks: { color: muted, precision: 0, maxTicksLimit: 5 } },
+        y: { beginAtZero: true, grid: { color: () => themeColor('--page-line') }, ticks: { color: muted, precision: 0, maxTicksLimit: 5 } },
       },
     },
     plugins: [{ id: 'crosshair', afterDatasetsDraw: (chart) => drawCrosshair(chart) }],
+    zoom: { size: daily.length },
   };
 }
 

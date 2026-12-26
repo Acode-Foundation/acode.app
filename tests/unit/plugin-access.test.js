@@ -40,6 +40,7 @@ beforeEach(() => {
     STATUS: 'status',
     SUPPORTED_EDITOR: 'supported_editor',
     DOWNLOADS: 'downloads',
+    STATUS_PENDING: 0,
     STATUS_APPROVED: 1,
     STATUS_DELETED: 3,
     get minColumns() {
@@ -858,6 +859,23 @@ describe('plugin list sorting and filters', () => {
     expect((await listOptions({ orderBy })).orderBy).toEqual((await listOptions({})).orderBy);
   });
 
+  it('puts pending plugins first in every order for admins on the website only', async () => {
+    const first = 'status = 0 DESC';
+    const signIn = (user) => helpers.getLoggedInUser.mockResolvedValue(user);
+    const orders = [undefined, 'trending', 'downloads', 'rating', 'updated', 'newest', 'name'];
+    const visitor = [];
+    for (const orderBy of orders) visitor.push((await listOptions({ orderBy })).orderBy);
+    expect(visitor.flat()).not.toContain(first);
+    signIn({ id: 9, isAdmin: true, authType: 'web' });
+    for (const [index, orderBy] of orders.entries()) expect((await listOptions({ orderBy })).orderBy).toEqual([first, ...visitor[index]]);
+    // A search still shows the closest matches first.
+    expect((await listOptions({ name: 'python' })).orderBy).not.toContain(first);
+    signIn({ id: 9, isAdmin: true, authType: 'app' });
+    expect((await listOptions({})).orderBy).toEqual(visitor[0]);
+    signIn({ id: 3, authType: 'web' });
+    expect((await listOptions({})).orderBy).toEqual(visitor[0]);
+  });
+
   it('searches names, ids, keywords and authors, closest matches first in the default order', async () => {
     const where = await listWhere({ name: 'Python LSP' });
     expect(where).toEqual(expect.arrayContaining(pluginSearch.pluginSearchWhere('Python LSP')));
@@ -909,6 +927,8 @@ describe('plugin list sorting and filters', () => {
     const cards = [{ id: 'example', name: 'Example', author: 'Author', downloads: '100' }];
     plugin.get.mockResolvedValue(cards);
     const res = await request('/home/list', { query: { limit: '1000', page: '2', status: '3' } });
+    // The order visitors see: only the list of plugins starts with pending ones for admins.
+    helpers.getLoggedInUser.mockResolvedValue(null);
     expect(plugin.count).toHaveBeenCalledWith([['status', 1]]);
     expect(plugin.get).toHaveBeenCalledWith(['id', 'name', 'author', 'downloads'], [['status', 1]], {
       limit: 12,

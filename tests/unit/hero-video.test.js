@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
+import { isEfficient } from '../../client/lib/efficiency';
 import { selectVideoSource, setupHeroVideo } from '../../client/pages/home/heroVideo';
+
+vi.mock('../../client/lib/efficiency', async (original) => ({ ...(await original()), isEfficient: vi.fn(() => false) }));
 
 let container;
 let video;
@@ -11,7 +14,7 @@ let controls;
 let toggle;
 let mute;
 let paused;
-let scroller;
+let scrollTo;
 let readyState;
 let buffered;
 let networkState;
@@ -24,18 +27,15 @@ beforeEach(() => {
     'matchMedia',
     vi.fn(() => touch),
   );
-  scroller = document.createElement('div');
-  scroller.id = 'app';
-  scroller.scrollTo = vi.fn();
-  scroller.scrollTop = 200;
-  Object.defineProperty(scroller, 'clientHeight', { value: 800 });
-  scroller.getBoundingClientRect = () => ({ top: 50 });
+  scrollTo = vi.fn();
+  vi.stubGlobal('scrollTo', scrollTo);
+  vi.stubGlobal('scrollY', 200);
+  vi.stubGlobal('innerHeight', 800);
   container = document.createElement('div');
   container.getBoundingClientRect = () => ({ top: 700, height: 200 });
   container.innerHTML =
     '<video preload="none" tabindex="-1"></video><img src="cover.png" class="home-demo__poster"><button data-play-demo><span data-demo-label>Watch demo</span></button><div data-demo-controls hidden><button data-demo-toggle><svg><path data-demo-toggle-icon></path></svg></button><button data-demo-mute><svg><path data-demo-mute-icon></path></svg></button></div><div data-demo-buffering hidden></div><p data-demo-error hidden></p>';
-  scroller.append(container);
-  document.body.append(scroller);
+  document.body.append(container);
   video = container.querySelector('video');
   play = container.querySelector('button');
   error = container.querySelector('p');
@@ -204,15 +204,15 @@ it('restores retry when buffering fails and does not reveal a late frame', async
   expect(container.classList.contains('is-playing')).toBe(false);
 });
 
-it('smoothly centers playback in the app scroll container on Play and resume', async () => {
+it('smoothly centers playback on the page on Play and resume', async () => {
   play.click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(scroller.scrollTo).toHaveBeenCalledWith({ behavior: 'smooth', top: 550 });
+  expect(scrollTo).toHaveBeenCalledWith({ behavior: 'smooth', top: 600 });
   toggle.click();
   toggle.click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(scroller.scrollTo).toHaveBeenCalledTimes(2);
-  expect(scroller.scrollTo).toHaveBeenLastCalledWith({ behavior: 'smooth', top: 550 });
+  expect(scrollTo).toHaveBeenCalledTimes(2);
+  expect(scrollTo).toHaveBeenLastCalledWith({ behavior: 'smooth', top: 600 });
 });
 
 it('hides idle controls, reveals them on hover or tap, and keeps them visible while paused', async () => {
@@ -303,6 +303,17 @@ it('selects the source once on Play and retains it when the viewport changes', a
   toggle.click();
   await vi.advanceTimersByTimeAsync(0);
   expect(video.getAttribute('src')).toBe('/demo-480.mp4');
+});
+
+it.each([
+  [false, '/demo-720.mp4'],
+  [true, '/demo-480.mp4'],
+])('looks at the efficiency mode when it plays, not when the page is built (on: %s)', async (efficient, expected) => {
+  vi.stubGlobal('innerWidth', 1280);
+  isEfficient.mockReturnValueOnce(efficient);
+  play.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(video.getAttribute('src')).toBe(expected);
 });
 
 it('restores keyboard focus after browsers blur a disabled button, including resume', async () => {

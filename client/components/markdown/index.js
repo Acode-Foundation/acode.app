@@ -1,5 +1,6 @@
 import './style.scss';
 import 'highlight.js/styles/atom-one-dark.css';
+import { isEfficient } from 'lib/efficiency';
 import { handleAnchorLinks, renderMarkdown } from 'lib/markdown';
 
 /**
@@ -47,6 +48,8 @@ function addCopyButtons($md) {
 }
 
 function highlightCode($md) {
+  // Its languages are the largest script of the site, and the code can be read without colors.
+  if (isEfficient()) return;
   // Like the app, only code blocks that name their language are highlighted.
   const codeBlocks = $md.querySelectorAll("pre code[class*='language-']");
   if (!codeBlocks.length) return;

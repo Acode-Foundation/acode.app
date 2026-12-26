@@ -84,7 +84,7 @@
     }
 
     .disclosure {
-      border-top: 1px solid rgba(255, 255, 255, 0.07);
+      border-top: 1px solid rgb(var(--ink) / 0.07);
 
       &:first-child {
         border-top: 0;
@@ -132,7 +132,7 @@
     margin: 0 0 14px;
     padding: 12px;
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.04);
+    background: rgb(var(--ink) / 0.04);
     color: var(--page-muted);
     font-size: 0.8rem;
     list-style: none;

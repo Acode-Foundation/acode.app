@@ -3,8 +3,10 @@ import './style.scss';
 export default async function ContactUs() {
   return (
     <section id='contact-us'>
-      <h1>Contact Us</h1>
-      <p className='subtitle'>Have a question, issue, or refund request? We're here to help.</p>
+      <div className='page-head'>
+        <h1>Contact us</h1>
+        <p>Have a question, issue, or refund request? We're here to help.</p>
+      </div>
 
       <div className='contact-card'>
         <span className='icon email' />

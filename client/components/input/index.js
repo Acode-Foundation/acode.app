@@ -82,6 +82,7 @@ export default function Input({
   const labelContainer = <span className='label'>{labelText}</span>;
   /** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} */
   const inputField = createField();
+  const notch = <span className='notch' data-label={label} />;
   const input = (
     <div className={`custom-input ${type}`} style={style} ref={ref}>
       <label
@@ -94,6 +95,13 @@ export default function Input({
         {inputField}
         {labelContainer}
       </label>
+      {!['radio', 'checkbox'].includes(type) && (
+        <span className='outline' aria-hidden='true'>
+          <span />
+          {type === 'file' ? <span /> : notch}
+          <span />
+        </span>
+      )}
     </div>
   );
 
@@ -190,6 +198,7 @@ export default function Input({
       },
       set(arg) {
         input.get('.label').textContent = arg;
+        notch.dataset.label = arg;
       },
     },
     name: {

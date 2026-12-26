@@ -3,13 +3,14 @@ import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import Input from 'components/input';
 import createRefreshButton from 'components/refreshButton';
-import createBoard from './board';
-import Card from './card';
-import { emptyState } from './empty';
+import { Button, Disclosure, IconButton, Panel, Toolbar } from 'components/ui';
+import createBoard from 'components/ui/board';
+import Card from 'components/ui/card';
+import { emptyState } from 'components/ui/empty';
+import masonry from 'components/ui/masonry';
+import { BOARDS } from 'components/ui/skeleton';
 import { buildRegex, matches, parseExtensions, readExtensions } from './extensions';
-import masonry from './masonry';
 import pluginSearch from './pluginSearch';
-import { Button, Disclosure, IconButton, Panel, Toolbar } from './ui';
 
 const SHOWN_EXTENSIONS = 14;
 const PUBLISHED = 1;
@@ -22,7 +23,7 @@ export default function Modes({ signal }) {
   let tested = '';
   /** Name and status by plugin id. Plugins that no longer exist are missing. */
   const plugins = new Map();
-  const cards = createBoard({ signal });
+  const cards = createBoard({ signal, skeleton: BOARDS.modes });
   const list = <div className='mode-list' />;
   masonry(list, signal, { panelMin: 380, panelMax: 3, justify: false });
   const status = <span className='mode-status' role='status' />;

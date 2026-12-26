@@ -1,4 +1,5 @@
 import './style.scss';
+import { isMotionOff, measureAnimation, reducedMotion } from 'lib/efficiency';
 
 const GAP = 10;
 /** Size of an item relative to its neighbour nearer the center */
@@ -55,6 +56,12 @@ export default function Carousel({ items, size, selected, onSelect }) {
 
   function scrollToItem(index) {
     target = index;
+    if (isMotionOff()) {
+      stopGlide();
+      row.scrollLeft = target * size;
+      return;
+    }
+    measureAnimation(500);
     if (!frame) glide();
   }
 
@@ -62,7 +69,7 @@ export default function Carousel({ items, size, selected, onSelect }) {
   function glide() {
     let position = row.scrollLeft;
     let velocity = 0;
-    const damping = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? REDUCED_MOTION_DAMPING : DAMPING;
+    const damping = reducedMotion() ? REDUCED_MOTION_DAMPING : DAMPING;
     let last = performance.now();
     // Snapping would pull every frame back to an item.
     row.style.scrollSnapType = 'none';

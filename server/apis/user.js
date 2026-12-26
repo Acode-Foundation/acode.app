@@ -26,6 +26,7 @@ const {
   isPaymentMethodTypeAvailable,
   validatePaymentMethod,
 } = require('../../shared/paymentMethods');
+const { safeSponsorWebsite } = require('../../shared/sponsorWebsite');
 
 const route = Router();
 
@@ -694,6 +695,13 @@ route.put('/', async (req, res) => {
       return;
     }
 
+    // It becomes a link on the public profile, so only http(s) addresses are stored.
+    const safeWebsite = safeSponsorWebsite(website);
+    if (!safeWebsite && website && String(website).trim()) {
+      res.status(400).send({ error: 'Invalid website. Use an address that starts with https://' });
+      return;
+    }
+
     if (!email) {
       res.status(400).send({ error: 'Missing email' });
       return;
@@ -723,7 +731,7 @@ route.put('/', async (req, res) => {
         [User.NAME, name],
         [User.EMAIL, email],
         [User.GITHUB, github],
-        [User.WEBSITE, website],
+        [User.WEBSITE, safeWebsite],
         [User.LINKEDIN, linkedin],
       ],
       [User.ID, loggedInUser.id],

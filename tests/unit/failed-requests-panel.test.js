@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformSync } from '@babel/core';
 import tag from 'html-tag-js';
-import * as ui from '../../client/pages/admin/ui';
+import * as ui from '../../client/components/ui';
 
 const compile = (file, dependencies, globals = {}) => {
   const { code } = transformSync(fs.readFileSync(file, 'utf8'), {
@@ -37,9 +37,9 @@ beforeEach(() => {
     'client/pages/admin/failedRequests.js',
     {
       'lib/relativeTime': { since: () => 'a minute ago' },
-      './segments': compile('client/pages/admin/segments.js', {}),
+      'components/ui/segments': compile('client/components/ui/segments.js', {}),
       './trafficFormat': { formatDuration: (ms) => `${ms} ms` },
-      './ui': ui,
+      'components/ui': ui,
     },
     { fetch },
   );

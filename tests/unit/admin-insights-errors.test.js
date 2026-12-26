@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
+
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformSync } from '@babel/core';
 import tag from 'html-tag-js';
 import Ref from 'html-tag-js/ref';
 import createRefreshButton from '../../client/components/refreshButton';
+import * as ui from '../../client/components/ui';
+import * as empty from '../../client/components/ui/empty';
+import * as skeleton from '../../client/components/ui/skeleton';
 import * as formatNumber from '../../client/lib/formatNumber';
-import * as empty from '../../client/pages/admin/empty';
 import listInsights from '../../client/pages/admin/listInsights';
-import * as ui from '../../client/pages/admin/ui';
 
 const compile = (name) =>
   transformSync(fs.readFileSync(`client/pages/admin/${name}.js`, 'utf8'), {
@@ -74,11 +76,12 @@ function mount(name) {
     'html-tag-js/ref': Ref,
     'lib/formatNumber': formatNumber,
     '../../../shared/verification': { SIGNALS: {} },
-    './board': () => cards,
-    './card': () => document.createElement('div'),
-    './empty': empty,
-    './segments': Segments,
-    './ui': ui,
+    'components/ui/board': () => cards,
+    'components/ui/card': () => document.createElement('div'),
+    'components/ui/empty': empty,
+    'components/ui/skeleton': skeleton,
+    'components/ui/segments': Segments,
+    'components/ui': ui,
   };
   const module = { exports: {} };
   vm.runInNewContext(compile(name), {

@@ -1,3 +1,5 @@
+import { scrollBehavior } from 'lib/efficiency';
+
 /**
  * Loads the statistics above and below a list, along with the list itself.
  * @param {object} options
@@ -34,6 +36,5 @@ export default function listInsights({ section, boards, render, signal }) {
 
 /** Shows a list after a card above it changed its filter. */
 export function showList(list) {
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  list.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+  list.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
 }

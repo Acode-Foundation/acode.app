@@ -1,9 +1,8 @@
+@use '../../mixins' as *;
+
 #faqs {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: clamp(2.5rem, 7vw, 5rem) 20px 4rem;
+  @include page;
+
   text-align: left;
   color: var(--page-text);
 
@@ -16,107 +15,30 @@
     margin-bottom: 28px;
   }
 
-  .faq-eyebrow {
-    margin: 0 0 10px;
-    color: var(--page-accent);
-    font-size: 0.78rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: clamp(2.2rem, 6vw, 3.4rem);
-    font-weight: 500;
-    letter-spacing: -0.045em;
-    line-height: 1.05;
-    color: #fff;
-  }
-
-  .faq-lede {
-    margin: 12px 0 28px;
-    color: var(--page-muted);
-    font-size: 1.02rem;
-    line-height: 1.5;
-  }
-
   .faq-toolbar {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
   }
 
-  .faq-search {
-    display: flex;
+  .faq-toolbar .custom-input {
     flex: 1 1 280px;
-    align-items: center;
-    gap: 10px;
+    width: auto;
     min-width: 0;
-    height: 48px;
-    padding: 0 14px;
-    border: 1px solid var(--page-line);
-    border-radius: 14px;
-    background: var(--page-surface);
-    transition: border-color 0.15s, background 0.15s;
-
-    &:focus-within {
-      border-color: rgba(52, 153, 254, 0.6);
-      background: rgba(255, 255, 255, 0.05);
-    }
-
-    .icon {
-      color: var(--page-faint);
-      font-size: 1.15rem;
-    }
-
-    input {
-      flex: 1;
-      min-width: 0;
-      height: 100%;
-      margin: 0;
-      padding: 0;
-      border: 0;
-      border-radius: 0;
-      outline: none;
-      background: transparent;
-      box-shadow: none;
-      color: var(--page-text);
-      font: inherit;
-      font-size: 1rem;
-
-      &::placeholder {
-        color: var(--page-faint);
-      }
-
-      &::-webkit-search-cancel-button {
-        filter: invert(1) opacity(0.5);
-      }
-    }
-
-    .faq-kbd {
-      padding: 1px 7px;
-      border: 1px solid var(--page-line);
-      border-radius: 6px;
-      color: var(--page-faint);
-      font: inherit;
-      font-size: 0.75rem;
-    }
-
-    &:focus-within .faq-kbd {
-      display: none;
-    }
+    margin: 0;
   }
 
+  // Same box as the search field (.custom-input) beside it.
   .faq-platform-filters {
     display: flex;
     gap: 2px;
-    height: 48px;
-    padding: 4px;
+    height: 42px;
+    padding: 3px;
     box-sizing: border-box;
-    border: 1px solid var(--page-line);
-    border-radius: 14px;
-    background: var(--page-surface);
+    border: 1px solid var(--field-edge, var(--page-line));
+    border-radius: 10px;
+    @include glass-control;
+    background: var(--field-background, var(--control-background));
 
     button {
       width: auto;
@@ -124,7 +46,7 @@
       margin: 0;
       padding: 0 14px;
       border: 0;
-      border-radius: 10px;
+      border-radius: 7px;
       background: transparent;
       color: var(--page-muted);
       font-size: 0.9rem;
@@ -135,8 +57,8 @@
       }
 
       &[aria-pressed='true'] {
-        background: rgba(255, 255, 255, 0.1);
-        color: #fff;
+        background: rgb(var(--ink) / 0.1);
+        color: var(--page-text);
       }
     }
   }
@@ -145,8 +67,9 @@
   .faq-chips {
     display: flex;
     gap: 8px;
-    margin: 0 -20px 8px;
-    padding: 2px 20px 10px;
+    // Scrolls to the edges of the screen on phones.
+    margin: 0 -16px 8px;
+    padding: 2px 16px 10px;
     overflow-x: auto;
     scrollbar-width: none;
 
@@ -165,7 +88,7 @@
       padding: 0 14px;
       border: 1px solid var(--page-line);
       border-radius: 999px;
-      background: transparent;
+      @include glass-control;
       color: var(--page-muted);
       font-size: 0.86rem;
       white-space: nowrap;
@@ -179,17 +102,19 @@
       }
 
       &:hover {
-        border-color: rgba(255, 255, 255, 0.2);
+        border-color: rgb(var(--ink) / 0.2);
         color: var(--page-text);
       }
 
       &[aria-pressed='true'] {
         border-color: transparent;
-        background: #fff;
-        color: #12141a;
+        background: var(--button-color);
+        box-shadow: var(--tint-shadow);
+        color: var(--button-text-color);
 
         span {
-          color: rgba(18, 20, 26, 0.55);
+          color: inherit;
+          opacity: 0.6;
         }
       }
     }
@@ -223,7 +148,7 @@
 
       h2 {
         margin: 0;
-        color: #fff;
+        color: var(--page-text);
         font-size: 1.15rem;
         font-weight: 600;
         letter-spacing: -0.01em;
@@ -271,13 +196,13 @@
       }
 
       &:hover h3 {
-        color: #fff;
+        color: var(--page-text);
       }
     }
 
     &[open] {
       summary h3 {
-        color: #fff;
+        color: var(--page-text);
       }
 
       summary .icon {
@@ -347,7 +272,7 @@
     code {
       padding: 1px 6px;
       border-radius: 5px;
-      background: rgba(255, 255, 255, 0.07);
+      background: rgb(var(--ink) / 0.07);
       font-size: 0.88em;
     }
 
@@ -357,7 +282,7 @@
       overflow-x: auto;
       border: 1px solid var(--page-line);
       border-radius: 10px;
-      background: rgba(0, 0, 0, 0.25);
+      background: var(--code-background);
 
       code {
         padding: 0;
@@ -413,7 +338,7 @@
 
     .faq-delete:hover {
       border-color: rgba(255, 134, 126, 0.4);
-      color: #ff867e;
+      color: var(--ui-bad);
     }
   }
 
@@ -444,13 +369,14 @@
     gap: 16px 24px;
     margin-top: 56px;
     padding: 22px 24px;
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--page-line);
     border-radius: 18px;
-    background: linear-gradient(135deg, rgba(52, 153, 254, 0.08), rgba(255, 255, 255, 0.02));
+    background: linear-gradient(135deg, rgb(var(--ink) / 0.06), rgb(var(--ink) / 0.02));
 
     h2 {
       margin: 0;
-      color: #fff;
+      color: var(--page-text);
       font-size: 1.05rem;
       font-weight: 600;
     }
@@ -478,8 +404,8 @@
       transition: background 0.15s, border-color 0.15s;
 
       &:hover {
-        border-color: rgba(255, 255, 255, 0.2);
-        background: rgba(255, 255, 255, 0.05);
+        border-color: rgb(var(--ink) / 0.2);
+        background: rgb(var(--ink) / 0.05);
       }
     }
   }
@@ -497,7 +423,7 @@
     margin: 8px 0 24px;
     border: 1px solid var(--page-line);
     border-radius: 16px;
-    background: var(--secondary-color, #1c1f27);
+    @include glass-card;
     overflow: hidden;
 
     > summary {
@@ -556,7 +482,7 @@
       padding: 3px;
       border: 1px solid var(--page-line);
       border-radius: 9px;
-      background: var(--primary-color-dark, #12141a);
+      background: var(--primary-color-dark);
       label {
         flex: 1;
         position: relative;
@@ -632,7 +558,7 @@
       padding: 16px;
       border: 0;
       border-radius: 0;
-      background: var(--primary-color-dark, #12141a);
+      background: var(--primary-color-dark);
       color: var(--page-text);
       font: 0.9rem/1.65 monospace;
       &:focus {

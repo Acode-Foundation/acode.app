@@ -3,15 +3,12 @@ import AjaxForm from 'components/ajaxForm';
 import Input from 'components/input';
 import SendOtp from 'components/sendOtp';
 import Reactive from 'html-tag-js/reactive';
-import Ref from 'html-tag-js/ref';
-import background from 'lib/background';
 import { getLoggedInUser, loadingEnd, loadingStart, withRedirect } from 'lib/helpers';
 import Router from 'lib/Router';
 
 export default async function changePassword({ mode, redirect }) {
   const errorText = Reactive('');
   const successText = Reactive('');
-  const canvas = Ref();
 
   let title = 'Change password';
   let subtitle = 'Enter your current password, then choose a new one.';
@@ -28,11 +25,8 @@ export default async function changePassword({ mode, redirect }) {
     return null;
   }
 
-  canvas.onref = () => background(canvas.el);
-
   return (
     <section id='change-password'>
-      <canvas ref={canvas} id='background' />
       <AjaxForm
         className='glass user-form'
         method='PUT'

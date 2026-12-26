@@ -1,5 +1,6 @@
 import { hover, press, spring } from 'motion';
 import { animate } from 'motion/mini';
+import { onEfficiencyChange, reducedMotion } from '../../lib/efficiency';
 
 const CONTRIBUTORS = '.home-contributors__faces a';
 const CONTROLS = `.home-btn:not(.home-demo__play):not([aria-disabled]), .home-download[href], .featured-plugins__list a, .see-all, .home-feature__link, .home-contributors__link, ${CONTRIBUTORS}`;
@@ -28,7 +29,7 @@ export function setupHomeInteractions(page) {
   function update(element) {
     if (stopped) return;
     animations.get(element)?.stop();
-    if (motion.matches) {
+    if (reducedMotion()) {
       clearStyles(element);
       return;
     }
@@ -105,9 +106,10 @@ export function setupHomeInteractions(page) {
   }
 
   const onMotionChange = () => {
-    if (motion.matches) reset();
+    if (reducedMotion()) reset();
   };
   motion.addEventListener('change', onMotionChange);
+  onEfficiencyChange(onMotionChange, { signal: listeners.signal });
   bind(page);
 
   // Contributors, plugins, and sponsors mount asynchronously, some inside sections that are

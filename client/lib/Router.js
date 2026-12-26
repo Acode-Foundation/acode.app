@@ -1,12 +1,10 @@
-import { isAccountRoute, isAdFreeRoute, isAdminRoute, isPromotionFreeRoute } from '../../shared/adPolicy';
+import { isAccountRoute, isAdFreeRoute, isAdminRoute } from '../../shared/adPolicy';
 import landingPages from '../../shared/landingPages.json';
 import { withAppSource } from './appSource';
 
 class Router {
-  #adFreeDocument = isAdFreeRoute(location.pathname);
   #accountDocument = isAccountRoute(location.pathname);
   #adminDocument = isAdminRoute(location.pathname);
-  #promotionFreeDocument = isPromotionFreeRoute(location.pathname);
   #thisSite = new RegExp(`(^https?://(www.)?${location.hostname}(/.*)?)|(^/)`);
   #customEvent = new CustomEvent('locationchange');
   #routes = {};
@@ -52,10 +50,11 @@ class Router {
   navigate(url) {
     const { location } = window;
     url = (typeof url === 'string' ? url : location.pathname).split(/[?#]/, 1)[0];
-    if (this.#policyChanged(url)) {
+    if (this.#needsReload(url)) {
       location.reload();
       return;
     }
+    this.#announceRoute();
     url = url.toLowerCase();
     const allCallbacks = [];
     this.#currentUrl = url;
@@ -290,21 +289,25 @@ class Router {
     path = withAppSource(path);
     const { history } = window;
     history.pushState(history.state, document.title, path);
-    if (this.#policyChanged(location.pathname)) location.reload();
+    if (this.#needsReload(location.pathname)) location.reload();
+    else this.#announceRoute();
   }
 
   /**
-   * The ad SDK, promotional banner and the header of account and admin pages are decided once per document,
-   * so moving to a page with a different policy needs a reload.
+   * Most pages open without a reload. Only these need a new document:
+   * - Account and admin pages, when entering or leaving them. They have another header, and passwords and API keys are
+   *   entered there.
+   * - An ad-free page, when the ad SDK is on this one. It can't be unloaded and may add ads on its own.
    * @param {string} pathname
    */
-  #policyChanged(pathname) {
-    return (
-      isAdFreeRoute(pathname) !== this.#adFreeDocument ||
-      isAccountRoute(pathname) !== this.#accountDocument ||
-      isAdminRoute(pathname) !== this.#adminDocument ||
-      isPromotionFreeRoute(pathname) !== this.#promotionFreeDocument
-    );
+  #needsReload(pathname) {
+    if (isAccountRoute(pathname) !== this.#accountDocument || isAdminRoute(pathname) !== this.#adminDocument) return true;
+    return isAdFreeRoute(pathname) && Boolean(document.querySelector('script[src*="adsbygoogle"]'));
+  }
+
+  /** Tells consent.js, a bundle of its own, that the page may have other rules for ads. */
+  #announceRoute() {
+    document.dispatchEvent(new CustomEvent('routechange'));
   }
 }
 

@@ -1,49 +1,19 @@
-// The look of the admin panel. Tabs only style what is special about their own content.
-@mixin surface {
-  box-sizing: border-box;
-  border: 1px solid var(--page-line);
-  border-radius: var(--ui-radius);
-  background: var(--page-surface);
-}
+@use '../../mixins' as *;
 
-@mixin focus {
-  &:focus-visible {
-    outline: 2px solid var(--page-accent);
-    outline-offset: 2px;
-  }
-}
-
-#admin {
-  --ui-radius: 16px;
-  --ui-radius-small: 10px;
-  --ui-padding: 18px;
-  --ui-gap: 16px;
-  --ui-control: 40px;
-  --ui-control-small: 32px;
-  --ui-good: #4cc38a;
-  --ui-info: #7cc0ff;
-  --ui-warning: #fbc64f;
-  --ui-bad: #ff9b9b;
-  --ui-accent: #b79cff;
-
-  @media (max-width: 700px) {
-    --ui-radius: 14px;
-    --ui-padding: 14px;
-    --ui-gap: 10px;
-    --ui-control: 44px;
-    --ui-control-small: 38px;
-  }
-
+// The look of the building blocks in this folder. They work inside the admin panel and inside any element with the class
+// `ui`. The sizes and tones (`--ui-…`) are in main.scss. Pages only style what is special about their own content.
+:is(#admin, .ui) {
   @each $tone in good, info, warning, bad, accent {
     [data-tone='#{$tone}'] {
       --tone: var(--ui-#{$tone});
+      --tint: var(--ui-#{$tone}-tint);
     }
   }
 
   // Panels, and cards with a number (card.js).
   .panel,
   .card {
-    @include surface;
+    @include card;
 
     display: flex;
     flex-direction: column;
@@ -53,7 +23,7 @@
     text-align: left;
 
     &[data-tone] {
-      border-color: color-mix(in srgb, var(--tone) 45%, transparent);
+      border-color: color-mix(in srgb, var(--tint) 45%, transparent);
     }
   }
 
@@ -84,8 +54,8 @@
       width: 32px;
       height: 32px;
       border-radius: var(--ui-radius-small);
-      background: rgba(52, 153, 254, 0.12);
-      color: var(--ui-info);
+      background: rgb(var(--ink) / 0.08);
+      color: var(--page-muted);
       font-size: 1rem;
     }
 
@@ -157,7 +127,7 @@
     -webkit-tap-highlight-color: transparent;
 
     &:hover {
-      border-color: rgba(52, 153, 254, 0.45);
+      border-color: rgb(var(--ink) / 0.32);
     }
 
     &:active {
@@ -171,7 +141,7 @@
 
     &[aria-pressed='true'] {
       border-color: var(--page-accent);
-      background: rgba(52, 153, 254, 0.12);
+      background: rgb(var(--ink) / 0.08);
     }
   }
 
@@ -217,6 +187,112 @@
     }
   }
 
+  // Can be zoomed (chartZoom.js). Fingers scroll the page up and down, everything else is for the chart.
+  .chart-container--zoom {
+    border-radius: 6px;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+
+    @include focus(4px);
+
+    &.is-zoomed {
+      cursor: grab;
+    }
+
+    &.is-moving {
+      cursor: grabbing;
+    }
+  }
+
+  .chart-zoom {
+    position: absolute;
+    top: -4px;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    padding: 3px 3px 3px 10px;
+    border-radius: 14px;
+    background: var(--solid);
+    border: 1px solid var(--page-line);
+    color: var(--page-muted);
+    font-size: 0.72rem;
+    line-height: 1.3;
+  }
+
+  button.chart-reset {
+    @include focus;
+
+    width: auto;
+    height: 22px;
+    margin: 0;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 11px;
+    background: rgb(var(--ink) / 0.14);
+    color: var(--page-text);
+    font-size: 0.72rem;
+    font-weight: 600;
+
+    // Easier to hit.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -8px -4px -8px auto;
+      width: 64px;
+    }
+  }
+
+  .chart-hint {
+    position: absolute;
+    bottom: 30px;
+    left: 50%;
+    padding: 5px 11px;
+    border-radius: 14px;
+    background: var(--solid);
+    border: 1px solid var(--page-line);
+    color: var(--page-text);
+    font-size: 0.74rem;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, 4px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+
+    &.is-shown {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  }
+
+  // After a moment, so that it isn't in the way of someone who only reads the numbers.
+  @media (hover: hover) {
+    .chart-container--zoom:hover .chart-hint {
+      opacity: 1;
+      transform: translate(-50%, 0);
+      transition-delay: 0.5s;
+    }
+  }
+
+  // There is no hovering on touch screens, so it shows below the chart until it is known.
+  @media (pointer: coarse) {
+    .chart-container--zoom:has(> .chart-hint:not([hidden])) {
+      margin-bottom: 18px;
+    }
+
+    .chart-hint {
+      bottom: -20px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--page-faint);
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  }
+
   .chart-container--small {
     height: 220px;
 
@@ -249,7 +325,7 @@
       left: 50%;
       padding: 4px 12px;
       border-radius: 20px;
-      background: #23262e;
+      background: var(--solid);
       color: var(--page-muted);
       font-size: 0.8rem;
       white-space: nowrap;
@@ -267,7 +343,7 @@
     height: 80%;
     aspect-ratio: 1;
     box-sizing: border-box;
-    border: 36px solid rgba(255, 255, 255, 0.06);
+    border: 36px solid rgb(var(--ink) / 0.06);
     border-radius: 50%;
     transform: translate(-50%, -50%);
   }
@@ -299,7 +375,7 @@
     justify-items: center;
     gap: 6px;
     padding: 36px 20px;
-    border: 1px dashed rgba(255, 255, 255, 0.16);
+    border: 1px dashed rgb(var(--ink) / 0.16);
     border-radius: var(--ui-radius);
     color: var(--page-muted);
     font-size: 0.86rem;
@@ -326,12 +402,6 @@
     span:last-child {
       max-width: 46ch;
     }
-  }
-
-  .admin-loading {
-    padding: 64px 16px;
-    color: var(--page-muted);
-    text-align: center;
   }
 
   // Several panels below each other.
@@ -400,7 +470,7 @@
       margin: 0;
     }
 
-    [data-open-tab] {
+    .panel-link {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -423,6 +493,19 @@
     }
   }
 
+  // A link beside the title of a panel.
+  a.panel-more {
+    margin: 0;
+    color: var(--ui-info);
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
   // A box inside a panel.
   .inset {
     box-sizing: border-box;
@@ -436,8 +519,8 @@
     }
 
     &[data-tone] {
-      border-color: color-mix(in srgb, var(--tone) 35%, transparent);
-      background: color-mix(in srgb, var(--tone) 8%, transparent);
+      border-color: color-mix(in srgb, var(--tint) 35%, transparent);
+      background: color-mix(in srgb, var(--tint) 8%, transparent);
     }
   }
 
@@ -456,7 +539,8 @@
     margin: 0;
     padding: 0 18px;
     border: 1px solid transparent;
-    border-radius: var(--ui-radius-small);
+    border-radius: var(--ui-radius-button);
+    font-family: inherit;
     font-size: 0.88rem;
     font-weight: 600;
 
@@ -466,13 +550,28 @@
     }
   }
 
+  .ui-button--primary {
+    box-shadow: var(--tint-shadow);
+  }
+
   .ui-button--secondary {
-    border-color: rgba(255, 255, 255, 0.15);
-    background: transparent;
+    border-color: var(--page-line);
+    @include glass-control;
     color: var(--page-text);
 
     &:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.08);
+      background: var(--control-hover);
+    }
+  }
+
+  // Rejects or removes something.
+  .ui-button--danger {
+    border-color: color-mix(in srgb, var(--ui-bad-tint) 45%, transparent);
+    background: color-mix(in srgb, var(--ui-bad-tint) 12%, transparent);
+    color: var(--ui-bad);
+
+    &:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--ui-bad-tint) 22%, transparent);
     }
   }
 
@@ -481,7 +580,7 @@
     color: var(--page-muted);
 
     &:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.06);
+      background: rgb(var(--ink) / 0.06);
       color: var(--page-text);
     }
   }
@@ -490,22 +589,6 @@
     height: var(--ui-control-small);
     padding: 0 12px;
     font-size: 0.82rem;
-  }
-
-  // The buttons that review an update are shared with the page of a plugin.
-  .scan-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 0;
-
-    button {
-      height: var(--ui-control);
-      margin: 0;
-      border-radius: var(--ui-radius-small);
-      font-size: 0.88rem;
-      font-weight: 600;
-    }
   }
 
   .actions {
@@ -537,7 +620,7 @@
     }
 
     &:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.08);
+      background: rgb(var(--ink) / 0.08);
       color: var(--page-text);
     }
 
@@ -550,8 +633,7 @@
     }
   }
 
-  .ui-badge,
-  .scan-badge {
+  .ui-badge {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -560,7 +642,7 @@
     padding: 2px 9px;
     border: 0;
     border-radius: 11px;
-    background: rgba(255, 255, 255, 0.08);
+    background: rgb(var(--ink) / 0.08);
     color: var(--page-muted);
     font-size: 0.75rem;
     font-weight: 600;
@@ -568,20 +650,9 @@
     white-space: normal;
 
     &[data-tone] {
-      background: color-mix(in srgb, var(--tone) 16%, transparent);
+      background: color-mix(in srgb, var(--tint) 16%, transparent);
       color: var(--tone);
     }
-  }
-
-  @each $result, $tone in (pass: good, review: warning, block: bad, error: bad) {
-    .scan-badge--#{$result} {
-      background: color-mix(in srgb, var(--ui-#{$tone}) 16%, transparent);
-      color: var(--ui-#{$tone});
-    }
-  }
-
-  .user-tag {
-    margin-left: 8px;
   }
 
   button.ui-badge {
@@ -594,10 +665,10 @@
     border-radius: 14px;
 
     &:hover {
-      background: rgba(255, 255, 255, 0.14);
+      background: rgb(var(--ink) / 0.14);
 
       &[data-tone] {
-        background: color-mix(in srgb, var(--tone) 28%, transparent);
+        background: color-mix(in srgb, var(--tint) 28%, transparent);
       }
     }
 
@@ -667,9 +738,9 @@
   .notice {
     margin: 0;
     padding: 10px 14px;
-    border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tint) 35%, transparent);
     border-radius: var(--ui-radius-small);
-    background: color-mix(in srgb, var(--tone) 10%, transparent);
+    background: color-mix(in srgb, var(--tint) 10%, transparent);
     color: var(--tone);
     font-size: 0.86rem;
     line-height: 1.45;
@@ -727,35 +798,6 @@
     }
   }
 
-  .email-form {
-    gap: 16px;
-    max-width: 640px;
-
-    .custom-input {
-      margin: 8px 0 0;
-    }
-
-    textarea {
-      box-sizing: border-box;
-      max-width: 100%;
-    }
-
-    small {
-      display: block;
-      margin-top: 6px;
-      color: var(--page-muted);
-      font-size: 0.82rem;
-    }
-
-    .ui-button {
-      align-self: flex-start;
-
-      @media (max-width: 700px) {
-        align-self: stretch;
-      }
-    }
-  }
-
   .toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -787,8 +829,9 @@
     box-sizing: border-box;
     overflow-x: auto;
     scrollbar-width: none;
-    border-radius: var(--ui-radius-small);
-    background: rgba(255, 255, 255, 0.05);
+    border-radius: var(--ui-radius-button);
+    background: var(--track-background);
+    box-shadow: var(--track-shadow);
 
     button {
       flex: none;
@@ -810,8 +853,9 @@
       }
 
       &[aria-pressed='true'] {
-        background: rgba(52, 153, 254, 0.22);
-        color: #fff;
+        background: var(--segment-background);
+        box-shadow: var(--segment-shadow);
+        color: var(--page-text);
       }
 
       &:focus-visible {
@@ -837,7 +881,7 @@
     height: 24px;
     margin: 0;
     border-radius: 12px;
-    background-color: rgba(255, 255, 255, 0.18);
+    background-color: rgb(var(--ink) / 0.18);
     cursor: pointer;
     transition: background-color 0.2s ease;
 
@@ -903,7 +947,7 @@
     border-spacing: 0;
 
     th {
-      background-color: rgba(255, 255, 255, 0.04);
+      background-color: rgb(var(--ink) / 0.04);
       padding: 10px 14px;
       font-size: 0.85em;
       font-weight: 600;
@@ -930,7 +974,7 @@
     }
 
     tbody tr:hover {
-      background-color: rgba(255, 255, 255, 0.03);
+      background-color: rgb(var(--ink) / 0.03);
     }
   }
 
@@ -969,35 +1013,9 @@
     color: var(--ui-bad);
   }
 
-  tr.payment-row {
-    cursor: pointer;
-
-    &.active-row {
-      background-color: rgba(255, 255, 255, 0.08);
-      box-shadow: inset 3px 0 0 var(--page-accent);
-    }
-  }
-
-  .amount-cell {
-    font-weight: 600;
-  }
-
-  // The longest texts wrap, so that the amounts fit without scrolling.
-  @media (min-width: 700.02px) {
-    .sponsors-table td:is(:nth-child(2), :nth-child(4), :nth-child(6)) {
-      min-width: 96px;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-
-    .sponsors-table td:nth-child(4) {
-      min-width: 180px;
-    }
-  }
-
   // Tables, in a frame of their own or at the edges of a panel.
   .table-container {
-    @include surface;
+    @include card;
 
     padding: 0;
     overflow: auto;
@@ -1009,6 +1027,8 @@
   }
 
   .panel > .table-container {
+    // The card around it has the blur.
+    --card-edge: none;
     margin: 0 calc(var(--ui-padding) * -1);
     border-width: 1px 0;
     border-radius: 0;
@@ -1066,5 +1086,329 @@
       border-radius: 2px;
       background: #3987e5;
     }
+  }
+
+  // Placeholders (skeleton.js).
+  .skeleton-line {
+    @include placeholder;
+
+    flex: none;
+    max-width: 100%;
+    height: 12px;
+  }
+
+  .skeleton-chart {
+    @include placeholder;
+
+    width: 100%;
+    height: 100%;
+    border-radius: var(--ui-radius-small);
+    opacity: 0.6;
+  }
+
+  .skeleton-picture {
+    @include placeholder;
+
+    flex: none;
+    width: 96px;
+    height: 96px;
+    border-radius: 16px;
+  }
+
+  .skeleton-row {
+    td {
+      height: 49px;
+      box-sizing: border-box;
+
+      &::before {
+        content: none;
+      }
+    }
+
+    @media (max-width: 700px) {
+      min-height: 101px;
+
+      td {
+        height: auto;
+      }
+    }
+  }
+
+  // The words keep the size, and a bar takes their place.
+  .skeleton-text {
+    @include placeholder;
+
+    width: fit-content;
+    max-width: 100%;
+    overflow: hidden;
+    background: linear-gradient(var(--placeholder) 0 0) center / 100% 0.72em no-repeat;
+    color: transparent !important;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .skeleton-title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .skeleton-block {
+    @include card;
+
+    min-width: 0;
+    min-height: var(--h, 0);
+    padding: var(--block-padding, var(--ui-padding));
+
+    .skeleton-block {
+      padding: 0;
+    }
+
+    @media (max-width: 700px) {
+      min-height: var(--h-phone, var(--h, 0));
+    }
+  }
+
+  // A line of text with the height of its line.
+  .skeleton-line[style*='--h'] {
+    height: var(--h);
+    background: linear-gradient(var(--placeholder) 0 0) center / 100% min(60%, var(--bar, 20px)) no-repeat;
+
+    @media (max-width: 700px) {
+      height: var(--h-phone);
+    }
+  }
+
+  .skeleton-plugin {
+    display: flex;
+    gap: 20px;
+
+    > :last-child {
+      display: grid;
+      align-content: start;
+      gap: 8px;
+      font-size: 0.86rem;
+    }
+
+    @media (max-width: 700px) {
+      gap: 14px;
+
+      .skeleton-picture {
+        width: 66px;
+        height: 66px;
+      }
+    }
+  }
+
+  // The same as `.plugins`, whose styles come later.
+  .skeleton-plugins {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+
+    > .skeleton-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      min-height: 260px;
+      font-size: 0.84rem;
+    }
+
+    .skeleton-picture {
+      margin: 12px 0 8px;
+    }
+
+    @media (max-width: 925px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @media (max-width: 600px) {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+// A whole page (pageSkeleton.js). It fades in late, so that a fast page never flashes. Sizes come from the script, one for
+// wide screens and one for phones.
+.page-skeleton {
+  box-sizing: border-box;
+  // Margins must add up here.
+  display: flex;
+  flex-direction: column;
+  animation: page-skeleton 0.25s ease 0.12s backwards;
+
+  &[style*='--top'],
+  [style*='--top'] {
+    margin-top: var(--top);
+  }
+
+  .skeleton-section {
+    min-height: var(--h);
+    margin-top: 36px;
+    padding-top: 25px;
+    box-sizing: border-box;
+  }
+
+  .page-head + .skeleton-section {
+    margin-top: 0;
+  }
+
+  .skeleton-center {
+    display: flex;
+    justify-content: center;
+  }
+
+  .skeleton-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  // The text of a policy, with its contents beside it.
+  .skeleton-article {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 210px;
+    gap: clamp(40px, 6vw, 80px);
+
+    @media (max-width: 800px) {
+      grid-template-columns: minmax(0, 1fr);
+
+      > :last-child {
+        display: none;
+      }
+    }
+  }
+
+  @media (max-width: 700px) {
+    &[style*='--top'],
+    [style*='--top'] {
+      margin-top: var(--top-phone);
+    }
+
+    .skeleton-section {
+      min-height: var(--h-phone);
+    }
+
+    .skeleton-grid {
+      grid-template-columns: repeat(var(--columns-phone), minmax(0, 1fr));
+      gap: 12px;
+    }
+  }
+}
+
+.page-skeleton--side {
+  display: block;
+  // The menu is the one of the page, so it must not fade in: only what is replaced does.
+  animation: none;
+
+  .tabs-main {
+    animation: page-skeleton 0.25s ease 0.12s backwards;
+  }
+
+  // The icon and name that the server sent, at their final place.
+  .public-detail {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+
+    .plugin-preview-heading {
+      @include card;
+
+      align-items: flex-start;
+      min-height: 158px;
+      margin: 0;
+      padding: var(--ui-padding);
+      font-size: 1.1rem;
+
+      @media (max-width: 700px) {
+        min-height: 179px;
+
+        img {
+          width: 68px;
+          height: 68px;
+        }
+      }
+    }
+
+    .plugin-skeleton,
+    .plugin-preview-body {
+      display: none;
+    }
+  }
+}
+
+.page-skeleton--form {
+  width: calc(100% - 2 * var(--gutter));
+  max-width: var(--width);
+  margin-inline: auto;
+
+  --block-padding: 32px 28px;
+
+  @media (max-width: 700px) {
+    --block-padding: 32px 24px;
+
+    width: calc(100% - 2 * var(--gutter) - var(--inset, 0px));
+  }
+}
+
+.page-skeleton--profile {
+  width: calc(100% - 2 * var(--gutter));
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 20px 0;
+}
+
+.page-skeleton--home {
+  width: calc(100% - 2 * max(24px, var(--gutter)));
+  max-width: 1120px;
+  margin: 0 auto;
+  padding-top: clamp(4.5rem, 10vw, 7.5rem);
+
+  @media (max-width: 700px) {
+    padding-top: 3.5rem;
+  }
+}
+
+.page-skeleton--pro {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 64px;
+  width: calc(100% - 2 * var(--gutter));
+  max-width: 952px;
+  min-height: calc(100svh - var(--header-height) - var(--announcement-height));
+  margin: 0 auto;
+
+  @media (max-width: 800px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding: 24px;
+  }
+}
+
+.page-skeleton--list {
+  @include page;
+}
+
+.page-skeleton--tiles {
+  @include page(1120px);
+}
+
+@keyframes page-skeleton {
+  from {
+    opacity: 0;
   }
 }

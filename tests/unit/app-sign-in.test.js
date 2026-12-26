@@ -225,7 +225,6 @@ function load(name, overrides = {}) {
     'html-tag-js/ref': () => ({}),
     'lib/helpers': helpers,
     'lib/appSource': appSource,
-    'lib/background': () => {},
     'lib/Router': {},
     'res/logo.svg': '/logo.svg',
     './appSignIn': () => element('confirmation'),

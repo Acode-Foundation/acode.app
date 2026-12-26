@@ -1,30 +1,9 @@
+@use '../../mixins' as *;
+
 #add-payment-method {
-  max-width: 760px;
-  padding: 40px 0 64px;
+  @include page;
+
   color: var(--page-text);
-
-  .page-head {
-    position: static;
-    display: block;
-    height: auto;
-    margin-bottom: 28px;
-    padding: 0;
-    background: none;
-
-    h1 {
-      margin: 0 0 8px;
-      font-size: 1.9rem;
-      letter-spacing: -0.03em;
-      text-align: left;
-    }
-
-    p {
-      margin: 0;
-      max-width: 560px;
-      color: var(--page-muted);
-      line-height: 1.5;
-    }
-  }
 
   form {
     gap: 20px;
@@ -86,7 +65,7 @@
     min-height: 68px;
     padding: 12px 14px;
     box-sizing: border-box;
-    background-color: #191c23;
+    @include glass-card;
     border: 1px solid var(--page-line);
     border-radius: 12px;
     cursor: pointer;
@@ -105,7 +84,7 @@
       width: 40px;
       height: 40px;
       border-radius: 10px;
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: rgb(var(--ink) / 0.06);
       color: var(--page-muted);
       font-size: 20px;
 
@@ -134,16 +113,16 @@
     }
 
     &:hover {
-      border-color: rgba(255, 255, 255, 0.2);
+      border-color: rgb(var(--ink) / 0.2);
     }
 
     &:has(input:checked) {
       border-color: var(--page-accent);
-      background-color: #18253a;
+      background-color: var(--solid);
 
       .icon {
-        background-color: rgba(52, 153, 254, 0.18);
-        color: #8ac5ff;
+        background-color: rgb(var(--ink) / 0.13);
+        color: var(--page-link);
       }
     }
 
@@ -157,7 +136,7 @@
   .method-fields {
     padding: 20px;
     box-sizing: border-box;
-    background-color: #191c23;
+    @include glass-card;
     border: 1px solid var(--page-line);
     border-radius: 16px;
 
@@ -186,11 +165,6 @@
 
     .custom-input {
       margin: 0;
-
-      // Centers the text on the border when the label floats.
-      .label {
-        line-height: 15px;
-      }
     }
 
     .uppercase:not(:placeholder-shown) {
@@ -198,7 +172,7 @@
     }
 
     &--invalid .custom-input {
-      border-color: #f87171 !important;
+      --field-line: var(--ui-bad);
     }
   }
 
@@ -215,7 +189,7 @@
   }
 
   .field-error {
-    color: #f87171;
+    color: var(--ui-bad);
   }
 
   .field--invalid .field-hint {
@@ -273,7 +247,7 @@
     &--error {
       background-color: rgba(248, 113, 113, 0.1);
       border: 1px solid rgba(248, 113, 113, 0.35);
-      color: #fca5a5;
+      color: var(--ui-bad);
     }
   }
 
@@ -299,11 +273,14 @@
     }
 
     .cancel {
+      @include glass-control;
+
       border: 1px solid var(--page-line);
       color: var(--page-text);
 
       &:hover {
-        border-color: rgba(255, 255, 255, 0.2);
+        border-color: rgb(var(--ink) / 0.2);
+        background: var(--control-hover);
       }
     }
   }

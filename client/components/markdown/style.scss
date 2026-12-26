@@ -3,16 +3,27 @@
 // The extra resets undo site-wide element styles from main.scss and common.scss.
 
 .md {
-  --color-note: #2f81f7;
-  --color-tip: #3fb950;
-  --color-warning: #d29922;
+  --color-note: var(--page-accent);
+  --color-tip: var(--ui-good);
+  --color-warning: var(--ui-warning);
   --color-severe: #db6d28;
-  --color-caution: #f85149;
-  --color-important: #a371f7;
+  --color-caution: var(--ui-bad);
+  --color-important: #b392f8;
+  // Softer than headings and bold text: long texts in pure white glare on a dark page.
+  --md-text: rgba(241, 242, 244, 0.84);
+  --md-code: #1e1e21;
+
+  :root[data-theme='light'] & {
+    --color-important: #7440c9;
+    --md-text: rgba(20, 20, 24, 0.88);
+    --md-code: #1b1b1c;
+  }
 
   overflow-x: hidden;
   overflow-wrap: break-word;
   text-align: left;
+  color: var(--md-text);
+  line-height: 1.65;
 
   * {
     max-width: 100%;
@@ -25,8 +36,12 @@
     display: inline;
     margin: 0;
     font-size: inherit;
-    color: var(--link-color, #3399ff);
+    color: var(--link-color);
     text-decoration: none;
+  }
+
+  a :is(b, strong, code) {
+    color: inherit;
   }
 
   a:hover {
@@ -49,7 +64,7 @@
 
   a::selection {
     background: rgba(255, 255, 0, 0.3);
-    color: var(--link-color, #3399ff);
+    color: var(--link-color);
   }
 
   p {
@@ -68,14 +83,14 @@
     font-weight: 600;
     padding-bottom: 0.3em;
     font-size: 2em;
-    border-bottom: 1px solid #bb800926;
+    border-bottom: 1px solid rgb(var(--ink) / 0.12);
   }
 
   h2 {
     font-weight: 600;
     padding-bottom: 0.3em;
     font-size: 1.5em;
-    border-bottom: 1px solid #3d444db3;
+    border-bottom: 1px solid rgb(var(--ink) / 0.12);
   }
 
   h1,
@@ -86,6 +101,7 @@
   h6 {
     margin-top: 1.5rem;
     margin-bottom: 1rem;
+    color: var(--page-text);
     font-weight: 600;
     line-height: 1.25;
     text-align: left;
@@ -109,33 +125,33 @@
   h6 {
     font-weight: 600;
     font-size: 0.85em;
-    color: #9198a1;
+    color: var(--page-muted);
   }
 
   blockquote {
     margin: 0;
     padding: 0 1em;
-    color: #9198a1;
-    border-left: 0.25em solid #3d444d;
+    color: var(--page-muted);
+    border-left: 0.25em solid rgb(var(--ink) / 0.18);
   }
 
   hr {
     display: block;
     height: 0;
     border: 0;
-    border-top: 1px solid var(--border-color, #3d444d);
+    border-top: 1px solid var(--border-color);
     margin: 1.5em 0;
     padding: 0;
   }
 
   code,
   samp {
-    color: rgb(107, 107, 107);
-    font-family: monospace, monospace;
-    font-size: 0.98em;
-    padding: 0.25rem;
-    background: none;
-    border-radius: 0;
+    color: var(--page-text);
+    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+    font-size: 0.86em;
+    padding: 0.18em 0.42em;
+    background: rgb(var(--ink) / 0.09);
+    border-radius: 6px;
     font-weight: normal;
     margin: 0;
   }
@@ -152,24 +168,24 @@
       Liberation Mono,
       monospace;
     line-height: 10px;
-    color: #f0f6fc;
+    color: var(--page-text);
     vertical-align: middle;
-    background-color: #151b23;
-    border: solid 1px #3d444db3;
-    border-bottom-color: #3d444db3;
+    background-color: rgb(var(--ink) / 0.07);
+    border: solid 1px rgb(var(--ink) / 0.18);
+    border-bottom-color: rgb(var(--ink) / 0.18);
     border-radius: 6px;
-    box-shadow: inset 0 -1px 0 #3d444db3;
+    box-shadow: inset 0 -1px 0 rgb(var(--ink) / 0.18);
   }
 
   // Code blocks use the app's default One Dark editor colors, laid out as a
-  // scrollable panel so long lines stay readable.
+  // scrollable panel so long lines stay readable. It is dark in both themes, like the colors of the code.
   pre {
     position: relative !important;
     margin: 1em 0;
     padding: 0;
     color: #abb2bf;
-    background: #282c34;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--md-code);
+    border: 1px solid rgb(var(--ink) / 0.1);
     border-radius: 8px;
     overflow: hidden;
     white-space: pre;
@@ -177,6 +193,12 @@
     font-size: 13px;
     line-height: 1.55;
     tab-size: 2;
+
+    // The comments of One Dark are too dark to be read.
+    .hljs-comment,
+    .hljs-quote {
+      color: #8b93a3;
+    }
 
     // The code element scrolls, so the copy button stays pinned to the corner.
     > code,
@@ -186,6 +208,7 @@
       overflow-x: auto;
       color: inherit;
       background: none;
+      border-radius: 0;
       font: inherit;
       white-space: pre;
       word-wrap: normal;
@@ -207,7 +230,7 @@
     padding: 4px 10px;
     font: 500 12px/1.4 system-ui, sans-serif;
     color: #abb2bf;
-    background: rgba(40, 44, 52, 0.92);
+    background: rgba(44, 44, 46, 0.92);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 6px;
     cursor: pointer;
@@ -219,7 +242,7 @@
 
     &:hover {
       color: #fff;
-      background: #3a3f4b;
+      background: #3f3f42;
     }
 
     &:focus-visible {
@@ -242,7 +265,8 @@
 
   b,
   strong {
-    font-weight: bold;
+    color: var(--page-text);
+    font-weight: 600;
   }
 
   dfn {
@@ -288,6 +312,19 @@
     list-style-type: disc;
   }
 
+  li + li,
+  li > :is(ul, ol) {
+    margin-top: 0.25em;
+  }
+
+  li > :is(ul, ol) {
+    margin-bottom: 0.25em;
+  }
+
+  li::marker {
+    color: var(--page-faint);
+  }
+
   li p:last-child {
     margin: 0;
   }
@@ -310,19 +347,19 @@
     td {
       width: auto;
       padding: 8px 12px;
-      border: 1px solid var(--border-color, #3d444d);
+      border: 1px solid var(--border-color);
       text-align: left;
     }
 
     th {
-      background-color: rgba(255, 255, 255, 0.05);
+      background-color: rgb(var(--ink) / 0.05);
       color: inherit;
       font-weight: 600;
     }
 
     tr:nth-child(even),
     tbody:only-child tr:nth-child(even) {
-      background-color: rgba(255, 255, 255, 0.02);
+      background-color: rgb(var(--ink) / 0.02);
       border-top: 0;
     }
 
@@ -331,7 +368,7 @@
     }
 
     tr:hover {
-      background-color: rgba(255, 255, 255, 0.05);
+      background-color: rgb(var(--ink) / 0.05);
     }
   }
 

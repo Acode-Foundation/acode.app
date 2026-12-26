@@ -3,6 +3,7 @@ import confirm from 'components/dialogs/confirm';
 import Input from 'components/input';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
+import { scrollBehavior } from 'lib/efficiency';
 import { getLoggedInUser, hideLoading, showLoading, withRedirect } from 'lib/helpers';
 import moment from 'moment';
 
@@ -101,14 +102,9 @@ export default async function ApiKeys() {
   return (
     <section id='api-keys'>
       <div className='page-head'>
-        <div className='page-title'>
-          <span className='title-icon icon vpn_key' aria-hidden='true' />
-          <div>
-            <h1>API keys</h1>
-            <p>Let scripts and automation use your account with only the permissions you grant.</p>
-          </div>
-        </div>
-        <button type='button' className='btn btn--primary' ref={newKeyButton} onclick={openCreate}>
+        <h1>API keys</h1>
+        <p>Let scripts and automation use your account with only the permissions you grant.</p>
+        <button type='button' className='btn btn--primary page-head-actions' ref={newKeyButton} onclick={openCreate}>
           <span className='icon add' aria-hidden='true' /> New key
         </button>
       </div>
@@ -525,7 +521,7 @@ export default async function ApiKeys() {
       </>
     );
     newToken.el.hidden = false;
-    newToken.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    newToken.el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
 
     async function copy() {
       if (await copyText(token)) copyLabel.value = 'Copied';

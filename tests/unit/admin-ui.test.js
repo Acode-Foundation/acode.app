@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformSync } from '@babel/core';
 import tag from 'html-tag-js';
-import { Badge, Button, createPagination, Disclosure, Facts, IconButton, Legend, Notice, Panel, Toggle, Toolbar } from '../../client/pages/admin/ui';
+import { Badge, Button, createPagination, Disclosure, Facts, IconButton, Legend, Notice, Panel, Toggle, Toolbar } from '../../client/components/ui';
 
 it('gives a panel its heading, controls, tone and content', () => {
   const control = document.createElement('button');
@@ -99,7 +99,7 @@ it('goes through pages and stops at both ends', () => {
 
 it('keeps the tabs on the shared components', () => {
   const folder = 'client/pages/admin';
-  for (const file of fs.readdirSync(folder).filter((name) => name.endsWith('.js') && !['ui.js', 'segments.js', 'card.js'].includes(name))) {
+  for (const file of fs.readdirSync(folder).filter((name) => name.endsWith('.js'))) {
     const source = fs.readFileSync(`${folder}/${file}`, 'utf8');
     // The navigation, table headers, chips and country names are the only buttons of their own.
     const own = [...source.matchAll(/<button\b[^>]*?className=['"{]+([\w-]+)/g)].map(([, name]) => name);
@@ -109,14 +109,14 @@ it('keeps the tabs on the shared components', () => {
 });
 
 it('draws the bars of a list, with the part that is styled inside', () => {
-  const { code } = transformSync(fs.readFileSync('client/pages/admin/board.js', 'utf8'), {
+  const { code } = transformSync(fs.readFileSync('client/components/ui/board.js', 'utf8'), {
     configFile: false,
     babelrc: false,
     presets: [['@babel/preset-env', { targets: { node: 'current' }, modules: 'commonjs' }]],
     plugins: ['html-tag-js/jsx/jsx-to-tag.js', 'html-tag-js/jsx/syntax-parser.js'],
   });
   const module = { exports: {} };
-  const require = (name) => (name === './ui' ? { Notice, Panel } : {});
+  const require = (name) => (name === '.' ? { Notice, Panel } : {});
   vm.runInNewContext(code, { module, exports: module.exports, require, tag, document });
   const list = module.exports.barList({
     title: 'Sales',

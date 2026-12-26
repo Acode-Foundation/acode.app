@@ -4,6 +4,7 @@ import alert from 'components/dialogs/alert';
 import Input from 'components/input';
 import { initiateSponsorCheckout } from 'components/razorpayCheckout';
 import Ref from 'html-tag-js/ref';
+import { scrollBehavior } from 'lib/efficiency';
 import { getLoggedInUser } from 'lib/helpers';
 import getSponsorTiers from 'lib/sponsorTiers';
 
@@ -25,22 +26,22 @@ const PERKS = [
   },
 ];
 
-export default async function BecomeSponsor() {
+/** @param {{ tier?: string }} props The tier to start with, from the links of open tiers on the sponsors page */
+export default async function BecomeSponsor({ tier: preselected } = {}) {
   const formRef = Ref();
   const tierCardsRef = Ref();
   const loggedInUser = await getLoggedInUser();
 
   const { tiers, symbol } = await getSponsorTiers();
 
+  // Once the page is on screen, to scroll to the form.
+  if (Object.hasOwn(tiers, preselected || '')) setTimeout(() => selectTier(preselected), 100);
+
   return (
     <section id='become-sponsor-page'>
-      <div className='sponsors-hero'>
-        <h1>
-          Support the Editor <span className='highlight'>You Love</span>
-        </h1>
-        <p className='subtitle'>
-          Join the community of supporters who help keep <span className='highlight'>Acode</span> free and open-source for everyone.
-        </p>
+      <div className='page-head'>
+        <h1>Become a sponsor</h1>
+        <p>Help keep Acode free and open source for everyone.</p>
       </div>
 
       <div className='sponsors-perks'>
@@ -56,7 +57,7 @@ export default async function BecomeSponsor() {
       </div>
 
       <div className='sponsors-tiers' ref={tierCardsRef}>
-        <h2 className='section-heading'>Choose Your Tier</h2>
+        <h2 className='section-heading'>Choose your tier</h2>
         <div className='tiers-grid'>
           {Object.entries(tiers).map(([key, tier]) => {
             return (
@@ -105,7 +106,7 @@ export default async function BecomeSponsor() {
         tierBadge.textContent = tiers[tierKey]?.label || tierKey;
       }
       form.style.display = 'block';
-      form.scrollIntoView({ behavior: 'smooth' });
+      form.scrollIntoView({ behavior: scrollBehavior() });
     }
 
     const cards = tierCardsRef.el?.querySelectorAll('.tier-card');

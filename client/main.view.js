@@ -1,5 +1,6 @@
 import './main.scss';
 import AnnouncementBanner from 'components/announcementBanner';
+import ThemeSwitch from 'components/themeSwitch';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import { getAccountRedirect, isIOSSource, safeAccountRedirect } from 'lib/appSource';
@@ -10,6 +11,7 @@ import { isAccountRoute, isAdminRoute } from '../shared/adPolicy';
 
 const accountButtonRef = Ref();
 const userMenuRef = Ref();
+const siteLinksRef = Ref();
 const userName = Reactive('Profile');
 
 function SiteHeader({ routes }) {
@@ -24,7 +26,7 @@ function SiteHeader({ routes }) {
       </nav>
       <input hidden type='checkbox' id='nav-menu-toggler' />
       <label attr-for='nav-menu-toggler' className='mask' />
-      <nav>
+      <nav ref={siteLinksRef}>
         {routes.map(({ href, text, icon }) => (
           <a href={href}>
             {icon && <span className={`icon ${icon}`} />} {text}
@@ -161,6 +163,7 @@ export default ({ routes }) => (
 
       <div className='footer-bottom'>
         <p>&copy; {new Date().getFullYear()} Foxbiz Software Pvt. Ltd. All rights reserved.</p>
+        <ThemeSwitch />
         <p className='footer-love'>Open source under the MIT License</p>
       </div>
     </footer>
@@ -183,6 +186,7 @@ export default ({ routes }) => (
         <span className='icon vpn_key' />
         API Keys
       </a>
+      <ThemeSwitch />
       <span className='divider' />
       <a href='/logout' className='danger-text' data-google-vignette='false'>
         <span className='icon logout' />
@@ -197,6 +201,7 @@ export default ({ routes }) => (
  * @param {import('lib/helpers').User} user
  */
 export function updateAccountButton(user) {
+  updateAdminLink(user);
   /** @type {HTMLElement} */
   let button = null;
 
@@ -237,6 +242,16 @@ export function updateAccountButton(user) {
 
   accountButtonRef.el.replaceWith(button);
   accountButtonRef.el = button;
+}
+
+/** Only admins get a link to the admin panel. The server checks every request there as well. */
+function updateAdminLink(user) {
+  // The admin panel has a header without links.
+  const links = siteLinksRef.el;
+  if (!links) return;
+  const link = links.querySelector('[href="/admin"]');
+  if (!user?.isAdmin) link?.remove();
+  else if (!link) links.append(<a href='/admin'>Admin</a>);
 }
 
 export function addProButton(user) {

@@ -16,7 +16,7 @@ function load(name, dependencies) {
   vm.runInNewContext(code, { module, exports: module.exports, tag, document, setTimeout, require: (name) => dependencies[name] });
   return module.exports.default;
 }
-const DialogBox = load('dialogBox', { './style.scss': {}, 'lib/Router': router });
+const DialogBox = load('dialogBox', { './style.scss': {}, 'lib/glass': { refract: vi.fn() }, 'lib/Router': router });
 const confirm = load('confirm', { './dialogBox': DialogBox });
 
 afterEach(() => {

@@ -20,7 +20,7 @@
     background: linear-gradient(rgba(255, 85, 85, 0.04), rgba(255, 85, 85, 0.04)), var(--page-surface);
     border: 1px solid rgba(255, 100, 100, 0.3);
     border-radius: 16px;
-    box-shadow: 0 24px 64px rgba(8, 10, 16, 0.45);
+    box-shadow: var(--card-shadow), 0 24px 64px rgb(0 0 0 / calc(0.45 * var(--shade)));
     color: var(--page-text);
   }
 
@@ -33,6 +33,11 @@
     color: var(--page-muted);
 
     small { font-size: 0.75rem; }
+  }
+
+  // Room for the floating label below the field above it.
+  .custom-input:not(.checkbox) {
+    margin-top: 20px;
   }
 
   .custom-input:not(.checkbox) input {
@@ -55,7 +60,7 @@
     overflow-y: auto;
     margin: 8px 0 14px;
     padding: 16px;
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--code-background);
     border: 1px solid var(--page-line);
     border-radius: 10px;
     font-size: 0.82rem;
@@ -129,7 +134,7 @@
 
   .code {
     padding: 12px;
-    background: rgba(255, 255, 255, 0.04);
+    background: rgb(var(--ink) / 0.04);
     border: 1px dashed rgba(255, 100, 100, 0.45);
     border-radius: 10px;
     color: var(--page-text);

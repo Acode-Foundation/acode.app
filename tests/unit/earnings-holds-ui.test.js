@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
+
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformSync } from '@babel/core';
 import Database from 'better-sqlite3';
 import tag from 'html-tag-js';
 import createRefreshButton from '../../client/components/refreshButton';
+import * as ui from '../../client/components/ui';
+import * as empty from '../../client/components/ui/empty';
+import * as skeleton from '../../client/components/ui/skeleton';
 import * as formatNumber from '../../client/lib/formatNumber';
-import * as empty from '../../client/pages/admin/empty';
-import * as ui from '../../client/pages/admin/ui';
 
 const { code } = transformSync(fs.readFileSync('client/pages/admin/earningsHolds.js', 'utf8'), {
   configFile: false,
@@ -66,13 +68,14 @@ async function mount(props) {
     'components/dialogs/alert': alert,
     'components/dialogs/confirm': confirm,
     'components/refreshButton': createRefreshButton,
-    './card': ({ title, value, text }) => tag('div', { className: 'card', textContent: `${title} ${text ?? value}` }),
-    './board': () => {
+    'components/ui/card': ({ title, value, text }) => tag('div', { className: 'card', textContent: `${title} ${text ?? value}` }),
+    'components/ui/board': () => {
       const board = document.createElement('div');
       return { root: board, update: (items) => board.replaceChildren(...items.map(({ node }) => node)) };
     },
-    './empty': empty,
-    './ui': ui,
+    'components/ui/empty': empty,
+    'components/ui/skeleton': skeleton,
+    'components/ui': ui,
     'lib/formatNumber': formatNumber,
   };
   const module = { exports: {} };

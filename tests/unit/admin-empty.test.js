@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { emptyState, markEmptyChart } from '../../client/pages/admin/empty';
+import { emptyState, markEmptyChart } from '../../client/components/ui/empty';
 
 it('explains an empty list', () => {
   const box = emptyState({ tagName: 'li', icon: 'verified', title: 'Nothing here', text: 'Items appear here.' });

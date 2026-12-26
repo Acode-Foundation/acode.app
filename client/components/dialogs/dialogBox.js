@@ -1,4 +1,5 @@
 import './style.scss';
+import { refract } from 'lib/glass';
 import Router from 'lib/Router';
 
 let nextDialogId = 0;
@@ -64,24 +65,29 @@ export default function DialogBox(
     );
   }
 
+  const dialog = (
+    <div className={`dialog-box${variant ? ` dialog-box--${variant}` : ''}`} role='dialog' aria-labelledby={titleId}>
+      {icon && (
+        <div className='dialog-icon' aria-hidden='true'>
+          <span className={`icon ${icon}`} />
+          {variant === 'success' && <span className='icon check_circle dialog-status' />}
+        </div>
+      )}
+      <h2 id={titleId} className='title'>
+        {title}
+      </h2>
+      <div className='body'>{body}</div>
+      <div className='buttons'>{buttons}</div>
+    </div>
+  );
   const $box = (
     <div className='dialog-box-container'>
       <div onclick={hide} className='dialog-box-overlay' />
-      <div className={`dialog-box${variant ? ` dialog-box--${variant}` : ''}`} role='dialog' aria-labelledby={titleId}>
-        {icon && (
-          <div className='dialog-icon' aria-hidden='true'>
-            <span className={`icon ${icon}`} />
-            {variant === 'success' && <span className='icon check_circle dialog-status' />}
-          </div>
-        )}
-        <h2 id={titleId} className='title'>
-          {title}
-        </h2>
-        <div className='body'>{body}</div>
-        <div className='buttons'>{buttons}</div>
-      </div>
+      {dialog}
     </div>
   );
+
+  refract(dialog);
 
   if (!keep) {
     Router.on('navigate', hide);

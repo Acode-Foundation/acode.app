@@ -1,12 +1,20 @@
+@use '../../mixins' as *;
+
 
 #home {
-  --home-text: #f1f2f4;
-  --home-muted: rgba(241, 242, 244, 0.64);
-  --home-faint: rgba(241, 242, 244, 0.4);
-  --home-line: rgba(255, 255, 255, 0.08);
-  --home-accent: #6ea8ff;
-  --home-surface: rgba(255, 255, 255, 0.035);
+  --home-text: var(--page-text);
+  --home-muted: var(--page-muted);
+  --home-faint: var(--page-faint);
+  --home-line: rgb(var(--ink) / 0.08);
+  --home-accent: var(--page-link);
   --home-max: 1120px;
+  // Never wider than the title bar.
+  --home-gutter: 24px;
+
+  @media (min-width: 960px) {
+    --home-gutter: var(--gutter);
+  }
+
   --home-display: 'Instrument Sans', 'Montserrat', sans-serif;
   --home-mono: 'JetBrains Mono', ui-monospace, monospace;
 
@@ -68,9 +76,6 @@
     position: absolute;
     inset: 0;
     z-index: 0;
-    background:
-      radial-gradient(80% 42% at 50% -8%, rgba(110, 168, 255, 0.16), transparent 58%),
-      radial-gradient(40% 28% at 80% 18%, rgba(51, 153, 255, 0.06), transparent 70%);
 
     &::after {
       content: '';
@@ -101,7 +106,7 @@
     width: calc(1.1cap * 543 / 409);
     flex: 0 0 auto;
     line-height: 0;
-    color: #3499fe;
+    color: var(--page-accent);
     transform: translateY(0.04em);
 
     svg {
@@ -113,7 +118,8 @@
   }
 
   .home-hero {
-    width: 100%;
+    // With its own padding of 24px.
+    width: calc(100% - 2 * var(--home-gutter) + 48px);
     max-width: var(--home-max);
     padding: clamp(4.5rem, 10vw, 7.5rem) 24px 2.25rem;
     text-align: center;
@@ -130,7 +136,7 @@
       word-spacing: 0.18em;
       line-height: 0.95;
       text-wrap: balance;
-      color: #fff;
+      color: var(--page-text);
       overflow: visible;
     }
 
@@ -155,7 +161,7 @@
     .home-btn-primary {
       height: 50px;
       padding: 0 24px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 10px 30px rgb(0 0 0 / calc(0.28 * var(--shade)));
     }
   }
 
@@ -192,7 +198,7 @@
     }
 
     &:hover {
-      color: #fff;
+      color: var(--page-text);
 
       .home-chevron {
         transform: translateY(2px);
@@ -208,7 +214,7 @@
   .home-btn {
     height: 46px;
     padding: 0 18px;
-    border-radius: 10px;
+    border-radius: var(--ui-radius-button);
     font-size: 0.95rem;
     font-weight: 600;
     letter-spacing: -0.01em;
@@ -232,17 +238,18 @@
   }
 
   .home-btn-primary {
-    background: #f4f6f8;
-    color: #111216;
+    background: var(--button-color);
+    box-shadow: var(--tint-shadow);
+    color: var(--button-text-color);
 
     &:hover {
-      background: #fff;
+      background: var(--button-hover-color);
     }
   }
 
   .home-demo {
     position: relative;
-    width: calc(100% - 48px);
+    width: calc(100% - 2 * var(--home-gutter));
     max-width: var(--home-max);
     aspect-ratio: 16 / 9;
     flex-shrink: 0;
@@ -259,7 +266,11 @@
       object-fit: contain;
       border: 1px solid var(--home-line);
       border-radius: 16px;
-      background: #050911;
+      background: var(--page-background);
+    }
+
+    &.is-playing video {
+      background: #09090a;
     }
 
     &__poster {
@@ -284,6 +295,11 @@
     }
 
     &__controls {
+      @include always-dark;
+      --home-text: var(--page-text);
+      --home-muted: var(--page-muted);
+      --home-line: var(--page-line);
+
       position: absolute;
       right: 12px;
       bottom: 12px;
@@ -292,7 +308,7 @@
       padding: 4px;
       border: 1px solid var(--home-line);
       border-radius: 10px;
-      background: rgba(17, 18, 22, 0.85);
+      background: rgba(18, 18, 19, 0.85);
       opacity: 0;
       pointer-events: none;
       transition: opacity 180ms ease;
@@ -317,7 +333,7 @@
         background: transparent;
         color: #fff;
 
-        &:hover { background: rgba(255, 255, 255, 0.12); }
+        &:hover { background: rgb(var(--ink) / 0.12); }
         &:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 2px; }
       }
 
@@ -344,9 +360,9 @@
       height: 46px;
       margin: 0;
       padding: 0 18px;
-      border: 1px solid rgba(17, 18, 22, 0.12);
+      border: 1px solid rgba(18, 18, 19, 0.12);
       border-radius: 10px;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+      box-shadow: 0 8px 28px rgb(0 0 0 / calc(0.24 * var(--shade)));
 
       &[hidden] {
         display: none;
@@ -403,13 +419,18 @@
     }
 
     &__buffering {
+      @include always-dark;
+      --home-text: var(--page-text);
+      --home-muted: var(--page-muted);
+      --home-line: var(--page-line);
+
       position: absolute;
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
       padding: 12px;
       border-radius: 10px;
-      background: rgba(17, 18, 22, 0.85);
+      background: rgba(18, 18, 19, 0.85);
       pointer-events: none;
 
       &[hidden] { display: none; }
@@ -463,6 +484,11 @@
     }
 
     &__error {
+      @include always-dark;
+      --home-text: var(--page-text);
+      --home-muted: var(--page-muted);
+      --home-line: var(--page-line);
+
       position: absolute;
       bottom: 12px;
       left: 12px;
@@ -470,7 +496,7 @@
       margin: 0;
       padding: 8px;
       border-radius: 8px;
-      background: rgba(5, 9, 17, 0.92);
+      background: rgba(9, 9, 10, 0.92);
       color: var(--home-muted);
       text-align: center;
 
@@ -546,9 +572,9 @@
       aspect-ratio: 720 / 1387;
       overflow: hidden;
       border-radius: 14px;
-      background: #0c0d11;
+      background: #0d0d0e;
       border: 1px solid var(--home-line);
-      box-shadow: 0 18px 56px rgba(8, 10, 16, 0.38);
+      box-shadow: 0 18px 56px rgb(0 0 0 / calc(0.38 * var(--shade)));
       touch-action: pan-y pinch-zoom;
 
       &:focus-within {
@@ -602,13 +628,13 @@
       flex-shrink: 0;
       border: 1px solid var(--home-line);
       border-radius: 50%;
-      background: var(--home-surface);
+      @include glass-control;
       transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 
       &:hover {
         color: var(--home-text);
-        border-color: rgba(255, 255, 255, 0.2);
-        background: rgba(255, 255, 255, 0.065);
+        border-color: rgb(var(--ink) / 0.2);
+        background: var(--control-hover);
         transform: scale(1.05);
       }
 
@@ -656,7 +682,7 @@
         width: 6px;
         height: 6px;
         border-radius: 10px;
-        background: rgba(241, 242, 244, 0.3);
+        background: rgb(var(--ink) / 0.3);
         transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
       }
 
@@ -712,6 +738,11 @@
     }
 
     &__viewer {
+      @include always-dark;
+      --home-text: var(--page-text);
+      --home-muted: var(--page-muted);
+      --home-line: var(--page-line);
+
       position: fixed;
       inset: 0;
       width: 100%;
@@ -723,7 +754,7 @@
       padding: 16px 24px;
       padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
       border: 0;
-      background: rgba(12, 14, 19, 0.97);
+      background: rgba(14, 14, 15, 0.97);
       color: var(--home-text);
       overscroll-behavior: contain;
 
@@ -734,7 +765,7 @@
       }
 
       &::backdrop {
-        background: rgba(8, 10, 16, 0.8);
+        background: rgba(10, 10, 11, 0.8);
       }
     }
 
@@ -825,7 +856,8 @@
   }
 
   .home-proof {
-    width: 100%;
+    // With its own padding of 24px.
+    width: calc(100% - 2 * var(--home-gutter) + 48px);
     max-width: var(--home-max);
     margin: 3rem auto 0;
     padding: 1.15rem 24px 0;
@@ -850,7 +882,7 @@
       height: 3px;
       margin: 0 16px;
       border-radius: 50%;
-      background: rgba(241, 242, 244, 0.28);
+      background: rgb(var(--ink) / 0.28);
     }
 
     span {
@@ -869,7 +901,7 @@
   }
 
   .home-features {
-    width: calc(100% - 48px);
+    width: calc(100% - 2 * var(--home-gutter));
     max-width: var(--home-max);
     margin-top: clamp(2.5rem, 5vw, 4rem);
   }
@@ -905,7 +937,7 @@
         letter-spacing: -0.045em;
         line-height: 1.08;
         text-wrap: balance;
-        color: #fff;
+        color: var(--page-text);
 
         span {
           display: block;
@@ -1069,7 +1101,7 @@
       font-weight: 500;
       letter-spacing: -0.04em;
       line-height: 1.12;
-      color: #fff;
+      color: var(--page-text);
     }
 
     > p {
@@ -1108,9 +1140,9 @@
         height: 40px;
         margin: 0 0 0 -10px;
         border-radius: 50%;
-        border: 2px solid #12141a;
+        border: 2px solid var(--page-background);
         overflow: hidden;
-        background: #1a1c22;
+        background: var(--solid);
         // Motion owns transform, shadow, and stacking during hover/focus/press.
         // Do not layer CSS transitions over its spring animations.
         touch-action: manipulation;
@@ -1146,7 +1178,7 @@
       }
 
       &:hover {
-        color: #fff;
+        color: var(--page-text);
       }
     }
   }
@@ -1172,7 +1204,7 @@
       font-size: clamp(1.35rem, 2.4vw, 1.7rem);
       font-weight: 500;
       letter-spacing: -0.03em;
-      color: #fff;
+      color: var(--page-text);
     }
 
     .see-all {
@@ -1192,7 +1224,8 @@
   }
 
   .featured-plugins {
-    width: 100%;
+    // With its own padding of 24px.
+    width: calc(100% - 2 * var(--home-gutter) + 48px);
     max-width: var(--home-max);
     margin-top: clamp(4.5rem, 10vw, 7rem);
     padding: 0 24px;
@@ -1208,7 +1241,7 @@
         font-size: clamp(1.6rem, 3vw, 2.2rem);
         font-weight: 500;
         letter-spacing: -0.04em;
-        color: #fff;
+        color: var(--page-text);
       }
 
       p {
@@ -1220,6 +1253,8 @@
       }
 
       .see-all {
+        @include glass-control;
+
         flex-shrink: 0;
         height: 40px;
         padding: 0 14px;
@@ -1231,8 +1266,8 @@
         white-space: nowrap;
 
         &:hover {
-          border-color: rgba(255, 255, 255, 0.18);
-          color: #fff;
+          border-color: rgb(var(--ink) / 0.18);
+          color: var(--page-text);
         }
       }
     }
@@ -1262,14 +1297,13 @@
         padding: 10px 12px;
         border: 1px solid var(--home-line);
         border-radius: 10px;
-        background: var(--home-surface);
+        @include glass-card;
         gap: 10px;
         text-align: left;
         transition: border-color 0.2s ease, background-color 0.2s ease;
 
         &:hover {
-          background: rgba(255, 255, 255, 0.05);
-          border-color: rgba(255, 255, 255, 0.16);
+          border-color: rgb(var(--ink) / 0.16);
         }
 
         img {
@@ -1301,7 +1335,7 @@
         font-size: 0.9rem;
         font-weight: 600;
         letter-spacing: -0.02em;
-        color: #fff;
+        color: var(--page-text);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -1326,7 +1360,8 @@
   }
 
   .sponsors-section {
-    width: 100%;
+    // With its own padding of 24px.
+    width: calc(100% - 2 * var(--home-gutter) + 48px);
     max-width: var(--home-max);
     margin-top: clamp(4rem, 9vw, 6rem);
     padding: 0 24px;
@@ -1361,7 +1396,7 @@
       display: flex;
       align-items: center;
       gap: 12px;
-      background: var(--home-surface);
+      @include glass-card;
       border: 1px solid var(--home-line);
       border-radius: 12px;
       padding: 14px 16px;
@@ -1379,7 +1414,6 @@
       }
 
       &:hover {
-        background: rgba(255, 255, 255, 0.05);
         border-color: rgba(245, 158, 11, 0.28);
         transform: translateY(-2px);
       }
@@ -1411,41 +1445,40 @@
         letter-spacing: 0.06em;
         padding: 2px 6px;
         border-radius: 0 12px 0 8px;
-        opacity: 0.85;
 
         &-titanium {
           background: rgba(249, 115, 22, 0.15);
-          color: #f97316;
+          color: var(--amber);
           border: 1px solid rgba(249, 115, 22, 0.25);
         }
 
         &-platinum {
-          background: rgba(167, 139, 250, 0.15);
-          color: #a78bfa;
-          border: 1px solid rgba(167, 139, 250, 0.25);
+          background: rgba(203, 213, 216, 0.15);
+          color: var(--page-muted);
+          border: 1px solid rgba(203, 213, 216, 0.25);
         }
 
         &-gold {
           background: rgba(245, 158, 11, 0.15);
-          color: #f59e0b;
+          color: var(--amber);
           border: 1px solid rgba(245, 158, 11, 0.25);
         }
 
         &-silver {
           background: rgba(156, 163, 175, 0.15);
-          color: #9ca3af;
+          color: var(--page-muted);
           border: 1px solid rgba(156, 163, 175, 0.25);
         }
 
         &-bronze {
           background: rgba(217, 119, 6, 0.15);
-          color: #d97706;
+          color: var(--amber);
           border: 1px solid rgba(217, 119, 6, 0.25);
         }
 
         &-crystal {
           background: rgba(94, 234, 212, 0.15);
-          color: #5eead4;
+          color: var(--crystal);
           border: 1px solid rgba(94, 234, 212, 0.25);
         }
       }
@@ -1456,7 +1489,7 @@
         border-radius: 10px;
         overflow: hidden;
         flex-shrink: 0;
-        background: rgba(255, 255, 255, 0.06);
+        background: rgb(var(--ink) / 0.06);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1480,7 +1513,7 @@
         .sponsor-name {
           font-size: 0.85rem;
           font-weight: 600;
-          color: rgba(255, 255, 255, 0.88);
+          color: var(--page-text);
           display: block;
           word-break: break-word;
         }
@@ -1497,7 +1530,8 @@
 
   .home-cta {
     scroll-margin-top: 80px;
-    width: 100%;
+    // With its own padding of 24px.
+    width: calc(100% - 2 * var(--home-gutter) + 48px);
     max-width: var(--home-max);
     margin-top: clamp(5rem, 12vw, 8rem);
     padding: 0 24px;
@@ -1510,7 +1544,7 @@
       font-size: clamp(2.2rem, 5vw, 3.6rem);
       font-weight: 500;
       letter-spacing: -0.05em;
-      color: #fff;
+      color: var(--page-text);
     }
 
     .home-brand-word {
@@ -1549,16 +1583,15 @@
     padding: 14px 16px;
     border: 1px solid var(--home-line);
     border-radius: 14px;
-    background: var(--home-surface);
+    @include glass-card;
     color: var(--home-text);
     transition: border-color 0.2s ease, background-color 0.2s ease;
 
     &[href]:hover {
-      border-color: rgba(255, 255, 255, 0.16);
-      background: rgba(255, 255, 255, 0.055);
+      border-color: rgb(var(--ink) / 0.16);
 
       .home-chevron {
-        color: #fff;
+        color: var(--page-text);
       }
     }
 
@@ -1579,7 +1612,7 @@
       height: 42px;
       flex-shrink: 0;
       border-radius: 11px;
-      background: rgba(255, 255, 255, 0.06);
+      background: rgb(var(--ink) / 0.06);
       font-size: 1.2rem;
 
       .icon::before {

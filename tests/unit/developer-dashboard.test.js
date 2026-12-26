@@ -114,6 +114,8 @@ describe('getDeveloperDashboard', () => {
       ['a', 5, 4],
       ['b', 1, 0],
     ]);
+    expect(result.history.daily).toHaveLength(90);
+    expect(result.history.daily.reduce((sum, d) => sum + d.count, 0)).toBe(10);
     expect(result.daily).toHaveLength(DAILY_RANGE);
     expect(result.daily.at(-1)).toEqual({ date: '2026-10-20', count: 3 });
     expect(result.daily.find((d) => d.date === '2026-10-01').count).toBe(2);

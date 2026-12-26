@@ -1,169 +1,13 @@
-// The admin panel on phones and small tablets. The side menu starts at 960px, see style.scss.
-$bar-height: 60px;
+@use '../../mixins' as *;
+
+// The admin panel on phones and small tablets. For its menu see components/sideTabs.
 
 #admin {
-  .mobile-nav,
-  .mobile-nav-backdrop {
-    display: none;
-  }
-
-  @media (max-width: 959.98px) {
-    padding-bottom: calc(#{$bar-height} + 16px + env(safe-area-inset-bottom));
-
-    > .admin-tabs > .tabs-content {
-      margin-top: 0;
-    }
-
-    .mobile-nav {
-      position: fixed;
-      inset: auto 0 0;
-      z-index: 9;
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      padding: 0 max(4px, calc((100% - 560px) / 2)) env(safe-area-inset-bottom);
-      background: #121319;
-      border-top: 1px solid var(--page-line);
-
-      button {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 5px;
-        width: 100%;
-        max-width: none;
-        height: $bar-height;
-        margin: 0;
-        padding: 0;
-        border-radius: 0;
-        background: none;
-        color: var(--page-muted);
-        font-size: 0.7rem;
-        font-weight: 500;
-        -webkit-tap-highlight-color: transparent;
-
-        .icon {
-          font-size: 1.3rem;
-          line-height: 1;
-        }
-
-        &[aria-current],
-        &[aria-expanded='true'] {
-          color: #7cc0ff;
-        }
-
-        &:focus-visible {
-          outline: 2px solid var(--page-accent);
-          outline-offset: -4px;
-        }
-      }
-
-      .tab-badge {
-        position: absolute;
-        top: 6px;
-        left: calc(50% + 6px);
-        min-width: 16px;
-        padding: 0 4px;
-        box-sizing: border-box;
-        border-radius: 8px;
-        background: #fbb315;
-        color: #0b0b0b;
-        font-size: 0.65rem;
-        font-weight: 700;
-        line-height: 16px;
-      }
-    }
+  @include nav-narrow {
+    padding-bottom: calc(var(--nav-bottom) + 6px);
 
     table.info th .custom-input {
       min-width: 110px;
-    }
-
-    .mobile-nav-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 7;
-      display: block;
-      background: rgba(0, 0, 0, 0.6);
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 0.2s ease, visibility 0.2s;
-    }
-
-    // The tab list is the menu sheet.
-    > .admin-tabs > .tabs-nav {
-      position: fixed;
-      inset: auto 0 calc(#{$bar-height} + env(safe-area-inset-bottom));
-      z-index: 8;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 4px;
-      max-width: 560px;
-      max-height: calc(100dvh - 150px);
-      margin: 0 auto;
-      padding: 8px 12px 14px;
-      box-sizing: border-box;
-      overflow: hidden auto;
-      overscroll-behavior: contain;
-      background: #1a1c22;
-      border-width: 1px 0 0;
-      border-radius: 18px 18px 0 0;
-      visibility: hidden;
-      transform: translateY(100%);
-      transition: transform 0.22s ease, visibility 0.22s;
-
-      .tabs-group {
-        display: block;
-        grid-column: 1 / -1;
-        padding: 10px 12px 2px;
-        color: var(--page-muted);
-        font-size: 0.72rem;
-        font-weight: 600;
-      }
-
-      .tabs-indicator {
-        display: none;
-      }
-
-      .tab-btn {
-        justify-content: flex-start;
-        gap: 10px;
-        max-width: none;
-        height: 44px;
-        padding: 0 12px;
-        border-radius: 10px;
-        color: rgba(241, 242, 244, 0.8);
-        font-size: 0.9rem;
-
-        .icon {
-          display: inline-block;
-          flex: 0 0 18px;
-        }
-
-        &.active {
-          background: rgba(52, 153, 254, 0.18);
-          color: #fff;
-        }
-      }
-    }
-
-    &.menu-open {
-      .mobile-nav-backdrop {
-        opacity: 1;
-        visibility: visible;
-      }
-
-      > .admin-tabs > .tabs-nav {
-        visibility: visible;
-        transform: none;
-      }
-    }
-  }
-
-  @media (max-width: 959.98px) and (prefers-reduced-motion: reduce) {
-    .mobile-nav-backdrop,
-    > .admin-tabs > .tabs-nav {
-      transition: none;
     }
   }
 
@@ -232,9 +76,7 @@ $bar-height: 60px;
         gap: 4px 12px;
         margin-bottom: 10px;
         padding: 12px 14px;
-        background: var(--page-surface);
-        border: 1px solid var(--page-line);
-        border-radius: var(--ui-radius);
+        @include card;
 
         &.active-row {
           border-color: var(--page-accent);
@@ -313,12 +155,8 @@ $bar-height: 60px;
         font-size: 0.92rem;
 
         a {
+          width: auto;
           line-height: 1.5;
-
-          span {
-            color: var(--page-muted);
-            font-size: 0.82rem;
-          }
         }
       }
 
@@ -349,6 +187,7 @@ $bar-height: 60px;
       td:nth-child(6) {
         grid-area: actions;
         align-self: start;
+        justify-self: end;
         margin: -6px -8px 0 0;
         white-space: nowrap;
       }
@@ -501,7 +340,7 @@ $bar-height: 60px;
 
       thead tr {
         border-top: 0;
-        background: rgba(255, 255, 255, 0.04);
+        background: rgb(var(--ink) / 0.04);
       }
 
       :is(th, td) {
