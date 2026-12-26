@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformFromAstSync, transformSync, types } from '@babel/core';
 import tag from 'html-tag-js';
+import { sponsorInitials } from '../../client/lib/sponsors';
 import { safeSponsorWebsite } from '../../shared/sponsorWebsite';
 
 const [profile, ...cards] = [
@@ -27,7 +28,7 @@ const [profile, ...cards] = [
     babelrc: false,
     plugins: ['html-tag-js/jsx/jsx-to-tag.js'],
   });
-  return [`${page} ${component}`, vm.runInNewContext(`${code}\n${component}`, { tag, safeSponsorWebsite })];
+  return [`${page} ${component}`, vm.runInNewContext(`${code}\n${component}`, { tag, safeSponsorWebsite, sponsorInitials })];
 });
 
 it.each([

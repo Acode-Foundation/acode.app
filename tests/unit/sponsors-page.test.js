@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformSync } from '@babel/core';
 import tag from 'html-tag-js';
+import { sponsorInitials } from '../../client/lib/sponsors';
 import { TIER_ORDER } from '../../shared/sponsorTiers';
 import * as website from '../../shared/sponsorWebsite';
 
@@ -17,7 +18,10 @@ const tiers = Object.fromEntries(TIER_ORDER.map((tier) => [tier, { label: tier[0
 async function render(sponsors) {
   const dependencies = {
     './style.scss': {},
-    'lib/sponsors': { fetchSponsorMix: async () => sponsors.map((sponsor, id) => ({ id, name: `Sponsor ${id}`, expired: false, ...sponsor })) },
+    'lib/sponsors': {
+      sponsorInitials,
+      fetchSponsorMix: async () => sponsors.map((sponsor, id) => ({ id, name: `Sponsor ${id}`, expired: false, ...sponsor })),
+    },
     'lib/sponsorTiers': { __esModule: true, default: async () => ({ tiers, symbol: '$' }), TIER_ORDER },
     '../../../shared/sponsorWebsite': website,
   };
@@ -27,20 +31,14 @@ async function render(sponsors) {
 }
 
 const texts = (page, selector) => [...page.querySelectorAll(selector)].map((node) => node.textContent.trim());
-const openTiers = (page) => [...page.querySelectorAll('.open-tiers a')].map((link) => link.getAttribute('href').split('tier=')[1]);
+const offered = (page) => [...page.querySelectorAll('.tiers a')].map((link) => link.getAttribute('href').split('tier=')[1]);
 
-it('gives only tiers with an active sponsor a section and links to the others', async () => {
+it('gives only tiers with an active sponsor a section, and always offers all tiers', async () => {
   const page = await render([{ tier: 'gold' }, { tier: 'crystal' }, { tier: 'crystal' }, { tier: 'titanium', expired: true }]);
   expect(texts(page, '.sponsor-group h2')).toEqual(['Gold', 'Crystal', 'Previous sponsors']);
-  expect(openTiers(page)).toEqual(['titanium', 'platinum', 'silver', 'bronze']);
-  expect(texts(page, '.open-tier-price')[0]).toBe('$1,000');
+  expect(offered(page)).toEqual(TIER_ORDER);
+  expect(texts(page, '.tier-price')[0]).toBe('$1,000');
   expect(texts(page, '.is-previous p')).toEqual(['Titanium']);
-});
-
-it('shows no list of open tiers once every tier has a sponsor', async () => {
-  const page = await render(TIER_ORDER.map((tier) => ({ tier })));
-  expect(page.querySelector('.open-tiers')).toBeNull();
-  expect(page.querySelector('.btn-become-sponsor')).not.toBeNull();
 });
 
 // Inviting, without pointing out that sponsors are missing.
@@ -52,7 +50,7 @@ it.each([
   expect(texts(page, '.page-head p')).toEqual(['Support Acode and see your name here.']);
   expect(page.textContent).not.toMatch(/\b(no|nobody|yet)\b/i);
   expect(page.querySelectorAll('.sponsor-group')).toHaveLength(groups);
-  expect(openTiers(page)).toEqual(TIER_ORDER);
+  expect(offered(page)).toEqual(TIER_ORDER);
 });
 
 it('shows only what a tier includes, and never an unsafe link', async () => {

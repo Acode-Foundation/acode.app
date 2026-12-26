@@ -14,6 +14,7 @@ export { FALLBACK, TIER_ORDER };
 export default async function getSponsorTiers() {
   try {
     const res = await fetch('/api/razorpay/sponsor-prices');
+    if (!res.ok) throw new Error(`Server returned ${res.status}`);
     const data = await res.json();
     return { tiers: data.tiers, currency: data.currency, symbol: data.symbol };
   } catch {

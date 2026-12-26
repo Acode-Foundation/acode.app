@@ -25,6 +25,7 @@ it.each([
   ['plugin stats', module.exports.pluginStatsLimiter, 600],
   ['OG images', module.exports.ogImageLimiter, 600],
   ['sponsor registration', module.exports.sponsorRegisterLimiter, 20],
+  ['sponsor verification', module.exports.sponsorVerifyLimiter, 60],
   ['Pro events', module.exports.proEventLimiter, 120],
 ])('limits %s requests without session lookups or header-based bypasses', async (_label, limiter, limit) => {
   const downstream = vi.fn();
@@ -122,4 +123,31 @@ it('keeps serving promotions past the request limit, without counting them', asy
   };
   for (let i = 0; i < 600; i++) expect(await send()).toBe(false);
   expect(await send()).toBe(true);
+});
+
+it('limits attempts to sponsor in a quarter of an hour and in a day', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const send = async () => {
+    for (const limiter of module.exports.sponsorOrderLimiter) {
+      const res = { setHeader: vi.fn(), append: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+      const next = vi.fn();
+      await limiter({ ip: '203.0.113.70', method: 'POST', headers: {}, path: '/' }, res, next);
+      if (!next.mock.calls.length) return false;
+    }
+    return true;
+  };
+  const allowed = async (attempts) => {
+    let count = 0;
+    for (let i = 0; i < attempts; i++) count += Number(await send());
+    return count;
+  };
+  const quarters = [];
+  for (let i = 0; i < 4; i++) {
+    quarters.push(await allowed(25));
+    vi.advanceTimersByTime(15 * 60 * 1000);
+  }
+  expect(quarters).toEqual([20, 20, 20, 0]);
+  vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+  expect(await allowed(1)).toBe(1);
+  vi.useRealTimers();
 });

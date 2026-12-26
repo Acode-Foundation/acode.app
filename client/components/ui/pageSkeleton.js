@@ -42,13 +42,10 @@ const LAYOUTS = [
         at(14, grid(2, [4, 1], [200, 173])),
         at(36, line('120px', 21)),
         at(14, grid(4, [5, 2], [73, 73])),
-        at(36, block([155, 330])),
+        at(36, block([196, 366])),
       ),
   ],
-  [
-    /^\/become-sponsor\/?$/,
-    () => wide(head('becomeSponsor'), grid(3, [3, 1], [187, 100]), at(60, line('160px', 25)), at(20, grid(6, [3, 1], [278, 258]))),
-  ],
+  [/^\/become-sponsor\/?$/, () => wide(head('becomeSponsor'), line('174px', 21), at(12, grid(6, [6, 2], 69)), at(20, grid(2, [2, 1], [407, 395])))],
   [
     /^\/faqs\/?$/,
     () =>

@@ -43,10 +43,15 @@
       gap: 16px;
     }
 
+    &:has(.sponsor-card-titanium) {
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    }
+
     @media (max-width: 600px) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
 
-      &.with-logos {
+      &.with-logos,
+      &:has(.sponsor-card-titanium) {
         grid-template-columns: 1fr;
         gap: 12px;
       }
@@ -122,29 +127,37 @@
     padding: 24px 18px;
   }
 
-  // The higher the tier, the larger the logo.
+  // The higher the tier, the larger the logo. Wide ones keep their shape and are never cropped.
   .sponsor-logo {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 64px;
-    height: 64px;
+    width: var(--logo, 64px);
+    height: var(--logo, 64px);
     margin-bottom: 10px;
     border-radius: 14px;
     background: rgb(var(--ink) / 0.06);
     font-size: 1.3rem;
     font-weight: 600;
-    object-fit: cover;
   }
 
-  .sponsor-card-platinum .sponsor-logo {
-    width: 80px;
-    height: 80px;
+  img.sponsor-logo {
+    width: auto;
+    max-width: 100%;
+    background: none;
+    object-fit: contain;
   }
 
-  .sponsor-card-titanium .sponsor-logo {
-    width: 100px;
-    height: 100px;
+  .sponsor-card-platinum {
+    --logo: 88px;
+  }
+
+  .sponsor-card-titanium {
+    --logo: 128px;
+
+    .sponsor-name {
+      font-size: 1.2rem;
+    }
   }
 
   .sponsor-cta {
@@ -157,91 +170,35 @@
     }
   }
 
-  .sponsor-cta-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px 32px;
+  // The same tiles as on the form they open.
+  .tiers {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
 
-    .card-head {
-      margin: 0;
+    @media (max-width: 860px) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     @media (max-width: 600px) {
-      flex-direction: column;
-      align-items: stretch;
-    }
-  }
-
-  .btn-become-sponsor {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    margin: 0;
-    padding: 12px 16px 12px 20px;
-    border-radius: var(--ui-radius-button);
-    background: var(--button-color);
-    box-shadow: var(--tint-shadow);
-    color: var(--button-text-color);
-    font-size: 0.95rem;
-    font-weight: 600;
-    text-decoration: none;
-
-    &:hover {
-      background: var(--button-hover-color);
-    }
-  }
-
-  .open-tiers {
-    margin-top: 20px;
-    padding-top: 18px;
-    border-top: 1px solid var(--page-line);
-
-    h3 {
-      margin: 0 0 12px;
-      color: var(--page-muted);
-      font-size: 0.84rem;
-      font-weight: 400;
-      text-align: left;
-    }
-
-    ul {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    li {
-      flex: 1 1 auto;
-      max-width: 260px;
-
-      @media (max-width: 600px) {
-        flex-basis: 100%;
-        max-width: none;
-      }
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     a {
       @include glass-control;
       @include focus;
 
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      white-space: nowrap;
-      min-height: 44px;
+      display: grid;
+      gap: 4px;
       box-sizing: border-box;
       margin: 0;
-      padding: 0 14px;
+      padding: 12px 14px;
       border: 1px solid var(--page-line);
       border-radius: var(--ui-radius-button);
       color: var(--page-text);
-      font-size: 0.9rem;
       text-decoration: none;
 
       &:hover {
@@ -249,9 +206,17 @@
       }
     }
 
-    .open-tier-price {
-      margin-left: auto;
+    .tier-name {
+      display: flex;
+      align-items: center;
+      gap: 8px;
       color: var(--page-muted);
+      font-size: 0.88rem;
+    }
+
+    .tier-price {
+      font-size: 1.05rem;
+      font-weight: 600;
       font-variant-numeric: tabular-nums;
     }
   }
