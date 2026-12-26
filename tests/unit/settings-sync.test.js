@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import cookieParser from 'cookie-parser';
@@ -109,7 +110,7 @@ describe('access', () => {
     expect((await request('GET')).body.revision).toBe(revision);
     worker.db.prepare('UPDATE user SET acode_pro = 0 WHERE id = ?').run(PRO);
     expect((await request('DELETE')).status).toBe(204);
-    expect(count('user_settings')).toBe(0);
+    expect(worker.db.prepare('SELECT content FROM user_settings').pluck().all()).toEqual([null]);
   });
 
   it('keeps accounts apart', async () => {
@@ -175,12 +176,41 @@ describe('sync', () => {
     }
   });
 
-  it('does not reuse revisions after a deletion', async () => {
+  it('does not repeat revisions after a deletion, even if the clock goes back', async () => {
     const { revision } = (await save(0, { tabSize: 4 })).body;
+    vi.spyOn(Date, 'now').mockReturnValue(revision - MINUTE);
     await request('DELETE');
-    expect((await request('GET', `?revision=${revision}`)).body).toEqual({ revision: 0, data: null });
-    await new Promise((resolve) => setTimeout(resolve, 2));
-    expect((await save(0, { tabSize: 2 })).body.revision).toBeGreaterThan(revision);
+    const deleted = (await request('GET', `?revision=${revision}`)).body;
+    expect(deleted).toEqual({ revision: revision + 1, data: null });
+    await request('DELETE');
+    expect((await request('GET')).body).toEqual(deleted);
+
+    for (const outdated of [0, revision]) {
+      const { status, body } = await save(outdated, { tabSize: 8 });
+      expect(status).toBe(409);
+      expect(body).toMatchObject(deleted);
+    }
+    expect((await save(deleted.revision, { tabSize: 2 })).body.revision).toBe(revision + 2);
+    expect((await request('GET')).body.data.settings).toEqual({ tabSize: 2 });
+    expect((await request('GET', '/history')).body.versions).toEqual([]);
+  });
+
+  it('saves nothing for an account that is deleted while its upload arrives', async () => {
+    const body = JSON.stringify(upload({ tabSize: 4 }));
+    const { status } = await new Promise((resolve, reject) => {
+      const upload = http.request(url, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-auth-token': 'pro' } }, (res) => {
+        res.resume();
+        resolve({ status: res.statusCode });
+      });
+      upload.on('error', reject);
+      upload.write(body.slice(0, 10));
+      setTimeout(async () => {
+        await worker.load('entities/user.js').delete(['id', PRO]);
+        upload.end(body.slice(10));
+      }, 100);
+    });
+    expect(status).toBe(403);
+    expect(count('user_settings')).toBe(0);
   });
 });
 
@@ -297,7 +327,7 @@ function startWorker() {
   Object.assign(process.env, { ADMIN_EMAIL: 'admin@example.com', ADMIN_NAME: 'Admin', ADMIN_PASSWORD: 'password' });
   const { db, load } = loadWithDb(dbFile);
   load('entities/user.js');
-  load('entities/login.js');
+  for (const name of ['login', 'appAuthCode', 'otp', 'paymentMethod', 'sponsor']) load(`entities/${name}.js`);
   return { db, load };
 }
 

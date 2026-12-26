@@ -8,7 +8,7 @@ Keeps a copy of a Pro user's Acode settings and key bindings on their account. T
 
 Each row names its dictionary. **Never change or remove a dictionary file**, or the settings stored with it can't be read. When the defaults have moved on, add the next number and raise `CURRENT_DICTIONARY` in `server/lib/settingsCodec.js`; rows move over when they are next written. An outdated dictionary only costs some bytes.
 
-- `user_settings`: the current document, one row per user
+- `user_settings`: the current document, one row per user. After a deletion only its revision stays, so that revisions never repeat
 - `user_settings_history`: up to 20 earlier versions. A version is kept if it was current for at least 10 minutes, so the steps of one change don't push out older versions
 
 Deleting an account deletes both. Losing Pro deletes nothing, it only stops the sync.
@@ -25,9 +25,9 @@ All requests need the session of the app (`x-auth-token`) and, except for `DELET
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/settings-sync?revision=<known>` | `{ revision, data }`, or `{ revision, unchanged: true }` if the known revision is current. Nothing stored: `{ revision: 0, data: null }` |
+| `GET /api/settings-sync?revision=<known>` | `{ revision, data }`, or `{ revision, unchanged: true }` if the known revision is current. `data` is `null` if nothing is stored, with revision `0` if nothing ever was |
 | `PATCH /api/settings-sync` | `{ revision }`, or `409` with `{ error, revision, data }` |
-| `DELETE /api/settings-sync` | `204`. Also deletes the earlier versions |
+| `DELETE /api/settings-sync` | `204`. Also deletes the earlier versions. Counts as a new revision, so that a device with the old settings gets a `409` |
 | `GET /api/settings-sync/history` | `{ versions: [{ revision, savedAt }] }`, newest first |
 | `GET /api/settings-sync/history/<revision>` | `{ revision, data }` |
 
@@ -49,7 +49,7 @@ All requests need the session of the app (`x-auth-token`) and, except for `DELET
 2. At start, `GET` with the known revision.
 3. When settings change, collect the changes for a few seconds and `PATCH` the keys that differ from the base.
 4. On new data or `409`, merge by key: take the server's value for keys that didn't change locally, keep the local value for those that did, and send these again with the new revision.
-5. Revision `0` for a known base means that the copy was deleted on another device: stop syncing instead of uploading it again.
+5. `data: null` for a known base means that the copy was deleted on another device: stop syncing instead of uploading it again.
 6. On `413`, show the setting named by `key`. Everything saved before stays.
 7. To go back to an earlier version, load it, apply it locally and let step 3 send the difference.
 

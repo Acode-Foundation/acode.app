@@ -5,8 +5,8 @@ const { applyChanges, checkSize, checkStoredSize } = require('./settingsDocument
 
 /**
  * @typedef {object} SyncedSettings
- * @property {number} revision 0 if nothing is stored
- * @property {object | null} data
+ * @property {number} revision 0 if nothing was ever stored
+ * @property {object | null} data null if nothing is stored now
  */
 
 /** @returns {SyncedSettings} */
@@ -51,7 +51,8 @@ function readVersion(userId, revision) {
 }
 
 function expand(stored) {
-  return stored ? { revision: stored.revision, data: JSON.parse(decode(stored)) } : { revision: 0, data: null };
+  if (!stored) return { revision: 0, data: null };
+  return { revision: stored.revision, data: stored.content && JSON.parse(decode(stored)) };
 }
 
 module.exports = { read, write, listVersions, readVersion };

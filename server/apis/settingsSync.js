@@ -3,11 +3,11 @@ const UserSettings = require('../entities/userSettings');
 const { resume } = require('../lib/failedRequests');
 const { getLoggedInUser } = require('../lib/helpers');
 const { settingsSyncLimiter } = require('../lib/rateLimits');
-const { LIMITS, SettingsError } = require('../lib/settingsDocument');
+const { LIMITS, NotProError, SettingsError } = require('../lib/settingsDocument');
 const { listVersions, read, readVersion, write } = require('../lib/settingsSync');
 
 const route = express.Router();
-// main.js leaves this path to this parser, so that a body is only read from accounts that may sync. The first upload
+// main.js mounts this before its own parsers, so that a body is only read from accounts that may sync. The first upload
 // has the whole document, with some room for the rest of the request.
 const parseBody = express.json({ limit: LIMITS.bytes + 16 * 1024 });
 
@@ -25,8 +25,8 @@ route.delete('/', (req, res) => {
   res.sendStatus(204);
 });
 
-route.use((req, res, next) => {
-  if (!req.user.acode_pro) return res.status(403).send({ error: 'Settings sync needs Acode Pro on your account.' });
+route.use((req, _res, next) => {
+  if (!req.user.acode_pro) throw new NotProError();
   next();
 });
 

@@ -29,6 +29,12 @@ class SettingsError extends Error {
   }
 }
 
+class NotProError extends SettingsError {
+  constructor() {
+    super(403, 'Settings sync needs Acode Pro on your account.');
+  }
+}
+
 /**
  * Throws a `SettingsError` if the changes can't be applied. Settings that aren't mentioned always stay.
  * @param {object | null} document
@@ -115,4 +121,4 @@ function isObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-module.exports = { applyChanges, checkSize, checkStoredSize, SettingsError, LIMITS, SECTIONS };
+module.exports = { applyChanges, checkSize, checkStoredSize, SettingsError, NotProError, LIMITS, SECTIONS };
