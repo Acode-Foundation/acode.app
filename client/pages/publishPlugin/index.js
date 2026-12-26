@@ -231,7 +231,9 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
         const zip = await new JSZip().loadAsync(reader.result).catch(() => {
           throw new Error('This file is not a valid zip. Please select your plugin as a .zip file.');
         });
-        const manifest = JSON.parse(await zip.file('plugin.json').async('string'));
+        const manifestFile = zip.file('plugin.json');
+        if (!manifestFile) throw new Error('Missing plugin.json file in the zip.');
+        const manifest = JSON.parse(await manifestFile.async('string'));
         const iconFileFromManifest = manifest?.icon || 'icon.png';
         const icon = await zip.file(iconFileFromManifest)?.async('base64');
 
