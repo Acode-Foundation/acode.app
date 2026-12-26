@@ -30,6 +30,7 @@ export default async function BecomeSponsor({ tier: preselected } = {}) {
   // The chosen one, or the one before a sign-in or a reload.
   let tier = [preselected, draft.tier, DEFAULT_TIER].find((key) => key && Object.hasOwn(tiers, key));
   let logo = null;
+  let logoUrl = '';
 
   const tierNameRef = Ref();
   const benefitsRef = Ref();
@@ -282,13 +283,10 @@ export default async function BecomeSponsor({ tier: preselected } = {}) {
 
   /** @param {Blob | null} blob */
   function showLogo(blob, name = 'Add your logo (optional)') {
-    const old = logoImageRef.el.querySelector('img');
-    if (old) {
-      URL.revokeObjectURL(old.src);
-      old.remove();
-    }
+    URL.revokeObjectURL(logoUrl);
     logo = blob;
-    if (blob) logoImageRef.el.append(<img src={URL.createObjectURL(blob)} alt='' />);
+    logoUrl = blob ? URL.createObjectURL(blob) : '';
+    logoImageRef.el.style.backgroundImage = blob ? `url(${logoUrl})` : '';
     logoRef.el.classList.toggle('has-logo', Boolean(blob));
     logoNameRef.el.textContent = name;
   }
