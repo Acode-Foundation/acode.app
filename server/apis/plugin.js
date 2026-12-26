@@ -1937,6 +1937,15 @@ router.delete('/:id', pluginAdminLimiter, async (req, res) => {
 /** The uploaded file itself is wrong, so the uploader gets the reason with a 400. */
 class InvalidPluginZipError extends Error {}
 
+/** A zip can open and still have damaged contents, which only shows when a file in it is read. */
+async function readZipEntry(entry, type) {
+  try {
+    return await entry.async(type);
+  } catch {
+    throw new InvalidPluginZipError(`This zip is damaged: ${entry.name} could not be read. Please create the zip again and upload it.`);
+  }
+}
+
 async function exploreZip(file) {
   // Create a new JSZip instance for each request to avoid caching issues
   const zip = new JSZip();
@@ -1950,7 +1959,7 @@ async function exploreZip(file) {
   if (!pluginJsonFile) {
     throw new InvalidPluginZipError('Missing plugin.json file in the zip.');
   }
-  const pluginJsonText = await pluginJsonFile.async('string');
+  const pluginJsonText = await readZipEntry(pluginJsonFile, 'string');
   let pluginJson;
   try {
     pluginJson = JSON.parse(pluginJsonText);
@@ -1962,12 +1971,12 @@ async function exploreZip(file) {
   const iconFile = zip.file(iconPath);
   let icon = null;
   if (iconFile) {
-    icon = await iconFile?.async('base64');
+    icon = await readZipEntry(iconFile, 'base64');
   } else if (iconPath !== 'icon.png') {
     // If custom path failed, try the default path
     const defaultIconFile = zip.file('icon.png');
     if (defaultIconFile) {
-      icon = await defaultIconFile.async('base64');
+      icon = await readZipEntry(defaultIconFile, 'base64');
     }
   }
 
@@ -1980,7 +1989,7 @@ async function exploreZip(file) {
 
   let readme = null;
   if (readmeFile) {
-    const readmeContent = await readmeFile.async('string');
+    const readmeContent = await readZipEntry(readmeFile, 'string');
     readme = readmeContent?.trim?.();
   }
 
@@ -1993,7 +2002,7 @@ async function exploreZip(file) {
 
   let changelogs = null;
   if (changelogsFile) {
-    const changelogsContent = await changelogsFile.async('string');
+    const changelogsContent = await readZipEntry(changelogsFile, 'string');
     changelogs = changelogsContent?.trim?.();
   }
 
