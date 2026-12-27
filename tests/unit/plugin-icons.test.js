@@ -70,6 +70,46 @@ it('keeps a photo upright that is stored lying on its side', async () => {
   expect(await sharp(body).metadata()).toMatchObject({ width: 48, height: 96 });
 });
 
+it('makes few icons at once, and sends the original while too many wait', async () => {
+  const names = Array.from({ length: 230 }, (_, index) => `many${index}`);
+  for (const name of names) fs.copyFileSync(file('large'), file(name));
+  const read = fs.promises.readFile;
+  let running = 0;
+  let most = 0;
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const reads = vi.spyOn(fs.promises, 'readFile').mockImplementation(async (name) => {
+    most = Math.max(most, ++running);
+    await held;
+    const content = await read(name);
+    running--;
+    return content;
+  });
+  const types = [];
+  const send = (name) =>
+    new Promise((resolve, reject) => {
+      const done = (type) => {
+        types.push(type);
+        resolve(type);
+      };
+      const res = { set: () => res, type: () => res, send: () => done('small'), sendFile: () => done('original') };
+      sendPluginIcon({ query: { size: '96' } }, res, file(name)).catch(reject);
+    });
+  const all = names.map(send);
+  // Two are made and 200 wait.
+  await vi.waitFor(() => expect(types).toHaveLength(28));
+  expect(types).not.toContain('small');
+  release();
+  const sent = await Promise.all(all);
+  expect(sent.filter((type) => type === 'small')).toHaveLength(202);
+  expect(most).toBe(2);
+  // Those are not remembered as better, and the places are free again.
+  expect(await send(names[sent.indexOf('original')])).toBe('small');
+  reads.mockRestore();
+});
+
 it('has a limit that long lists of icons stay far below', async () => {
   const { response } = await get('large?size=96');
   expect(response.headers.get('ratelimit-policy')).toContain('q=3000; w=60');

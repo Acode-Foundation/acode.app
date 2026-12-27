@@ -1,9 +1,13 @@
 import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { transformAsync } from '@babel/core';
 import Handlebars from 'handlebars';
-import { JSDOM } from 'jsdom';
+import { JSDOM, VirtualConsole } from 'jsdom';
+import MiniCssExtractPlugin from 'mini-css-extract-plugin';
+import webpack from 'webpack';
 import { safeAccountRedirect } from '../../client/lib/appSource';
 import { isAccountRoute, isAdFreeRoute, isAdminRoute, isPromotionFreeRoute } from '../../shared/adPolicy';
 import landingPages from '../../shared/landingPages.json';
@@ -63,6 +67,39 @@ function loadMain(dependencies, globals) {
       ...globals,
     },
   );
+}
+
+/** The site with a page that is loaded like this. `open` goes there. */
+async function contactPage({ load, fetch, blocked = false }) {
+  const document = new EventTarget();
+  const window = { location: { pathname: '/contact', reload: vi.fn() } };
+  const main = {};
+  const routes = new Map();
+  const stored = new Map();
+  const getItem = (key) => {
+    if (blocked) throw new Error('Blocked');
+    return stored.get(key) ?? null;
+  };
+  const hideLoading = vi.fn();
+  await loadMain(
+    {
+      'lib/helpers': { getLoggedInUser: vi.fn().mockResolvedValue(null), showLoading: vi.fn(), hideLoading },
+      'lib/Router': { add: (path, handler) => routes.set(path, handler), listen: vi.fn(), on: vi.fn() },
+      'lib/pageMetadata': { applyRouteMetadata: vi.fn() },
+      './main.view': { __esModule: true, default: () => main, updateAccountButton: vi.fn(), addProButton: vi.fn() },
+      './pages/contactUs': load,
+    },
+    {
+      document,
+      window,
+      fetch,
+      sessionStorage: { getItem, setItem: (key, value) => stored.set(key, String(value)) },
+      app: { querySelector: () => null, get: () => main, addEventListener: vi.fn() },
+      tag: (type, props, children) => (typeof type === 'function' ? type(props) : children.join('')),
+    },
+  );
+  document.dispatchEvent(new Event('DOMContentLoaded'));
+  return { open: () => routes.get('/contact')(), window, main, hideLoading };
 }
 
 describe('page startup', () => {
@@ -177,44 +214,67 @@ describe('page startup', () => {
       if (!status) throw new TypeError('Failed to fetch');
       return { status };
     });
-    const document = new EventTarget();
-    const window = { location: { pathname: '/contact', reload: vi.fn() } };
-    const main = {};
-    const routes = new Map();
-    const stored = new Map();
-    const getItem = (key) => {
-      if (blocked) throw new Error('Blocked');
-      return stored.get(key) ?? null;
+    const load = () => {
+      throw Object.assign(new Error('Failed'), { name: 'ChunkLoadError', request, ...error });
     };
-    const hideLoading = vi.fn();
-    await loadMain(
-      {
-        'lib/helpers': { getLoggedInUser: vi.fn().mockResolvedValue(null), showLoading: vi.fn(), hideLoading },
-        'lib/Router': { add: (path, handler) => routes.set(path, handler), listen: vi.fn(), on: vi.fn() },
-        'lib/pageMetadata': { applyRouteMetadata: vi.fn() },
-        './main.view': { __esModule: true, default: () => main, updateAccountButton: vi.fn(), addProButton: vi.fn() },
-        './pages/contactUs': () => {
-          throw Object.assign(new Error('Failed'), { name: 'ChunkLoadError', request, ...error });
-        },
-      },
-      {
-        document,
-        window,
-        fetch,
-        sessionStorage: { getItem, setItem: (key, value) => stored.set(key, String(value)) },
-        app: { querySelector: () => null, get: () => main, addEventListener: vi.fn() },
-        tag: (type, props, children) => (typeof type === 'function' ? type(props) : children.join('')),
-      },
-    );
-    document.dispatchEvent(new Event('DOMContentLoaded'));
-    await routes.get('/contact')();
+    const { open, window, main, hideLoading } = await contactPage({ load, fetch, blocked });
+    await open();
     expect(window.location.reload).toHaveBeenCalledTimes(reloads ? 1 : 0);
     if (reloads) expect(fetch).toHaveBeenCalledExactlyOnceWith(request, { method: 'HEAD', cache: 'no-store' });
     // The new page can't load it either.
-    await routes.get('/contact')();
+    await open();
     expect(window.location.reload).toHaveBeenCalledTimes(reloads ? 1 : 0);
     expect(main.content).toContain('Unable to load this page');
     expect(hideLoading).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is gone', 404, 1],
+    ['did not arrive', null, 0],
+  ])('notices a style that %s with the loader of webpack', async (_name, status, reloads) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'acode-style-test-'));
+    const write = (name, text) => fs.writeFileSync(path.join(directory, name), text);
+    write('main.js', "window.loadPage = () => import('./page');");
+    write('page.js', "import './page.css';\nexport default 'page';");
+    write('page.css', 'main { color: red; }');
+    const server = http.createServer((req, res) => {
+      if (/\.[a-f0-9]{8}\.css$/.test(req.url)) {
+        if (status) res.writeHead(status).end();
+        else req.socket.destroy();
+        return;
+      }
+      if (req.url === '/') res.setHeader('Content-Type', 'text/html').end('<script src="/main.js"></script>');
+      else res.end(fs.readFileSync(path.join(directory, 'public', path.basename(req.url))));
+    });
+    let page;
+    try {
+      const compiler = webpack({
+        mode: 'production',
+        context: directory,
+        entry: './main.js',
+        output: { path: path.join(directory, 'public'), publicPath: '/', chunkFilename: '[name].[contenthash:8].chunk.js' },
+        resolveLoader: { modules: [path.join(root, 'node_modules')] },
+        module: { rules: [{ test: /css$/, use: [MiniCssExtractPlugin.loader, 'css-loader'] }] },
+        plugins: [new MiniCssExtractPlugin({ chunkFilename: '[id].[contenthash:8].css' })],
+      });
+      const stats = await new Promise((resolve, reject) => compiler.run((error, result) => (error ? reject(error) : resolve(result))));
+      expect(stats.hasErrors()).toBe(false);
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const url = `http://127.0.0.1:${server.address().port}/`;
+      page = await JSDOM.fromURL(url, { resources: 'usable', runScripts: 'dangerously', virtualConsole: new VirtualConsole() });
+      await vi.waitFor(() => expect(page.window.loadPage).toBeTypeOf('function'));
+      const request = vi.fn(fetch);
+      const { open, window, main } = await contactPage({ load: () => page.window.loadPage(), fetch: request });
+      await open();
+      expect(request).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\.[a-f0-9]{8}\.css$/), { method: 'HEAD', cache: 'no-store' });
+      expect(window.location.reload).toHaveBeenCalledTimes(reloads);
+      if (!reloads) expect(main.content).toContain('Unable to load this page');
+    } finally {
+      page?.window.close();
+      server.closeAllConnections();
+      server.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('lets the page scroll on landing pages, or their bar would not stick', () => {
