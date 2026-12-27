@@ -58,6 +58,10 @@ module.exports = {
   createUserOrIpKey,
   pluginStatsLimiter: publicReadLimiter(),
   ogImageLimiter: publicReadLimiter(),
+  // Lists show dozens of icons at once, and app users share carrier IPs.
+  pluginIconLimiter: limiter(3000, 1, {
+    keyGenerator: (req) => ipKeyGenerator(req.ip),
+  }),
   // Shared-IP allowance, before database access; spoofable bot/prefetch headers get no exemption.
   // Like the other limiters, this quota is per process and resets on restart.
   promotionRedirectLimiter: limiter(120, 1, {

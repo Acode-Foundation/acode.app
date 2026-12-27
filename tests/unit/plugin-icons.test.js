@@ -5,6 +5,8 @@ const path = require('node:path');
 const express = require('express');
 const sharp = require('sharp');
 const { ICON_SIZES, sendPluginIcon } = require('../../server/lib/pluginIcons');
+const { fileInDir } = require('../../server/lib/pluginScanner');
+const { pluginIconLimiter } = require('../../server/lib/rateLimits');
 
 let directory;
 let server;
@@ -22,7 +24,8 @@ beforeAll(async () => {
   fs.writeFileSync(file('drawing'), "<svg xmlns='http://www.w3.org/2000/svg' width='900' height='900'/>");
   fs.writeFileSync(file('broken'), 'not an image');
   const app = express();
-  app.get('/:name', (req, res) => sendPluginIcon(req, res, file(req.params.name)));
+  // Like the route in server/main.js.
+  app.get('/:name', pluginIconLimiter, (req, res) => sendPluginIcon(req, res, fileInDir(directory, req.params.name)));
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   url = `http://127.0.0.1:${server.address().port}`;
@@ -65,6 +68,11 @@ it('keeps a photo upright that is stored lying on its side', async () => {
   await photo.withMetadata({ orientation: 6 }).jpeg().toFile(file('photo'));
   const { body } = await get('photo?size=96');
   expect(await sharp(body).metadata()).toMatchObject({ width: 48, height: 96 });
+});
+
+it('has a limit that long lists of icons stay far below', async () => {
+  const { response } = await get('large?size=96');
+  expect(response.headers.get('ratelimit-policy')).toContain('q=3000; w=60');
 });
 
 it('sends a new icon after an update', async () => {

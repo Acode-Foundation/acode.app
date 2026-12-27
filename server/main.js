@@ -19,7 +19,7 @@ const Plugin = require('./entities/plugin');
 const User = require('./entities/user');
 const { getLoggedInUser, getWebLoggedInUser } = require('./lib/helpers');
 const { redirectPromotionHost } = require('./lib/promotionHost');
-const { promotionRedirectLimiter, sponsorImageLimiter, ogImageLimiter } = require('./lib/rateLimits');
+const { promotionRedirectLimiter, sponsorImageLimiter, ogImageLimiter, pluginIconLimiter } = require('./lib/rateLimits');
 const { redirectSignedIn } = require('./lib/guestOnly');
 const storeRedirect = require('./lib/storeRedirect');
 const { traffic } = require('./lib/traffic');
@@ -360,7 +360,7 @@ async function main() {
     next();
   });
 
-  app.get('/plugin-icon/:id', (req, res) => {
+  app.get('/plugin-icon/:id', pluginIconLimiter, (req, res) => {
     const file = getPluginIconPath(req.params.id);
     if (file) return sendPluginIcon(req, res, file);
     res.status(404).send({ error: 'Plugin not found' });
