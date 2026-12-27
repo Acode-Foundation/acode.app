@@ -97,6 +97,96 @@ it('goes through pages and stops at both ends', () => {
   expect(root.textContent).toBe('3 / 3Showing 21–30 of 30');
 });
 
+it('shows loaders instead of the arrows and keeps the rows while a page loads', () => {
+  const goTo = vi.fn();
+  const pagination = createPagination(goTo);
+  const { root, currentPage, totalPages } = pagination;
+  document.body.innerHTML = '<div><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td>First</td><td></td></tr></tbody></table></div>';
+  const [list] = document.body.children;
+  const body = list.querySelector('tbody');
+  document.body.append(root);
+  totalPages.value = 3;
+  const [previous, next] = root.querySelectorAll('button');
+  next.focus();
+  next.click();
+  pagination.start(2);
+  expect([previous.disabled, next.disabled]).toEqual([true, true]);
+  expect([root.getAttribute('aria-busy'), list.getAttribute('aria-busy')]).toEqual(['true', 'true']);
+  expect(body.textContent).toBe('First');
+  expect(currentPage.value).toBe(2);
+  next.click();
+  expect(goTo).toHaveBeenCalledOnce();
+
+  // The last page stays when the next one fails, and can be tried again.
+  pagination.fail('Failed to load');
+  expect(currentPage.value).toBe(1);
+  expect([previous.disabled, next.disabled]).toEqual([true, false]);
+  expect([...body.rows].map(({ textContent }) => textContent)).toEqual(['First', 'Failed to load']);
+  expect(body.querySelector('[role=alert]').colSpan).toBe(2);
+
+  next.click();
+  pagination.start(2);
+  currentPage.value = 2;
+  pagination.show(() => {
+    body.innerHTML = '<tr><td>Second</td></tr>';
+  });
+  expect(root.hasAttribute('aria-busy') || list.hasAttribute('aria-busy')).toBe(false);
+  expect([previous.disabled, next.disabled]).toEqual([false, false]);
+  expect(document.activeElement).toBe(next);
+
+  // The other button must not get the focus on the last page, or the next Enter would go back.
+  next.click();
+  pagination.start(3);
+  currentPage.value = 3;
+  pagination.show(() => {});
+  expect([previous.disabled, next.disabled]).toEqual([false, true]);
+  expect(document.activeElement).toBe(root.querySelector('.pagination-position'));
+});
+
+it('keeps the pager in place when the next page is shorter or longer', () => {
+  document.body.innerHTML = '<div><table></table></div>';
+  const [list] = document.body.children;
+  const pagination = createPagination((page) => pagination.start(page, ''));
+  document.body.append(pagination.root);
+  let rows = 1000;
+  // A list that starts 100px below the top of the page.
+  const height = () => Math.max(rows, parseFloat(list.style.minHeight) || 0);
+  Object.defineProperty(list, 'offsetHeight', { get: height });
+  Object.defineProperty(list, 'clientHeight', { get: height });
+  Object.defineProperty(list.firstElementChild, 'offsetHeight', { get: () => rows });
+  const top = () => 100 + height() - window.scrollY;
+  pagination.root.getBoundingClientRect = () => ({ top: top() });
+  vi.stubGlobal('scrollY', 500);
+  vi.stubGlobal('scrollBy', ({ top }) => vi.stubGlobal('scrollY', window.scrollY + top));
+  pagination.totalPages.value = 9;
+  const [previous, next] = pagination.root.querySelectorAll('button');
+  const load = (button, nextRows) => {
+    button.click();
+    const { value } = pagination.currentPage;
+    pagination.currentPage.value = value;
+    pagination.show(() => {
+      rows = nextRows;
+    });
+    return { top: top(), scrollY: window.scrollY, minHeight: list.style.minHeight };
+  };
+  pagination.start(1, '');
+  pagination.show(() => {});
+  expect(top()).toBe(600);
+  expect(load(next, 700)).toEqual({ top: 600, scrollY: 200, minHeight: '' });
+  expect(load(next, 300)).toEqual({ top: 600, scrollY: 0, minHeight: '500px' });
+  expect(load(previous, 1000)).toEqual({ top: 600, scrollY: 500, minHeight: '' });
+
+  // Neither the space nor the place is kept for another search, even if a button was used just before.
+  list.style.minHeight = '500px';
+  next.click();
+  pagination.start(1, '&filter=pro');
+  pagination.show(() => {
+    rows = 200;
+  });
+  expect([list.style.minHeight, window.scrollY]).toEqual(['', 500]);
+  vi.unstubAllGlobals();
+});
+
 it('keeps the tabs on the shared components', () => {
   const folder = 'client/pages/admin';
   for (const file of fs.readdirSync(folder).filter((name) => name.endsWith('.js'))) {

@@ -919,17 +919,35 @@
   }
 
   .pagination {
-    display: grid;
-    grid-template-columns: auto auto auto;
-    align-items: center;
-    justify-content: center;
+    flex-wrap: wrap;
     gap: 4px 8px;
     margin-top: 12px;
     font-size: 0.88rem;
     font-variant-numeric: tabular-nums;
 
+    .pagination-position {
+      text-align: center;
+    }
+
+    // A loader takes the place of both arrows.
+    &[aria-busy='true'] button.row-action {
+      opacity: 1;
+
+      &::before {
+        content: '';
+        box-sizing: border-box;
+        width: 16px;
+        height: 16px;
+        border: 2px solid rgb(var(--ink) / 0.15);
+        border-top-color: var(--page-accent);
+        border-radius: 50%;
+        animation: pagination-loading 0.8s linear infinite;
+      }
+    }
+
+    // On a line of its own, so that its length doesn't move the buttons.
     small {
-      grid-column: 1 / -1;
+      flex: 0 0 100%;
       color: var(--page-muted);
       font-size: 0.8rem;
       text-align: center;
@@ -1024,6 +1042,16 @@
       margin: 0;
       border-radius: 0;
     }
+  }
+
+  // The rows of the last page stay until the next one is there. Fast answers come before they are dimmed.
+  .table-container tbody td {
+    transition: opacity 0.15s ease;
+  }
+
+  .table-container[aria-busy='true'] tbody tr:not(.skeleton-row) td {
+    opacity: 0.45;
+    transition-delay: 0.12s;
   }
 
   .panel > .table-container {
@@ -1405,6 +1433,12 @@
 
 .page-skeleton--tiles {
   @include page(1120px);
+}
+
+@keyframes pagination-loading {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes page-skeleton {

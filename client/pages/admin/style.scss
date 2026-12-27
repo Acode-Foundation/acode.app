@@ -128,8 +128,7 @@
   }
 
   .plugin-cell {
-    // Longer ids are cut, so that they don't run into the next column. All columns fit from a window of 1200px.
-    width: clamp(200px, calc(90vw - 882px), 290px);
+    width: var(--plugin-cell, auto);
     display: grid;
     grid-template-columns: 40px minmax(0, 1fr);
     gap: 2px 12px;
@@ -172,7 +171,74 @@
     }
   }
 
-  @media (min-width: 701px) {
+  // Columns have fixed widths, or they would move with the texts of every page.
+  @media (min-width: 700.02px) {
+    .card-table.info {
+      table-layout: fixed;
+
+      th {
+        box-sizing: border-box;
+      }
+
+      th .custom-input {
+        width: 100%;
+        min-width: 0;
+      }
+
+      td {
+        overflow-wrap: anywhere;
+      }
+    }
+
+    // A column without a width gets what is left.
+    .users-table {
+      min-width: 660px;
+
+      th:nth-child(1) { width: 90px; }
+      th:nth-child(4) { width: 106px; }
+      th:nth-child(5) { width: 80px; }
+      td:is(:nth-child(2), :nth-child(3)) { white-space: normal; }
+    }
+
+    .payments-table {
+      min-width: 860px;
+
+      th:nth-child(1) { width: 80px; }
+      th:nth-child(4) { width: 140px; }
+      th:nth-child(5) { width: 156px; }
+      th:nth-child(6) { width: 106px; }
+      td:is(:nth-child(2), :nth-child(3)) { white-space: normal; }
+    }
+
+    .sponsors-table {
+      min-width: 1000px;
+
+      th:nth-child(1) { width: 62px; }
+      th:nth-child(3) { width: 88px; }
+      th:nth-child(4) { width: 206px; }
+      th:nth-child(5) { width: 102px; }
+      th:is(:nth-child(7), :nth-child(8)) { width: 88px; }
+      th:nth-child(9) { width: 114px; }
+      th:nth-child(10) { width: 74px; }
+      td { font-size: 0.86rem; }
+      td:is(:nth-child(2), :nth-child(4), :nth-child(6)) { white-space: normal; }
+    }
+
+    .plugins-table {
+      // Longer ids are cut, so that they don't run into the next column. All columns fit from a window of 1200px.
+      --plugin-cell: clamp(200px, calc(90vw - 882px), 290px);
+      min-width: calc(var(--plugin-cell) + 650px);
+
+      th:nth-child(1) { width: calc(var(--plugin-cell) + 22px); }
+      th:nth-child(3) { width: 152px; }
+      th:nth-child(5) { width: 140px; }
+      th:nth-child(4) { width: 118px; }
+      th:nth-child(6) { width: 92px; }
+      .skeleton-row td { height: 73px; }
+    }
+  }
+
+  @media (min-width: 700.02px) {
     .plugins-table {
       :is(th, td) {
         padding-inline: 8px;
@@ -284,19 +350,6 @@
       @media (max-width: 700px) {
         align-self: stretch;
       }
-    }
-  }
-
-  // The longest texts wrap, so that the amounts fit without scrolling.
-  @media (min-width: 700.02px) {
-    .sponsors-table td:is(:nth-child(2), :nth-child(4), :nth-child(6)) {
-      min-width: 96px;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-
-    .sponsors-table td:nth-child(4) {
-      min-width: 180px;
     }
   }
 

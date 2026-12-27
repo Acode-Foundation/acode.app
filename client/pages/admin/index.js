@@ -355,6 +355,7 @@ function Payments({ signal }) {
   let debounceTimer;
   const search = { name: '', email: '' };
   let statusFilter = 'all';
+  let shownQuery;
 
   const paymentMethod = Ref();
   const $paymentDialog = (
@@ -383,24 +384,28 @@ function Payments({ signal }) {
     { once: true },
   );
 
-  async function fetchPayments(page, keepRows = false) {
+  /**
+   * @param {number} page
+   * @param {boolean} [keepRows] Keeps the rows if it fails. Not after a change, because they would show the state before it
+   * @param {string} [message] Shown below the kept rows. Those of another search or filter are not kept then
+   */
+  async function fetchPayments(page, keepRows = false, message) {
     if (!tblBody.el || signal.aborted) return false;
 
     if (abortController) abortController.abort();
     abortController = new AbortController();
 
-    const preserveRows = keepRows && Boolean(tblBody.el.querySelector('.payment-row, .empty-cell'));
-    if (!preserveRows) tblBody.el.replaceChildren(...skeletonRows({ columns: 6 }));
+    const hasRows = Boolean(tblBody.el.querySelector('.payment-row, .empty-cell'));
+    if (!hasRows) tblBody.el.replaceChildren(...skeletonRows({ columns: 6 }));
 
-    let url = `/api/admin/payments?page=${page}&limit=${limit}`;
-    if (statusFilter !== 'all') {
-      url += `&status=${encodeURIComponent(statusFilter)}`;
-    }
-    if (search.name) url += `&name=${encodeURIComponent(search.name)}`;
-    if (search.email) url += `&email=${encodeURIComponent(search.email)}`;
+    let query = '';
+    if (statusFilter !== 'all') query += `&status=${encodeURIComponent(statusFilter)}`;
+    if (search.name) query += `&name=${encodeURIComponent(search.name)}`;
+    if (search.email) query += `&email=${encodeURIComponent(search.email)}`;
+    pagination.start(page, query);
 
     try {
-      const res = await fetch(url, { signal: abortController.signal });
+      const res = await fetch(`/api/admin/payments?page=${page}&limit=${limit}${query}`, { signal: abortController.signal });
 
       if (!res.ok) {
         throw new Error(`Server error (${res.status})`);
@@ -416,44 +421,48 @@ function Payments({ signal }) {
 
       currentPage.value = pages > 0 ? page : 0;
       totalPages.value = pages;
+      shownQuery = query;
 
       const start = total === 0 ? 0 : (page - 1) * limit + 1;
       const end = Math.min(page * limit, total);
       pagination.summary.textContent = `Showing ${start}–${end} of ${total} payments`;
 
       if (!total) {
-        tblBody.el.innerHTML = '<tr><td colspan="6" class="empty-cell">No payments found</td></tr>';
+        pagination.show(() => {
+          tblBody.el.innerHTML = '<tr><td colspan="6" class="empty-cell">No payments found</td></tr>';
+        });
         return true;
       }
 
-      tblBody.el.innerHTML = '';
-      tblBody.el.append(
-        ...payments.map((p) => (
-          <tr data-id={p.id} data-pmid={p.payment_method_id} data-amount={p.amount} className={`payment-row ${p.status}`}>
-            <td>{p.id}</td>
-            <td>{p.user_name}</td>
-            <td>{p.user_email}</td>
-            <td className='amount-cell'>&#8377; {p.amount.toLocaleString()}</td>
-            <td>
-              <Badge className='status-badge' text={p.status} tone={PAYMENT_TONES[p.status]} menu={true} data-id={p.id} />
-            </td>
-            <td>{moment(p.created_at).format('DD-MM-YY')}</td>
-          </tr>
-        )),
-      );
+      const rows = payments.map((p) => (
+        <tr data-id={p.id} data-pmid={p.payment_method_id} data-amount={p.amount} className={`payment-row ${p.status}`}>
+          <td>{p.id}</td>
+          <td>{p.user_name}</td>
+          <td>{p.user_email}</td>
+          <td className='amount-cell'>&#8377; {p.amount.toLocaleString()}</td>
+          <td>
+            <Badge className='status-badge' text={p.status} tone={PAYMENT_TONES[p.status]} menu={true} data-id={p.id} />
+          </td>
+          <td>{moment(p.created_at).format('DD-MM-YY')}</td>
+        </tr>
+      ));
+      pagination.show(() => tblBody.el.replaceChildren(...rows));
       return true;
     } catch (err) {
       if (err?.name === 'AbortError') return false;
-      if (preserveRows) {
-        console.error('Failed to refresh payments', err);
+      if (hasRows && keepRows && (!message || query === shownQuery)) {
+        console.error('Failed to load payments', err);
+        pagination.fail(message);
         return false;
       }
 
       currentPage.value = 1;
       totalPages.value = 0;
       pagination.summary.textContent = '';
-      tblBody.el.innerHTML = '<tr><td colspan="6" class="error-cell"></td></tr>';
-      tblBody.el.querySelector('.error-cell').textContent = err.message || 'Failed to load payments';
+      pagination.show(() => {
+        tblBody.el.innerHTML = '<tr><td colspan="6" class="error-cell"></td></tr>';
+        tblBody.el.querySelector('.error-cell').textContent = err.message || 'Failed to load payments';
+      });
       return false;
     }
   }
@@ -583,7 +592,7 @@ function Payments({ signal }) {
   const goTo = (page) => {
     if (page < 1 || (totalPages.value > 0 && page > totalPages.value)) return;
     if (totalPages.value < 1) return;
-    fetchPayments(page);
+    fetchPayments(page, true, 'Failed to load payments. Try again.');
   };
 
   const cards = createBoard({ signal, skeleton: BOARDS.payments });

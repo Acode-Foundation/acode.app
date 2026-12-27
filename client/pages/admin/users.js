@@ -142,19 +142,14 @@ export default function Users({ signal }) {
 
     if (!ref.el.childElementCount) ref.append(...skeletonRows({ columns: 5 }));
 
-    let apiUrl = `/api/admin/users?page=${page}&limit=${limit}`;
-
-    if (name) {
-      apiUrl += `&name=${encodeURIComponent(name)}`;
-    }
-    if (email) {
-      apiUrl += `&email=${encodeURIComponent(email)}`;
-    }
-
-    if (filter !== 'all') apiUrl += `&filter=${filter}`;
+    let query = '';
+    if (name) query += `&name=${encodeURIComponent(name)}`;
+    if (email) query += `&email=${encodeURIComponent(email)}`;
+    if (filter !== 'all') query += `&filter=${filter}`;
+    pagination.start(page, query);
 
     try {
-      const res = await fetch(apiUrl, { signal: requestSignal });
+      const res = await fetch(`/api/admin/users?page=${page}&limit=${limit}${query}`, { signal: requestSignal });
       if (!res.ok) throw new Error('Failed to load users');
       const { users, pages } = await res.json();
       if (requestSignal.aborted) return false;
@@ -163,41 +158,34 @@ export default function Users({ signal }) {
       if (pageCount > 0 && page > pageCount) return goTo(pageCount);
       totalPages.value = pageCount;
       currentPage.value = pageCount === 0 ? 0 : page;
-      ref.innerHTML = '';
       if (users.length === 0) {
-        ref.innerHTML = '<tr><td colspan="5" class="empty-cell">No users found</td></tr>';
+        pagination.show(() => {
+          ref.innerHTML = '<tr><td colspan="5" class="empty-cell">No users found</td></tr>';
+        });
         return true;
       }
-      ref.append(
-        ...users.map((user) => (
-          <tr id={`user-${user.id}`}>
-            <td>
-              <a href={`/profile/${user.id}`}>{user.id}</a>
-            </td>
-            <td>
-              {user.name}
-              {Boolean(user.acode_pro) && <Badge className='user-tag' tone='warning' text='Pro' />}
-              {Boolean(user.verified) && <span className='icon verified user-verified' title='Verified' />}
-            </td>
-            <td>{user.email}</td>
-            <td>{moment(user.created_at).format('DD-MM-YY')}</td>
-            <td style={{ textAlign: 'center' }}>
-              <IconButton data-action='delete' data-user-id={user.id} icon='delete' className='delete' label={`Delete ${user.name}`} />
-            </td>
-          </tr>
-        )),
-      );
+      const rows = users.map((user) => (
+        <tr id={`user-${user.id}`}>
+          <td>
+            <a href={`/profile/${user.id}`}>{user.id}</a>
+          </td>
+          <td>
+            {user.name}
+            {Boolean(user.acode_pro) && <Badge className='user-tag' tone='warning' text='Pro' />}
+            {Boolean(user.verified) && <span className='icon verified user-verified' title='Verified' />}
+          </td>
+          <td>{user.email}</td>
+          <td>{moment(user.created_at).format('DD-MM-YY')}</td>
+          <td style={{ textAlign: 'center' }}>
+            <IconButton data-action='delete' data-user-id={user.id} icon='delete' className='delete' label={`Delete ${user.name}`} />
+          </td>
+        </tr>
+      ));
+      pagination.show(() => ref.el.replaceChildren(...rows));
       return true;
     } catch (error) {
       if (requestSignal.aborted) return false;
-      for (const row of ref.el.querySelectorAll('.skeleton-row, [data-load-error]')) row.remove();
-      ref.append(
-        <tr data-load-error>
-          <td colSpan='5' className='error-cell' role='alert'>
-            Failed to load users. Refresh to try again.
-          </td>
-        </tr>,
-      );
+      pagination.fail('Failed to load users. Refresh to try again.');
       console.error('Failed to load users', error);
       return false;
     }

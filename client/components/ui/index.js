@@ -123,24 +123,50 @@ export function Toolbar({ className }, children = []) {
 }
 
 /**
- * The pages of a list. Setting `currentPage.value` or `totalPages.value` updates the buttons.
+ * The pages of a list, right after the `.table-container` that they belong to. Changing the page moves nothing: the old rows
+ * stay, dimmed, until the new ones are there, and the buttons stay where they were clicked, also if a page is shorter.
+ * While it loads, both are disabled and show a loader. For that, call `start` before a request, and then `show` or `fail`.
+ * Setting `currentPage.value` or `totalPages.value` updates the buttons.
  * @param {(page: number) => void} goTo
  */
 export function createPagination(goTo) {
   let page = 1;
   let pages = 0;
-  const previous = IconButton({ icon: 'navigate_before', label: 'Previous page', onclick: () => goTo(page - 1) });
-  const next = IconButton({ icon: 'navigate_next', label: 'Next page', onclick: () => goTo(page + 1) });
-  const position = create('span');
+  /** The page that is loading. It counts already, so that a refresh meanwhile loads it, not the last one. */
+  let pending;
+  let query;
+  let pendingQuery;
+  let width = 0;
+  /** The button that was used, until its page is there. */
+  let clicked;
+  const turn = (step) => (event) => {
+    clicked = event.currentTarget;
+    goTo(page + step);
+  };
+  const previous = IconButton({ icon: 'navigate_before', label: 'Previous page', onclick: turn(-1) });
+  const next = IconButton({ icon: 'navigate_next', label: 'Next page', onclick: turn(1) });
+  const position = create('span', 'pagination-position', { tabIndex: -1 });
   const summary = create('small');
   const root = create('div', 'pagination', {}, [previous, position, next, summary]);
+  // Rows have other heights when the list gets wider or narrower, such as on a phone that is turned, so nothing is kept.
+  const sizes =
+    typeof ResizeObserver === 'function' &&
+    new ResizeObserver(([{ target }]) => {
+      const { offsetWidth } = target;
+      if (!offsetWidth || offsetWidth === width) return;
+      if (width) target.style.minHeight = '';
+      width = offsetWidth;
+    });
   render();
   return {
     root,
     summary,
+    start,
+    show,
+    fail,
     currentPage: {
       get value() {
-        return page;
+        return pending ?? page;
       },
       set value(value) {
         page = value;
@@ -158,10 +184,82 @@ export function createPagination(goTo) {
     },
   };
 
+  /**
+   * A page is being loaded.
+   * @param {number} nextPage
+   * @param {string} [nextQuery] The search and filters. Space below the rows is only kept between pages of the same list
+   */
+  function start(nextPage, nextQuery) {
+    pending = nextPage;
+    pendingQuery = nextQuery;
+    for (const element of [root, root.previousElementSibling]) element?.setAttribute('aria-busy', 'true');
+    render();
+  }
+
+  function stop() {
+    pending = undefined;
+    for (const element of [root, root.previousElementSibling]) element?.removeAttribute('aria-busy');
+    render();
+    // A disabled button loses the focus. On the first and last page it stays disabled, so the page number gets it: with the
+    // other button, the next Enter would go back again.
+    if (clicked && [document.body, clicked].includes(document.activeElement)) {
+      (clicked.disabled ? position : clicked).focus({ preventScroll: true });
+    }
+  }
+
+  /**
+   * Shows what was loaded.
+   * @param {() => void} replaceRows
+   */
+  function show(replaceRows) {
+    const list = root.previousElementSibling;
+    const { top } = root.getBoundingClientRect();
+    const sameList = pendingQuery === query;
+    const inPlace = clicked && sameList && list && top >= 0 && top < window.innerHeight;
+    // Until the new height is known, or the browser would scroll by itself when the page gets shorter.
+    if (inPlace) list.style.minHeight = `${list.offsetHeight}px`;
+    else if (list && !sameList) list.style.minHeight = '';
+    stop();
+    replaceRows();
+    if (inPlace) keepPlace(list, top);
+    if (list && sizes) sizes.observe(list);
+    query = pendingQuery;
+    clicked = undefined;
+  }
+
+  /** Scrolls by what the list got shorter or longer. If the page can't scroll that far up, the rest stays empty below the rows. */
+  function keepPlace(list, top) {
+    // With its border and scrollbar.
+    const height = list.offsetHeight - list.clientHeight + (list.firstElementChild?.offsetHeight || 0);
+    const shorter = Math.max(0, list.offsetHeight - height);
+    const scrolled = Math.min(shorter, window.scrollY);
+    if (scrolled) window.scrollBy({ top: -scrolled, behavior: 'instant' });
+    list.style.minHeight = shorter > scrolled ? `${height + shorter - scrolled}px` : '';
+    const moved = root.getBoundingClientRect().top - top;
+    if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
+  }
+
+  /**
+   * The page could not be loaded, so the last one stays.
+   * @param {string} [message] Below its rows
+   */
+  function fail(message) {
+    stop();
+    clicked = undefined;
+    const table = root.previousElementSibling?.querySelector('table');
+    if (!table || !message) return;
+    for (const row of table.querySelectorAll('.skeleton-row, [data-load-error]')) row.remove();
+    const cell = create('td', 'error-cell', { colSpan: table.tHead.rows[0].cells.length, role: 'alert' }, [message]);
+    table.tBodies[0].append(create('tr', '', { dataset: { loadError: 'true' } }, [cell]));
+  }
+
   function render() {
-    position.textContent = `${page} / ${pages}`;
-    previous.disabled = page <= 1;
-    next.disabled = page >= pages;
+    const current = pending ?? page;
+    position.textContent = `${current} / ${pages}`;
+    // As wide as the last page, so that the buttons stay in place.
+    position.style.minWidth = `${2 * `${pages}`.length + 2}ch`;
+    previous.disabled = pending !== undefined || page <= 1;
+    next.disabled = pending !== undefined || page >= pages;
   }
 }
 
