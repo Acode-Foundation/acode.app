@@ -16,6 +16,8 @@ route.use(settingsSyncLimiter, async (req, res, next) => {
   const user = await getLoggedInUser(req);
   if (!user) return res.status(401).send({ error: 'Not logged in.' });
   if (user.authType !== 'app') return res.status(403).send({ error: 'Settings can only be synced in the Acode app.' });
+  // A device's requests use whoever is signed in when they are sent, which may no longer be the one its settings belong to.
+  if (Number(req.query.user) !== user.id) return res.status(412).send({ error: 'Another account is signed in.' });
   next();
 });
 

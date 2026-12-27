@@ -21,11 +21,11 @@ Deleting an account deletes both. Losing Pro deletes nothing, it only stops the 
 
 ## API
 
-All requests need the session of the app (`x-auth-token`) and, except for `DELETE`, Pro on the account.
+All requests need the session of the app (`x-auth-token`) and, except for `DELETE`, Pro on the account. They also name the account whose settings the device has, as `?user=<id>`. If another one is signed in, the answer is `412` and nothing is read or changed, so that settings never get into another account.
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/settings-sync?revision=<known>` | `{ revision, data }`, or `{ revision, unchanged: true }` if the known revision is current. `data` is `null` if nothing is stored, with revision `0` if nothing ever was |
+| `GET /api/settings-sync?user=<id>&revision=<known>` | `{ revision, data }`, or `{ revision, unchanged: true }` if the known revision is current. `data` is `null` if nothing is stored, with revision `0` if nothing ever was |
 | `PATCH /api/settings-sync` | `{ revision }`, or `409` with `{ error, revision, data }` |
 | `DELETE /api/settings-sync` | `204`. Also deletes the earlier versions. Counts as a new revision, so that a device with the old settings gets a `409` |
 | `GET /api/settings-sync/history` | `{ versions: [{ revision, savedAt }] }`, newest first |
@@ -53,9 +53,10 @@ An account has one app session, so signing in on another device signs the first 
 4. If both sides changed (new data at start while local changes were not sent, or `409`), or a device without a base finds other settings on the server, ask the user whether to keep the settings of this device:
    - **Keep**: `PATCH` the keys that differ from the received `data`, with the received revision. Leave keys that only the server has; this version of the app may not know them.
    - **Don't keep**: apply the received settings.
-5. `data: null` for a known base means that the copy was deleted on another device: stop syncing instead of uploading it again.
-6. On `413`, show the setting named by `key`. Everything saved before stays.
-7. To go back to an earlier version, load it, apply it locally and let step 3 send the difference. After "Keep" in step 4, the replaced settings are usually there too, unless another version was kept in the 10 minutes before them. After "Don't keep", the settings of this device are not, because they were never sent.
+5. On `412`, stop syncing: another account signed in.
+6. `data: null` for a known base means that the copy was deleted on another device: stop syncing instead of uploading it again.
+7. On `413`, show the setting named by `key`. Everything saved before stays.
+8. To go back to an earlier version, load it, apply it locally and let step 3 send the difference. After "Keep" in step 4, the replaced settings are usually there too, unless another version was kept in the 10 minutes before them. After "Don't keep", the settings of this device are not, because they were never sent.
 
 ## Limits
 

@@ -113,6 +113,23 @@ describe('access', () => {
     expect(worker.db.prepare('SELECT content FROM user_settings').pluck().all()).toEqual([null]);
   });
 
+  it('refuses requests for another account than the one that is signed in', async () => {
+    const { revision } = (await save(0, { tabSize: 4 })).body;
+    for (const user of [FREE, 0, '', 'abc', null]) {
+      for (const [method, route] of [
+        ['GET', ''],
+        ['PATCH', ''],
+        ['DELETE', ''],
+        ['GET', '/history'],
+        ['GET', `/history/${revision}`],
+      ]) {
+        const { status, body } = await request(method, route, { user, body: method === 'PATCH' ? upload({ tabSize: 8 }, revision) : undefined });
+        expect({ status, body }).toEqual({ status: 412, body: { error: 'Another account is signed in.' } });
+      }
+    }
+    expect((await request('GET')).body).toEqual({ revision, data: { settings: { tabSize: 4 }, keyBindings: {} } });
+  });
+
   it('keeps accounts apart', async () => {
     worker.db.prepare('UPDATE user SET acode_pro = 1 WHERE id = ?').run(FREE);
     await save(0, { tabSize: 4 });
@@ -198,10 +215,14 @@ describe('sync', () => {
   it('saves nothing for an account that is deleted while its upload arrives', async () => {
     const body = JSON.stringify(upload({ tabSize: 4 }));
     const { status } = await new Promise((resolve, reject) => {
-      const upload = http.request(url, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-auth-token': 'pro' } }, (res) => {
-        res.resume();
-        resolve({ status: res.statusCode });
-      });
+      const upload = http.request(
+        `${url}?user=${PRO}`,
+        { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-auth-token': 'pro' } },
+        (res) => {
+          res.resume();
+          resolve({ status: res.statusCode });
+        },
+      );
       upload.on('error', reject);
       upload.write(body.slice(0, 10));
       setTimeout(async () => {
@@ -362,8 +383,10 @@ function save(baseRevision, settings) {
   return request('PATCH', '', { body: upload(settings, baseRevision) });
 }
 
-async function request(method, route = '', { token = 'pro', body, raw = body && JSON.stringify(body) } = {}) {
-  const response = await fetch(`${url}${route}`, {
+async function request(method, route = '', { token = 'pro', user = token === 'free' ? FREE : PRO, body, raw = body && JSON.stringify(body) } = {}) {
+  const target = new URL(`${url}${route}`);
+  if (user !== null) target.searchParams.set('user', user);
+  const response = await fetch(target, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token && { 'x-auth-token': token }) },
     body: raw,

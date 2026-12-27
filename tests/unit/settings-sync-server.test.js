@@ -84,7 +84,7 @@ it('syncs, and leaves the bodies of other routes to their parser', async () => {
 });
 
 function send(route, { method = 'PATCH', ...options }) {
-  return fetch(`${origin}${route}`, { method, ...options });
+  return fetch(`${origin}${route}?user=50`, { method, ...options });
 }
 
 function freePort() {
