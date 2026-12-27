@@ -9,7 +9,7 @@ export default function TermsOfService() {
     <PolicyPage id='terms-of-service'>
       <h1>Terms of Service</h1>
       <p className='policy-meta'>
-        <strong>Last Updated:</strong> November 23, 2026
+        <strong>Last Updated:</strong> December 27, 2026
       </p>
       <h2>Introduction</h2>
       <p>These Terms of Service govern your use of our website and app. By using our services, you agree to these terms.</p>
