@@ -1,22 +1,24 @@
+@use '../mixins' as *;
+
 .plugin-status-control {
   display: inline-flex;
   align-items: center;
 
   .approved {
-    --status-color: #3f9;
+    --status-color: var(--ui-good);
   }
   .pending {
-    --status-color: #39f;
+    --status-color: var(--page-accent);
   }
   .rejected, .deleted {
-    --status-color: #f87171;
+    --status-color: var(--ui-bad);
   }
 
   .plugin-status-badge {
     padding: 5px 9px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    border: 1px solid rgb(var(--ink) / 0.12);
     border-radius: 6px;
-    background: rgba(255, 255, 255, 0.04);
+    @include glass-control;
     color: var(--status-color);
     font-size: 12px;
     white-space: nowrap;
@@ -39,7 +41,8 @@
 .plugin-status-fab {
   position: fixed;
   right: max(16px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: max(16px, env(safe-area-inset-bottom), var(--nav-bottom, 0px));
+  transition: bottom 0.38s var(--glide);
   z-index: 20;
   display: inline-flex;
   align-items: center;
@@ -48,35 +51,35 @@
   max-width: calc(100vw - 32px);
   margin: 0;
   padding: 12px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgb(var(--ink) / 0.18);
   border-radius: 999px;
-  background: #2563eb;
-  color: #fff;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  background: var(--button-color);
+  color: var(--button-text-color);
+  box-shadow: 0 6px 24px rgb(0 0 0 / calc(0.35 * var(--shade)));
   font-size: 14px;
   font-weight: 600;
 }
 
 .plugin-status-control button:focus-visible,
+.plugin-status-fab:focus-visible,
 .plugin-status-dialog :focus-visible {
-  outline: 2px solid #79bbff;
+  outline: 2px solid var(--page-accent);
   outline-offset: 3px;
 }
 
 .plugin-status-dialog {
+  @include floating;
+
   box-sizing: border-box;
   width: min(420px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   margin: auto;
   padding: 0;
-  border: 1px solid var(--page-line);
   border-radius: 16px;
-  background: #1c1f27;
   color: var(--page-text);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
 
   &::backdrop {
-    background: rgba(0, 0, 0, 0.65);
+    background: var(--backdrop);
   }
   [hidden] {
     display: none !important;
@@ -131,15 +134,15 @@
     cursor: pointer;
 
     &:has(input:checked) {
-      border-color: #3499fe;
-      background: rgba(52, 153, 254, 0.08);
+      border-color: var(--page-accent);
+      background: rgb(var(--ink) / 0.06);
     }
     input {
       flex-shrink: 0;
       width: 18px;
       height: 18px;
       margin: 1px 0 0;
-      accent-color: #3499fe;
+      accent-color: var(--page-accent);
     }
     strong {
       font-size: 14px;
@@ -168,7 +171,7 @@
   }
 
   .plugin-status-error {
-    color: #f87171;
+    color: var(--ui-bad);
     font-size: 13px;
   }
   .plugin-status-actions {
@@ -189,8 +192,8 @@
     color: inherit;
   }
   .plugin-status-submit {
-    background: #2563eb;
-    color: #fff;
+    background: var(--button-color);
+    color: var(--button-text-color);
   }
   button[data-action='reject'] {
     background: #b9364e;

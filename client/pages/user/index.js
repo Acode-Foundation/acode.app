@@ -2,19 +2,25 @@ import './style.scss';
 import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import Plugins from 'components/plugins';
-import Tabs from 'components/tabs';
+import SideTabs from 'components/sideTabs';
+import { PROFILE_TABS, rememberProfileTabs } from 'components/sideTabs/menus';
+import { Panel } from 'components/ui';
+import { skeletonPlugins } from 'components/ui/skeleton';
 import Ref from 'html-tag-js/ref';
 import { isIOSSource } from 'lib/appSource';
 import { getLoggedInUser, gravatar, hideLoading, showLoading, withRedirect } from 'lib/helpers';
 import { applyProfileMetadata, beginProfileMetadataRequest } from 'lib/pageMetadata';
+import pageSignal from 'lib/pageSignal';
 import Router from 'lib/Router';
 import { PAYMENT_METHOD_ICONS, PAYMENT_METHOD_LABELS, PAYMENT_METHOD_LIMIT } from '../../../shared/paymentMethods';
-import DeveloperDashboard from './dashboard';
+import { safeSponsorWebsite } from '../../../shared/sponsorWebsite';
 import PluginManager from './pluginManager';
 import TransferRequests from './transferRequests';
 
 export default async function User({ userId }) {
   const profileMetadataRequest = beginProfileMetadataRequest();
+  // From the start: later, it would miss that someone left while something loaded.
+  const signal = pageSignal();
   const loggedInUser = await getLoggedInUser();
   /** @type {import('lib/helpers').User} */
   let user = null;
@@ -93,163 +99,138 @@ export default async function User({ userId }) {
     });
   }
 
-  return (
-    <section id='user'>
-      <div className='profile'>
-        <img src={user.avatar_url || gravatar(user.github)} alt={user.name || ''} className='profile-image' />
-        <div className='profile-info'>
-          <h1>
-            <div className='user-name'>
-              {user.name}
-              <VerifyButton />
-              <div className='extra-info'>
-                {isSelf && user.role === 'admin' && (
-                  <a className='tag' href='/admin'>
-                    Admin
-                  </a>
-                )}
-                {Boolean(user.acode_pro) && !isIOSSource() && (
-                  <a className='tag pro-tag' href='/pro'>
-                    Pro
-                  </a>
-                )}
-              </div>
+  const profile = (
+    <div className='panel profile'>
+      <img src={user.avatar_url || gravatar(user.github)} alt={user.name || ''} className='profile-image' />
+      <div className='profile-info'>
+        <h1>
+          <div className='user-name'>
+            {user.name}
+            <VerifyButton />
+            <div className='extra-info'>
+              {isSelf && user.role === 'admin' && (
+                <a className='tag' href='/admin'>
+                  Admin
+                </a>
+              )}
+              {Boolean(user.acode_pro) && !isIOSSource() && (
+                <a className='tag pro-tag' href='/pro'>
+                  Pro
+                </a>
+              )}
             </div>
-          </h1>
-          <div className='socials'>
-            {user.website && (
-              <a href={user.website} target='_blank' rel='noopener' title={user.website}>
-                <span className='icon earth' />
-                <span className='label'>{user.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
-              </a>
-            )}
-            {user.github && (
-              <a href={`https://github.com/${user.github}`} target='_blank' rel='noopener' title='GitHub'>
-                <span className='icon github' />
-                <span className='label'>{user.github}</span>
-              </a>
-            )}
-            {user.x && (
-              <a href={`https://x.com/@${user.x}`} target='_blank' rel='noopener' title='X'>
-                <span className='icon x' />
-                <span className='label'>{user.x}</span>
-              </a>
-            )}
-            {user.linkedin && (
-              <a href={`https://linkedin.com/in/${user.linkedin}`} target='_blank' rel='noopener' title='LinkedIn'>
-                <span className='icon linkedin' />
-                <span className='label'>{user.linkedin}</span>
-              </a>
-            )}
           </div>
+        </h1>
+        <div className='socials'>
+          <ProfileWebsite website={user.website} />
+          {user.github && (
+            <a href={`https://github.com/${user.github}`} target='_blank' rel='noopener' title='GitHub'>
+              <span className='icon github' />
+              <span className='label'>{user.github}</span>
+            </a>
+          )}
+          {user.x && (
+            <a href={`https://x.com/@${user.x}`} target='_blank' rel='noopener' title='X'>
+              <span className='icon x' />
+              <span className='label'>{user.x}</span>
+            </a>
+          )}
+          {user.linkedin && (
+            <a href={`https://linkedin.com/in/${user.linkedin}`} target='_blank' rel='noopener' title='LinkedIn'>
+              <span className='icon linkedin' />
+              <span className='label'>{user.linkedin}</span>
+            </a>
+          )}
         </div>
-        {isSelf && (
-          <div className='profile-actions'>
-            <a className='action action--primary' href='/publish'>
-              <span className='icon publish' />
-              Publish plugin
-            </a>
-            <a className='action' href='/profile/edit' data-google-vignette='false'>
-              <span className='icon create' />
-              Edit profile
-            </a>
-          </div>
-        )}
       </div>
-      {isSelf && <TransferRequests highlight={params.get('transfer')} />}
-      <ProfileContent />
+      {isSelf && (
+        <div className='profile-actions'>
+          <a className='action action--primary' href='/publish'>
+            <span className='icon publish' />
+            Publish plugin
+          </a>
+          <a className='action' href='/profile/edit' data-google-vignette='false'>
+            <span className='icon create' />
+            Edit profile
+          </a>
+        </div>
+      )}
+    </div>
+  );
+  const header = [profile, isSelf && <TransferRequests highlight={params.get('transfer')} />].filter(Boolean);
+
+  return (
+    <section id='user' className='ui'>
+      {shouldShowSensitiveInfo ? <ProfileTabs /> : [...header, <Plugins user={user.id} />]}
     </section>
   );
 
   /**
-   * Tabs below the profile card. Developers land on their dashboard, everyone
+   * The tabs are beside the content, or at the bottom of small screens. Developers land on their dashboard, everyone
    * else on the plugins they own. The active tab is kept in `?tab=`.
    */
-  function ProfileContent() {
+  function ProfileTabs() {
     const tabs = [
       {
-        id: 'dashboard',
-        label: 'Dashboard',
-        icon: 'dashboard',
+        ...PROFILE_TABS.dashboard,
         visible: isDeveloper,
-        content: () => (
-          <DeveloperDashboard
-            user={user}
-            isSelf={isSelf}
-            stats={stats}
-            paymentMethods={paymentMethodsList}
-            onManagePlugins={() => selectTab('plugins')}
-          />
-        ),
+        content: async () => {
+          // Most visitors have no dashboard, so its charts are loaded only here.
+          const { default: DeveloperDashboard } = await import('./dashboard');
+          if (signal.aborted) return;
+          return <DeveloperDashboard signal={signal} user={user} stats={stats} paymentMethods={paymentMethodsList} />;
+        },
       },
       {
-        id: 'plugins',
-        label: isSelf ? 'My plugins' : 'Plugins',
-        icon: 'extension',
+        ...PROFILE_TABS.plugins,
+        label: isSelf ? PROFILE_TABS.plugins.label : 'Plugins',
+        skeleton: skeletonPlugins,
         content: () => {
           const list = stats ? <PluginManager plugins={stats.plugins} isSelf={isSelf} /> : Plugins({ user: user.id });
           if (isDeveloper) return list;
           // Without the dashboard tab, payment methods still need a home.
           return (
-            <div className='plugins-tab'>
+            <div className='panel-list'>
               {list}
               <PaymentMethodsPanel />
             </div>
           );
         },
       },
-      { id: 'owned', label: 'Owned', icon: 'shopping_bag', visible: isSelf, content: () => Plugins({ owned: true }) },
+      {
+        ...PROFILE_TABS.owned,
+        visible: Boolean(isSelf),
+        skeleton: skeletonPlugins,
+        content: () => Plugins({ owned: true }),
+      },
     ];
-
-    if (!shouldShowSensitiveInfo) {
-      return <Plugins user={user.id} />;
-    }
 
     // Buyers mostly come here for their purchases, so put those first.
     if (!isDeveloper) tabs.reverse();
+    if (isSelf) rememberProfileTabs(tabs.filter(({ visible = true }) => visible).map(({ id }) => id));
+    return <SideTabs label='Profile sections' header={header} defaultActive={params.get('tab')} tabs={tabs} onChange={rememberTab} />;
+  }
 
-    const visibleTabs = tabs.filter((tab) => tab.visible !== false);
-    if (visibleTabs.length === 1) {
-      return visibleTabs[0].content();
-    }
-
-    const requested = params.get('tab');
-    const defaultActive = visibleTabs.some((tab) => tab.id === requested) ? requested : visibleTabs[0].id;
-
-    return <Tabs className='profile-tabs' defaultActive={defaultActive} tabs={tabs} onChange={rememberTab} />;
+  function rememberTab(id) {
+    const url = new URL(location.href);
+    url.searchParams.set('tab', id);
+    history.replaceState(history.state, '', url);
   }
 
   function PaymentMethodsPanel() {
     return (
-      <div className='panel payment-methods-panel'>
-        <div className='panel-head'>
-          <h3>Payment methods</h3>
-          <span className='panel-meta'>
-            <a href={`/earnings?user=${user.id}`}>Earnings</a>
-          </span>
-        </div>
-        {isSelf && <p className='panel-hint'>Add a payment method to get paid for your plugins.</p>}
+      <Panel
+        title='Payment methods'
+        text={isSelf ? 'Add a payment method to get paid for your plugins.' : undefined}
+        controls={
+          <a className='panel-more' href={`/earnings?user=${user.id}`}>
+            Earnings
+          </a>
+        }
+      >
         {paymentMethodsList}
-      </div>
+      </Panel>
     );
-  }
-
-  /**
-   * @param {string} tabId
-   */
-  function selectTab(tabId) {
-    document.querySelector(`#user .profile-tabs .tab-btn[data-tab="${tabId}"]`)?.click();
-    document.querySelector('#user .profile-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  /**
-   * Keep the active tab in the url so reloads and shared links land on it.
-   * @param {string} tabId
-   */
-  function rememberTab(tabId) {
-    const url = new URL(window.location.href);
-    url.searchParams.set('tab', tabId);
-    history.replaceState(history.state, document.title, `${url.pathname}${url.search}`);
   }
 
   async function fetchDashboard() {
@@ -416,4 +397,16 @@ export default async function User({ userId }) {
       />
     );
   }
+}
+
+/** Older profiles may have an address that was stored without a check. */
+function ProfileWebsite({ website }) {
+  const url = safeSponsorWebsite(website);
+  if (!url) return '';
+  return (
+    <a href={url} target='_blank' rel='noopener' title={url}>
+      <span className='icon earth' />
+      <span className='label'>{website.trim().replace(/^https?:\/\/|\/$/gi, '')}</span>
+    </a>
+  );
 }

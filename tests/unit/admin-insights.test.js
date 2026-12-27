@@ -47,28 +47,16 @@ describe('users', () => {
     expect({ total, today }).toEqual({ total: 5, today: 1 });
     expect(week).toEqual({ count: 3, previous: 0 });
     expect(month).toEqual({ count: 4, previous: 0 });
-    expect(growth.day).toHaveLength(30);
-    expect(growth.day.at(-1)).toEqual({ start: '2026-12-25', count: 1, total: 5 });
-    // Weeks start on Monday: the 20th was a Sunday.
-    expect(growth.week.slice(-2)).toEqual([
-      { start: '2026-12-14', count: 1, total: 3 },
-      { start: '2026-12-21', count: 2, total: 5 },
-    ]);
-    expect(growth.month.slice(-2)).toEqual([
-      { start: '2026-11-01', count: 1, total: 2 },
-      { start: '2026-12-01', count: 3, total: 5 },
-    ]);
-    expect(growth.year).toEqual([
-      { start: '2024-01-01', count: 1, total: 1 },
-      { start: '2025-01-01', count: 0, total: 1 },
-      { start: '2026-01-01', count: 4, total: 5 },
-    ]);
+    expect(growth).toMatchObject({ start: '2024-02-01', before: 0 });
+    expect(growth.counts).toHaveLength(1059);
+    expect(growth.counts.slice(-6)).toEqual([1, 1, 0, 0, 0, 1]);
+    expect(growth.counts.reduce((total, count) => total + count, 0)).toBe(5);
   });
 
   it('gives zeros without users', () => {
     const users = insights.users();
     expect(users).toMatchObject({ total: 0, pro: 0, verified: 0, developers: 0, signedIn: 0, signIn: [] });
-    expect(users.growth.year).toHaveLength(2);
+    expect(users.growth).toEqual({ start: '2026-11-26', before: 0, counts: new Array(30).fill(0) });
   });
 });
 
@@ -106,6 +94,13 @@ describe('sponsors', () => {
       { name: 'Website', count: 2, amount: 1000 },
       { name: 'Google Play', count: 1, amount: 100 },
     ]);
+  });
+
+  it('goes back to the first month with revenue', () => {
+    insert('sponsor', [{ ...paid, email: 'a@example.com', tier: 'gold', created_at: '2024-11-05 00:00:00' }]);
+    const { monthly } = insights.sponsors();
+    expect(monthly).toHaveLength(26);
+    expect(monthly[0]).toEqual({ month: '2024-11', sponsors: 1000 });
   });
 
   it('never sends an email address', () => {
@@ -168,7 +163,8 @@ describe('plugins and payouts', () => {
       stale: 1,
     });
     expect(result.downloads).toMatchObject({ total: 45, today: 1, month: { count: 2, previous: 1 } });
-    expect(result.downloads.daily).toHaveLength(30);
+    expect(result.downloads.daily).toHaveLength(90);
+    expect(result.downloads.daily.slice(-2).map(({ count }) => count)).toEqual([1, 1]);
     expect(result.trending.map(({ id, count }) => [id, count])).toEqual([['a', 2]]);
     expect(result.mostDownloaded.map(({ id }) => id)).toEqual(['b', 'a']);
   });

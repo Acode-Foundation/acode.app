@@ -189,7 +189,7 @@ it.each([
   { tagline: 42 },
   { tagline: 'x'.repeat(501) },
   { image: {} },
-  { image: 'x'.repeat(2 * 1024 * 1024 + 1) },
+  { image: 'x'.repeat(7 * 1024 * 1024 + 1) },
   { public: 'false' },
   { public: 'true' },
   { public: 2 },

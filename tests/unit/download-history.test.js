@@ -74,6 +74,7 @@ beforeEach(() => {
     '../lib/developerDashboard': { DOWNLOAD_RETENTION_DAYS: 91 },
     '../lib/cronNotifier': { createNotifier: () => notifier },
     '../lib/downloadHistory': history,
+    '../lib/abandonedSponsorships': vi.fn(),
   });
 });
 

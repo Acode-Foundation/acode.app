@@ -1,0 +1,19 @@
+.theme-switch {
+  flex: none;
+  width: fit-content;
+}
+
+#user-menu .theme-switch {
+  width: auto;
+  padding: 8px 10px 10px;
+
+  .segments {
+    display: flex;
+    width: 100%;
+
+    button {
+      flex: 1;
+      padding: 0;
+    }
+  }
+}

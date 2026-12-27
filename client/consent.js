@@ -7,7 +7,11 @@ import { CONSENT_KEY, createConsentController, suppressAdIntents, suppressVignet
 const APP_STORE = new URL(APP_STORE_URL);
 const APP_STORE_PATH_ID = APP_STORE.pathname.split('/').pop();
 
-const adsAllowed = document.currentScript?.dataset.adsDisabled === 'false' && !isAdFreeRoute(location.pathname);
+// The server also turns ads off for documents whose route may have them, such as missing plugins. Those stay ad-free.
+// Otherwise the current route decides, because most pages open without a reload.
+const adsDisabled = document.currentScript?.dataset.adsDisabled;
+const routeDecides = adsDisabled === 'false' || (adsDisabled === 'true' && isAdFreeRoute(location.pathname));
+const adsAllowed = () => routeDecides && !isAdFreeRoute(location.pathname);
 // Do this before injecting either Google script, including on remembered consent.
 suppressVignettes(document.body);
 suppressAdIntents(document.body);
@@ -27,13 +31,19 @@ const controller = createConsentController({
       script.async = true;
       script.crossOrigin = 'anonymous';
       script.onload = resolve;
-      script.onerror = reject;
+      script.onerror = (error) => {
+        // The router takes this element for a running ad SDK.
+        script.remove();
+        reject(error);
+      };
       document.head.append(script);
     }),
   observeAds: () => observeAdUnits(document.body),
   setAdsVisible: (visible) => document.documentElement.classList.toggle('optional-ads-enabled', visible),
   reload: () => location.reload(),
 });
+
+document.addEventListener('routechange', controller.routeChanged);
 
 const panel = document.createElement('section');
 panel.className = 'cookie-consent';

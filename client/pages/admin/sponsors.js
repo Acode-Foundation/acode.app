@@ -1,15 +1,16 @@
 import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import createRefreshButton from 'components/refreshButton';
+import { Badge, createPagination, IconButton, Toolbar } from 'components/ui';
+import createBoard, { barList } from 'components/ui/board';
+import Card from 'components/ui/card';
+import { monthlyAmountsConfig } from 'components/ui/charts';
+import Segments from 'components/ui/segments';
+import { BOARDS, skeletonRows } from 'components/ui/skeleton';
 import Ref from 'html-tag-js/ref';
 import { formatRupees } from 'lib/formatNumber';
 import moment from 'moment';
-import createBoard, { barList } from './board';
-import Card from './card';
-import { monthlyAmountsConfig } from './charts';
 import listInsights, { showList } from './listInsights';
-import Segments from './segments';
-import { Badge, createPagination, IconButton, Toolbar } from './ui';
 
 const FILTERS = [
   ['', 'All'],
@@ -31,8 +32,8 @@ export default function Sponsors({ signal }) {
 
   let filter = '';
   let insights;
-  const cards = createBoard({ signal });
-  const details = createBoard({ signal });
+  const cards = createBoard({ signal, skeleton: BOARDS.sponsors });
+  const details = createBoard({ signal, skeleton: [{ charts: 1 }, { panels: [6, 3] }] });
   const filters = <Segments label='Show' options={FILTERS} value={filter} onChange={setFilter} />;
   const loadInsights = listInsights({ section: 'sponsors', boards: [cards, details], render: renderInsights, signal });
 
@@ -146,6 +147,8 @@ export default function Sponsors({ signal }) {
       page = totalPages.value;
     }
 
+    if (!ref.el.childElementCount) ref.append(...skeletonRows({ columns: 10 }));
+
     try {
       const res = await fetch(`/api/admin/sponsors?page=${page}&limit=${limit}${filter && `&status=${filter}`}`, { signal: requestSignal });
       if (!res.ok) throw new Error('Failed to load sponsors');
@@ -200,7 +203,7 @@ export default function Sponsors({ signal }) {
       return true;
     } catch (error) {
       if (requestSignal.aborted) return false;
-      ref.el.querySelector('[data-load-error]')?.remove();
+      for (const row of ref.el.querySelectorAll('.skeleton-row, [data-load-error]')) row.remove();
       ref.append(
         <tr data-load-error>
           <td colSpan='10' className='error-cell' role='alert'>

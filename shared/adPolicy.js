@@ -10,18 +10,20 @@ function isAdminRoute(pathname) {
   return /^\/admin(?:\/|$)/i.test(pathname);
 }
 
-// The sponsors page shows sponsors only: no Google ads and no promotional banner. The admin panel has no banner
-// either, so that admins at work don't count as impressions.
+// The admin panel has no promotional banner, so that admins at work don't count as impressions.
 function isPromotionFreeRoute(pathname) {
-  return /^\/sponsors\/?$/i.test(pathname) || isAdminRoute(pathname) || isAccountRoute(pathname);
+  return isAdminRoute(pathname) || isAccountRoute(pathname);
 }
 
 function isAdFreeRoute(pathname) {
-  // Router reloads across this boundary so an already-loaded ad SDK cannot run on ad-free pages.
+  // The router reloads on the way to these pages if the ad SDK is loaded, because it can't be unloaded.
   return (
     /^\/(?:index\.html?\/?)?$/i.test(pathname) ||
     /^\/(?:policy|terms|refund|about|contact)\/?$/i.test(pathname) ||
     /^\/faqs(?:\/|$)/i.test(pathname) ||
+    // Sponsors don't share their pages with Google ads, only with our own promotions. Google's full-screen ads would
+    // also interrupt who is about to pay.
+    /^\/(?:sponsors|become-sponsor)\/?$/i.test(pathname) ||
     isPromotionFreeRoute(pathname)
   );
 }

@@ -10,9 +10,13 @@ import Markdown from 'components/markdown';
 import PluginSecurity from 'components/pluginSecurity';
 import PluginStatus from 'components/pluginStatus';
 import BuyButton, { checkPluginOwnership } from 'components/razorpayCheckout';
-import Tabs from 'components/tabs';
+import SideTabs from 'components/sideTabs';
+import { PLUGIN_TABS } from 'components/sideTabs/menus';
+import { Button } from 'components/ui';
+import { skeletonPanels, skeletonRows } from 'components/ui/skeleton';
 import YearSelect from 'components/YearSelect';
 import Ref from 'html-tag-js/ref';
+import { reducedMotion } from 'lib/efficiency';
 import { calcRating, getLoggedInUser, gravatar, hideLoading, showLoading } from 'lib/helpers';
 import { applyErrorMetadata, applyPluginMetadata } from 'lib/pageMetadata';
 import Router from 'lib/Router';
@@ -96,7 +100,8 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
     renderOrders(ordersList, pluginId, selectYear.value, selectMonth.value);
   };
   const $orders = <Order />;
-  const shouldShowOrders = user && (user.id === userId || user.isAdmin) && !!plugin.price;
+  // Never null, which the tabs would not take for hidden.
+  const shouldShowOrders = Boolean(user && (user.id === userId || user.isAdmin) && plugin.price);
   const canSeeScans = Boolean(user && (user.id === userId || user.isAdmin));
 
   const canInstall =
@@ -269,114 +274,119 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
     );
   }
 
-  return (
-    <section ref={pluginSectionRef} id='plugin' className={user?.isAdmin && status_text ? 'has-status-actions' : ''}>
-      <div className='row plugin-head google-anno-skip'>
-        <div className='plugin-logo'>
-          <img src={`/plugin-icon/${id}`} alt={name} attr-fetchpriority='high' />
-          {canInstall && (
-            <button type='button' onclick={() => window.open(`acode://plugin/install/${pluginId}`)}>
-              <span className='icon download' /> Install
-            </button>
+  const statusActions = <div style={{ display: 'contents' }} />;
+  const icon = <img src={`/plugin-icon/${id}`} alt={name} attr-fetchpriority='high' />;
+  const title = <strong>{name}</strong>;
+  const header = [
+    <div className='row plugin-head google-anno-skip'>
+      <div className='plugin-logo'>
+        {icon}
+        {canInstall && (
+          <button type='button' onclick={() => window.open(`acode://plugin/install/${pluginId}`)}>
+            <span className='icon download' /> Install
+          </button>
+        )}
+      </div>
+      <div className='info-container'>
+        <div className='plugin-title'>
+          {title}
+          <PluginStatus status={status_text} id={id} name={name} style='page' actions={statusActions} />
+        </div>
+        {updatedAt && <small>Updated {since(updatedAt)}</small>}
+        <div className='info'>
+          {supportedEditor && <EditorType type={supportedEditor} className='chip' />}
+          <span className='chip'>v {version}</span>
+          {+downloads ? (
+            <div className='chip'>
+              <span className='icon download' />
+              <span>{downloads.toLocaleString()}</span>
+            </div>
+          ) : (
+            <div className='chip'>
+              <span style={{ color: 'var(--ui-warning)' }}>New</span>
+            </div>
+          )}
+          {license && license.toLowerCase() !== 'unknown' && (
+            <div className='chip'>
+              <span className='icon certificate' />
+              <span>{license}</span>
+            </div>
+          )}
+          {votesUp + votesDown > 0 && (
+            <div
+              className='chip'
+              onclick={() => {
+                const btn = pluginSectionRef.get('[data-tab="comments"]');
+                if (btn) btn.click();
+              }}
+            >
+              {reducedMotion() ? (
+                <span className='icon thumb_up' role='img' aria-label='thumbs up' />
+              ) : (
+                <img src='/thumbs-up.gif' alt='thumbs up' className='thumbs-up' />
+              )}
+              <span ref={ratingRef}>{calcRating(votesUp, votesDown)}</span>
+            </div>
           )}
         </div>
-        <div className='info-container'>
-          <div className='plugin-title'>
-            <strong>{name}</strong>
-            <PluginStatus status={status_text} id={id} name={name} style='page' />
-          </div>
-          {updatedAt && <small>Updated {since(updatedAt)}</small>}
-          <div className='info'>
-            {supportedEditor && <EditorType type={supportedEditor} className='chip' />}
-            <span className='chip'>v {version}</span>
-            {+downloads ? (
-              <div className='chip'>
-                <span className='icon download' />
-                <span>{downloads.toLocaleString()}</span>
-              </div>
-            ) : (
-              <div className='chip'>
-                <span style={{ color: 'gold' }}>New</span>
-              </div>
-            )}
-            {license && license.toLowerCase() !== 'unknown' && (
-              <div className='chip'>
-                <span className='icon certificate' />
-                <span>{license}</span>
-              </div>
-            )}
-            {votesUp + votesDown > 0 && (
-              <div
-                className='chip'
-                onclick={() => {
-                  const btn = pluginSectionRef.get('[data-tab="comments"]');
-                  if (btn) btn.click();
-                }}
-              >
-                <img src='/thumbs-up.gif' alt='thumbs up' />
-                <span ref={ratingRef}>{calcRating(votesUp, votesDown)}</span>
-              </div>
-            )}
-          </div>
-          <div className='info'>
-            <span className='chip'>
-              <a href={`/profile/${userId}`}>{author}</a>&nbsp;{!!authorVerified && <span className='icon verified' />}
-            </span>
-            {repositoryUrl && (
-              <a className='chip' href={repositoryUrl} rel='noopener noreferrer nofollow'>
-                repository
-              </a>
-            )}
-          </div>
+        <div className='info'>
+          <span className='chip'>
+            <a href={`/profile/${userId}`}>{author}</a>&nbsp;{!!authorVerified && <span className='icon verified' />}
+          </span>
+          {repositoryUrl && (
+            <a className='chip' href={repositoryUrl} rel='noopener noreferrer nofollow'>
+              repository
+            </a>
+          )}
         </div>
       </div>
-      {Boolean(process.env.RAZORPAY_ENABLED && price) && (
-        <div className='plugin-head'>
-          <PurchaseSection />
-          <div className='website-purchase-info'>
-            <span className='icon info' />
-            Purchases made via website are supported in Acode v1.12.0 and above.
-          </div>
+    </div>,
+    Boolean(process.env.RAZORPAY_ENABLED && price) && (
+      <div className='plugin-head'>
+        <PurchaseSection />
+        <div className='website-purchase-info'>
+          <span className='icon info' />
+          Purchases made via website are supported in Acode v1.12.0 and above.
         </div>
-      )}
-      <div className='detailed'>
-        <Tabs
-          variant='underline'
-          defaultActive={section}
-          onChange={(tabId) => {
-            Router.setUrl(`/plugin/${pluginId}/${tabId}`);
-            applyPluginMetadata(plugin);
-          }}
-          tabs={[
-            { id: 'description', label: 'Description', content: $description },
-            {
-              id: 'changelogs',
-              label: 'Changelogs',
-              content: () =>
-                plugin.changelogs ? (
-                  <Markdown content={plugin.changelogs} />
-                ) : (
-                  <span style={{ opacity: 0.8, fontSize: 'italic' }}>No changelogs</span>
-                ),
-            },
-            {
-              id: 'comments',
-              label: reviewTabLabel(commentCount),
-              content: () => {
-                renderComments(commentListRef, userId, user, pluginId, author);
-                return $comments;
-              },
-            },
-            { id: 'orders', label: 'Orders', visible: shouldShowOrders, content: $orders },
-            {
-              id: 'security',
-              label: 'Security',
-              visible: canSeeScans,
-              content: () => <PluginSecurity pluginId={pluginId} isAdmin={Boolean(user?.isAdmin)} />,
-            },
-          ]}
-        />
       </div>
+    ),
+  ].filter(Boolean);
+
+  return (
+    <section ref={pluginSectionRef} id='plugin' className={user?.isAdmin && status_text ? 'has-status-actions' : ''}>
+      {statusActions}
+      <SideTabs
+        label='Plugin sections'
+        header={header}
+        hero={{ image: icon, title }}
+        defaultActive={section}
+        onChange={(tabId) => {
+          Router.setUrl(`/plugin/${pluginId}/${tabId}`);
+          applyPluginMetadata(plugin);
+        }}
+        tabs={[
+          { ...PLUGIN_TABS.description, content: $description },
+          {
+            ...PLUGIN_TABS.changelogs,
+            content: () =>
+              plugin.changelogs ? <Markdown content={plugin.changelogs} /> : <span style={{ opacity: 0.8, fontSize: 'italic' }}>No changelogs</span>,
+          },
+          {
+            ...PLUGIN_TABS.comments,
+            label: reviewTabLabel(commentCount),
+            content: () => {
+              renderComments(commentListRef, userId, user, pluginId, author);
+              return $comments;
+            },
+          },
+          { ...PLUGIN_TABS.orders, visible: shouldShowOrders, content: $orders },
+          {
+            ...PLUGIN_TABS.security,
+            visible: canSeeScans,
+            content: () => <PluginSecurity pluginId={pluginId} isAdmin={Boolean(user?.isAdmin)} />,
+          },
+        ]}
+      />
     </section>
   );
 
@@ -384,8 +394,10 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
     plugin.comment_count = Math.max(0, plugin.comment_count - 1);
     if (vote === 1) plugin.votes_up = Math.max(0, plugin.votes_up - 1);
     if (vote === -1) plugin.votes_down = Math.max(0, plugin.votes_down - 1);
-    const tab = pluginSectionRef.el.querySelector('[data-tab="comments"]');
-    if (tab) tab.textContent = reviewTabLabel(plugin.comment_count);
+    // In the menu and in the bar.
+    for (const label of pluginSectionRef.el.querySelectorAll(':is([data-tab="comments"], [data-shortcut="comments"]) .tab-label')) {
+      label.textContent = reviewTabLabel(plugin.comment_count);
+    }
     if (ratingRef.el) {
       ratingRef.textContent = calcRating(plugin.votes_up, plugin.votes_down);
       if (!plugin.votes_up && !plugin.votes_down) ratingRef.el.parentElement.remove();
@@ -395,12 +407,12 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
 
   function Order() {
     return (
-      <div>
-        <div style={{ textAlign: 'center' }}>
+      <div className='ui plugin-orders'>
+        <div className='plugin-orders-period'>
           <YearSelect ref={selectYear} onChange={updateOrder} />
           <MonthSelect ref={selectMonth} onChange={updateOrder} />
         </div>
-        <div className='table-wrapper'>
+        <div className='table-container'>
           <table>
             <thead>
               <tr>
@@ -411,11 +423,7 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
                 <th>Status</th>
               </tr>
             </thead>
-            <tbody ref={ordersList}>
-              <tr>
-                <td colspan='5'>Loading...</td>
-              </tr>
-            </tbody>
+            <tbody ref={ordersList}></tbody>
           </table>
         </div>
       </div>
@@ -423,17 +431,43 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
   }
 }
 
+/** The latest request of each list. */
+const orderRequests = new WeakMap();
+
 async function renderOrders(ref, pluginId, year, month) {
-  ref.innerHTML = '';
+  const list = ref.el || ref;
+  list.replaceChildren(...skeletonRows({ columns: 5, rows: 4 }));
   if (!month) month = moment().month();
   if (!year) year = moment().year();
   const url = `/api/plugin/orders/${pluginId}/${year}/${month}`;
-  const orders = await fetch(url).then((res) => res.json());
+  const request = {};
+  orderRequests.set(list, request);
+  let orders;
+  try {
+    const response = await fetch(url);
+    orders = await response.json();
+    if (!response.ok || !Array.isArray(orders)) throw new Error(orders?.error || 'Unable to load orders');
+  } catch (error) {
+    if (orderRequests.get(list) !== request) return;
+    console.error('Unable to load the orders of a plugin', error);
+    list.replaceChildren(
+      <tr>
+        <td colspan='5' className='error-cell'>
+          <p>Could not load the orders.</p>
+          <Button small={true} label='Try again' onclick={() => renderOrders(list, pluginId, year, month)} />
+        </td>
+      </tr>,
+    );
+    return;
+  }
+  // Another month was picked in the meantime.
+  if (orderRequests.get(list) !== request) return;
+  list.replaceChildren();
 
   if (!orders.length) {
-    ref.append(
+    list.append(
       <tr>
-        <td colspan='5' style={{ textAlign: 'center', opacity: 0.6, padding: '20px 0' }}>
+        <td colspan='5' className='empty-cell'>
           No orders for this period
         </td>
       </tr>,
@@ -447,7 +481,7 @@ async function renderOrders(ref, pluginId, year, month) {
     const statusClass = statusLabel.toLowerCase();
     const packageName = /free$/.test(order.package) ? 'Free' : 'Paid';
     const provider = order.provider === 'razorpay' ? 'Razorpay' : 'Google Play';
-    ref.append(
+    list.append(
       <tr className='order'>
         <td className='date'>{date}</td>
         <td className='date'>{packageName}</td>
@@ -472,7 +506,7 @@ async function renderComments(ref, pluginUserId, user, id, author) {
   const restoreFocus = list.contains(document.activeElement);
   setReviewStatus(list, 'Loading reviews…');
   ref.innerHTML = '';
-  ref.append(<p className='reviews-state'>Loading reviews…</p>);
+  ref.append(<div className='ui'>{skeletonPanels(3, { silent: true })}</div>);
   try {
     const response = await fetch(`/api/comments/${id}`);
     if (!response.ok) throw new Error('Unable to load reviews');
@@ -559,7 +593,7 @@ function Comment({
       />,
     );
   } else if (user?.isAdmin && flaggedByAuthor) {
-    meta.append(<span className='icon flag danger' title='Flag this comment' />);
+    meta.append(<span className='icon flag danger' role='img' aria-label='Flagged by the developer' title='Flagged by the developer' />);
   }
 
   if (authorReply) {
@@ -595,12 +629,12 @@ function Comment({
 
   return (
     <article id={`comment_${id}`} className='comment' aria-label={`Review by ${reviewerName}`} tabIndex={-1}>
-      <img className='reviewer-avatar' src={gravatar(github)} alt='' loading='lazy' width='32' height='32' />
       <div className='comment-header'>
+        <img className='reviewer-avatar' src={gravatar(github)} alt='' loading='lazy' width='36' height='36' />
         <span className='reviewer-name'>{reviewerName}</span>
         {(vote === 1 || vote === -1) && (
           <span
-            className='review-vote'
+            className={`review-vote ${vote === 1 ? 'is-up' : 'is-down'}`}
             role='img'
             aria-label={vote === 1 ? 'Recommended' : 'Not recommended'}
             title={vote === 1 ? 'Recommended' : 'Not recommended'}
@@ -613,10 +647,10 @@ function Comment({
             {createDuration}
           </time>
         )}
+        <div ref={meta} className='comment-meta' />
       </div>
       <p className='comment-text'>{comment}</p>
       <div ref={reply} className='comment-author-reply' />
-      <div ref={meta} className='comment-meta' />
     </article>
   );
 }
@@ -625,17 +659,13 @@ function Comment({
  * Toggles the flagged state of the provided element by updating its class name and title.
  *
  * @param {boolean} flagged - Indicates whether the element should be set as flagged.
- * @param {HTMLElement} flagRef - A reference to the HTML element that needs its class and title updated.
+ * @param {Ref} flagRef - A reference to the button that needs its class and title updated.
  */
-function toggleFlag(flagged, flagRef) {
-  flagRef.title = flagged ? 'Unflag this comment' : 'Flag this comment';
-  flagRef.setAttribute('aria-label', flagRef.title);
-  if (flagged) {
-    flagRef.className = 'icon flag danger';
-    return;
-  }
-
-  flagRef.className = 'icon outlined_flag danger';
+function toggleFlag(flagged, { el }) {
+  // On the element itself, because a Ref doesn't pass its title on.
+  el.title = flagged ? 'Unflag this comment' : 'Flag this comment';
+  el.setAttribute('aria-label', el.title);
+  el.className = `icon ${flagged ? 'flag' : 'outlined_flag'} danger`;
 }
 
 /**
@@ -657,7 +687,7 @@ async function flagComment(id, flagRef) {
 
 async function deleteComment(commentId, vote) {
   try {
-    const confirmation = await confirm('CONFIRM', 'Are you sure you want to delete your review?');
+    const confirmation = await confirm('CONFIRM', 'Are you sure you want to delete this review?');
     if (!confirmation) return false;
     const res = await requestComment(`/api/comment/${commentId}`, {
       method: 'DELETE',

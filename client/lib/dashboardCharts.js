@@ -1,3 +1,5 @@
+import { themeColor } from './theme';
+
 function hasFinitePosition(element) {
   return Number.isFinite(element?.x) && Number.isFinite(element?.y);
 }
@@ -41,9 +43,7 @@ export function drawBarValueLabels(chart, formatValue) {
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 2;
+    ctx.fillStyle = themeColor('--page-text');
 
     for (const [datasetIndex, dataset] of chart.data.datasets.entries()) {
       const meta = chart.getDatasetMeta(datasetIndex);
@@ -56,8 +56,6 @@ export function drawBarValueLabels(chart, formatValue) {
         ctx.fillText(formatValue(value), bar.x, bar.y - 2);
       }
     }
-
-    ctx.shadowBlur = 0;
   } finally {
     ctx.restore();
   }
@@ -73,7 +71,7 @@ export function createChartSafely({ createChart, previousChart, onError }) {
   }
 }
 
-export function drawCrosshair(chart, color = 'rgba(255,255,255,0.18)') {
+export function drawCrosshair(chart, color = themeColor('--page-faint')) {
   const active = chart.tooltip?.getActiveElements?.();
   if (!active?.length) return;
 

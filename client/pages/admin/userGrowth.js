@@ -1,53 +1,36 @@
-import { growthConfig } from './charts';
-import Segments from './segments';
+import { growthConfig } from 'components/ui/charts';
+import Segments from 'components/ui/segments';
 
-const PERIODS = [
-  ['day', 'Days'],
-  ['week', 'Weeks'],
-  ['month', 'Months'],
-  ['year', 'Years'],
-];
 const METRICS = [
   ['count', 'New'],
   ['total', 'Total'],
 ];
 
 /**
- * A board item with new or total users per day, week, month or year.
+ * A board item with new or total users. Zooming out turns days into weeks, months and years.
  * @param {object} options
  * @param {() => { redraw: (id: string) => void }} options.board
- * @param {'day' | 'week' | 'month' | 'year'} options.period Selected at first
+ * @param {number} options.days Shown at first
  * @param {string} [options.tab] Opened by the title
- * @returns {(growth: Record<string, object[]>) => object} Creates the item from the latest numbers
+ * @returns {(growth: { start: string, before: number, counts: number[] }) => object} Creates the item from the latest numbers
  */
-export default function createUserGrowth({ board, period, tab }) {
+export default function createUserGrowth({ board, days, tab }) {
   const id = 'growth';
   let metric = 'count';
   let growth;
   const controls = (
-    <div className='board-controls'>
-      <Segments
-        label='New or total users'
-        options={METRICS}
-        value={metric}
-        onChange={(value) => {
-          metric = value;
-          board().redraw(id);
-        }}
-      />
-      <Segments
-        label='Period'
-        options={PERIODS}
-        value={period}
-        onChange={(value) => {
-          period = value;
-          board().redraw(id);
-        }}
-      />
-    </div>
+    <Segments
+      label='New or total users'
+      options={METRICS}
+      value={metric}
+      onChange={(value) => {
+        metric = value;
+        board().redraw(id);
+      }}
+    />
   );
   return (latest) => {
     growth = latest;
-    return { id, wide: true, chart: { title: 'User growth', tab, controls, config: () => growthConfig(growth[period], period, metric) } };
+    return { id, wide: true, chart: { title: 'User growth', tab, controls, config: (view) => growthConfig(growth, metric, { days, view }) } };
   };
 }

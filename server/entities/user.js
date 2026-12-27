@@ -89,6 +89,24 @@ class User extends Entity {
     }
   }
 
+  /**
+   * The owner of what is bought without an account, so that an order always has a user. Nobody can sign in to it, and
+   * the role of deleted accounts keeps it out of mailings, transfers and verification.
+   * @returns {Promise<number>} its id
+   */
+  async getGuestId() {
+    const email = 'guest@acode.invalid';
+    // Does nothing if it exists, also when two requests are the first.
+    await this.insertOrIgnore(
+      [this.NAME, 'Guest'],
+      [this.EMAIL, email],
+      [this.ROLE, this.ROLE_DELETED],
+      [this.PASSWORD, encryptPassword(crypto.randomBytes(32).toString('hex'))],
+    );
+    const [guest] = await this.get([this.ID], [this.EMAIL, email]);
+    return guest.id;
+  }
+
   async delete(where) {
     const [column, id, comparison = '='] = Array.isArray(where) ? where : [];
     const isExactIdCondition = column === this.ID && id != null && !Array.isArray(id) && comparison === '=' && where.length <= 3;

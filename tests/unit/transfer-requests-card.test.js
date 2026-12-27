@@ -146,6 +146,7 @@ function load() {
     'components/dialogs/alert': alert,
     'components/dialogs/confirm': confirm,
     'html-tag-js/ref': () => ({ el: root }),
+    'lib/efficiency': { scrollBehavior: () => 'smooth' },
     'lib/helpers': { showLoading: vi.fn(), hideLoading: vi.fn() },
   };
   vm.runInNewContext(source, {

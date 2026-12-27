@@ -7,7 +7,6 @@ import SendOtp from 'components/sendOtp';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import { clearAccountRedirect, getAccountRedirect, safeAccountRedirect } from 'lib/appSource';
-import background from 'lib/background';
 import { getLoggedInUser, hideLoading, loadingEnd, loadingStart, showLoading, withRedirect } from 'lib/helpers';
 import Router from 'lib/Router';
 import DeleteAccount from './deleteAccount';
@@ -39,7 +38,6 @@ export default async function Profile({ mode = 'register', redirect }) {
   const successMessage = <div className='success' role='status' />;
   errorMessage.append(errorText);
   successMessage.append(successText);
-  const canvas = Ref();
   const otpInput = Ref();
   const sendOtpBtn = Ref();
 
@@ -66,8 +64,6 @@ export default async function Profile({ mode = 'register', redirect }) {
 
   email = user.email || '';
 
-  canvas.onref = () => background(canvas.el);
-
   if (!isRegister) {
     otpInput.style.display = 'none';
     sendOtpBtn.style.display = 'none';
@@ -75,7 +71,6 @@ export default async function Profile({ mode = 'register', redirect }) {
 
   return (
     <section id='register-user' className={isEdit ? 'profile-settings' : undefined}>
-      <canvas ref={canvas} id='background' />
       <AjaxForm
         className={`glass user-form${isRegister ? ' create-account' : ''}${isEdit ? ' settings-card' : ''}`}
         loading={(form) => loadingStart(form, errorText, successText)}

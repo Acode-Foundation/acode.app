@@ -22,6 +22,8 @@ beforeEach(() => {
   const module = { exports: {} };
   const dependencies = {
     './style.scss': {},
+    'components/ui': {},
+    'components/ui/skeleton': { skeletonPanels: () => element('div') },
     'html-tag-js/reactive': (value) => ({ value }),
     'html-tag-js/ref': () => ({ el: { append: vi.fn() } }),
   };
@@ -90,6 +92,13 @@ it('keeps the pill indicator aligned after resizing and font loading', async () 
   fontsLoaded();
   await Promise.resolve();
   expect(indicator.style).toMatchObject({ transform: 'translateX(140px)', width: '170px' });
+});
+
+it('hides tabs whose condition is empty, such as the orders of a plugin for visitors', async () => {
+  const visible = [null, false, 0, '', true, undefined];
+  const wrapper = await Tabs({ tabs: visible.map((value, index) => ({ id: `tab-${index}`, label: 'Tab', visible: value })) });
+  await vi.runAllTimersAsync();
+  expect(wrapper.querySelectorAll('.tab-btn').map((button) => button['data-tab'])).toEqual(['tab-4', 'tab-5']);
 });
 
 it('leaves shortcuts of the browser alone', async () => {

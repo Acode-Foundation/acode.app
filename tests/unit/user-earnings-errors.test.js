@@ -94,6 +94,7 @@ function harness({ loggedIn = { id: 7 }, userExists = true, failure, holds = [] 
     ),
     '../lib/emailCode': {},
     '../../shared/paymentMethods': paymentMethods,
+    '../../shared/sponsorWebsite': {},
     '../lib/appleOAuth': {},
   };
   const source = fs.readFileSync(path.join(root, 'server/apis/user.js'), 'utf8');

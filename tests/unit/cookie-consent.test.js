@@ -25,8 +25,9 @@ function setup({ stored, adsAllowed = true, blockedStorage = false } = {}) {
   const setAdsVisible = vi.fn();
   const reload = vi.fn();
   const win = {};
-  const controller = createConsentController({ storage, adsAllowed, loadScript, observeAds, setAdsVisible, reload, win });
-  return { storage, pending, failed, loadScript, stop, observeAds, setAdsVisible, reload, win, ...controller };
+  const route = { adsAllowed };
+  const controller = createConsentController({ storage, adsAllowed: () => route.adsAllowed, loadScript, observeAds, setAdsVisible, reload, win });
+  return { route, storage, pending, failed, loadScript, stop, observeAds, setAdsVisible, reload, win, ...controller };
 }
 const saved = (values = {}) => JSON.stringify({ version: 1, analytics: true, advertising: true, expires: Date.now() + CONSENT_DURATION, ...values });
 
@@ -58,6 +59,34 @@ describe('cookie consent', () => {
     expect(state.loadScript).toHaveBeenCalledTimes(1);
     expect(state.loadScript.mock.calls[0][0]).toContain('googletagmanager');
     expect(state.observeAds).not.toHaveBeenCalled();
+  });
+  it('loads ads on arrival at a page that may have them, and only once', async () => {
+    const state = setup({ stored: saved({ analytics: false }), adsAllowed: false });
+    state.routeChanged();
+    expect(state.loadScript).not.toHaveBeenCalled();
+    state.route.adsAllowed = true;
+    state.routeChanged();
+    state.routeChanged();
+    expect(state.loadScript).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('adsbygoogle'));
+    state.pending[0]();
+    await Promise.resolve();
+    expect(state.observeAds).toHaveBeenCalledOnce();
+  });
+  it('shows no ads when an ad-free page opened while the SDK was loading', async () => {
+    const state = setup({ stored: saved({ analytics: false }) });
+    state.route.adsAllowed = false;
+    state.routeChanged();
+    state.pending[0]();
+    await Promise.resolve();
+    expect(state.observeAds).not.toHaveBeenCalled();
+    expect(state.setAdsVisible).toHaveBeenLastCalledWith(false);
+  });
+  it('does not load ads when they are accepted after moving to an ad-free page', () => {
+    const state = setup();
+    state.route.adsAllowed = false;
+    state.routeChanged();
+    state.save({ analytics: false, advertising: true });
+    expect(state.loadScript).not.toHaveBeenCalled();
   });
   it('starts ads once after SDK load, including when analytics is enabled while loading', async () => {
     const state = setup();

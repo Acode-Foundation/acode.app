@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const moment = require('moment');
 const login = require('../entities/login');
 const { encryptPassword } = require('../password');
+const { safeSponsorWebsite } = require('../../shared/sponsorWebsite');
 
 function generateState() {
   return crypto.randomBytes(32).toString('hex');
@@ -62,7 +63,8 @@ async function getGitHubUser(accessToken) {
     id: String(userData.id),
     name: userData.name || userData.login,
     email: primaryEmail,
-    website: userData.blog,
+    // GitHub accepts any text here.
+    website: safeSponsorWebsite(userData.blog),
     github: userData.login,
     x: userData.twitter_username,
     avatar_url: userData.avatar_url,

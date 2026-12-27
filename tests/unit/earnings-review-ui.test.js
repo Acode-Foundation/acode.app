@@ -9,6 +9,9 @@ import * as paymentMethods from '../../shared/paymentMethods';
 const root = path.resolve(import.meta.dirname, '../..');
 const compiled = new Map();
 const files = ['pages/earnings/index.js', 'pages/user/dashboard.js', 'components/MonthSelect.js', 'components/YearSelect.js', 'lib/formatNumber.js'];
+// What the dashboard is built from, in the order that they need each other.
+const uiFiles = ['index', 'card', 'empty', 'skeleton', 'zoom', 'chartZoom', 'packing', 'masonry', 'charts', 'board'];
+files.push(...uiFiles.map((name) => `components/ui/${name}.js`));
 let dom;
 
 beforeAll(async () => {
@@ -34,6 +37,7 @@ function mount(fetch) {
   const charts = [];
   class Chart {
     static defaults = { font: {} };
+    static getChart() {}
     constructor(_canvas, config) {
       charts.push(config);
     }
@@ -51,6 +55,8 @@ function mount(fetch) {
       drawCrosshair() {},
     },
     'chart.js/auto': Chart,
+    'lib/efficiency': { reducedMotion: () => false, scrollBehavior: () => 'smooth' },
+    'lib/theme': { themeColor: (name) => name, onThemeChange() {} },
   };
   function evaluate(code) {
     const module = { exports: {} };
@@ -71,7 +77,14 @@ function mount(fetch) {
   for (const name of ['html-tag-js/ref', 'html-tag-js/reactive']) dependencies[name] = evaluate(fs.readFileSync(require.resolve(name), 'utf8'));
   for (const file of ['components/MonthSelect.js', 'components/YearSelect.js', 'lib/formatNumber.js'])
     dependencies[file.slice(0, -3)] = evaluate(compiled.get(file));
-  return { render: (file, props) => evaluate(compiled.get(file)).default(props), charts };
+  for (const name of uiFiles) {
+    const loaded = evaluate(compiled.get(`components/ui/${name}.js`));
+    const path = name === 'index' ? '' : `/${name}`;
+    dependencies[`components/ui${path}`] = loaded;
+    dependencies[`.${path}`] = loaded;
+  }
+  const { signal } = new dom.window.AbortController();
+  return { render: (file, props) => evaluate(compiled.get(file)).default({ signal, ...props }), charts };
 }
 
 const reply = (body, status = 200) => ({ status, json: async () => body });
@@ -89,7 +102,7 @@ it.each([409, 503])('keeps payment history and month selection when the unpaid r
   await vi.waitFor(() => expect(dom.window.document.querySelector('.payments tbody').textContent).toContain('Fixture Bank'));
   expect(dom.window.document.querySelectorAll('.info select')).toHaveLength(2);
   expect(dom.window.document.querySelector('.info').textContent).toContain(status === 409 ? 'Earnings under review' : 'Accounting unavailable');
-  expect(dom.window.document.querySelector('.payments button').title).toBe('download');
+  expect(dom.window.document.querySelector('.payments button').title).toBe('Download receipt');
   const month = dom.window.document.querySelector('[name="month"]');
   month.value = '0';
   month.dispatchEvent(new dom.window.Event('change'));
@@ -145,7 +158,7 @@ it('keeps dashboard statistics, settled chart values, and payment methods visibl
   await vi.waitFor(() => expect(dom.window.document.querySelector('.payout').textContent).toContain('Earnings under review'));
   expect(dom.window.document.querySelector('.payout').textContent).toContain('Fixture bank account');
   expect(dom.window.document.querySelector('.payout a').getAttribute('href')).toBe('/earnings?user=7');
-  const values = [...dom.window.document.querySelectorAll('.stat-value')].map((node) => node.textContent.trim());
+  const values = [...dom.window.document.querySelectorAll('.card .primary-value')].map((node) => node.textContent.trim());
   expect(values).toEqual(['—', '—', '5', '42']);
   await vi.waitFor(() => expect(charts).toHaveLength(2));
   expect(charts[1].data.datasets[0].data).toEqual([75, 0, 12, null, null]);

@@ -645,6 +645,7 @@ async function start() {
     '../lib/earningsReview': {},
     '../../shared/paymentMethods': paymentMethods,
     '../lib/developerDashboard': {},
+    '../../shared/sponsorWebsite': {},
     '../../constants.mjs': {},
   };
   const router = load('../../server/apis/user.js', dependencies);

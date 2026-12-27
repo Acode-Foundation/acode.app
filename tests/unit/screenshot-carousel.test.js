@@ -9,7 +9,7 @@ vi.mock('motion/mini', () => ({
       element.style[property] = Array.isArray(value) ? value.at(-1) : value;
     }
     // biome-ignore lint/suspicious/noThenProperty: Motion's animation controls are intentionally thenable.
-    return { stop: vi.fn(), complete: vi.fn(), then: (callback) => callback() };
+    return { state: 'running', stop: vi.fn(), complete: vi.fn(), then: (callback) => callback() };
   }),
 }));
 
@@ -80,7 +80,6 @@ describe('homepage screenshot carousel', () => {
   let triggers;
   let motion;
   let page;
-  let scroller;
   let observer;
   let reportVisibility;
   let dispose;
@@ -124,15 +123,14 @@ describe('homepage screenshot carousel', () => {
         '[data-slide]': dots,
         '[data-expand]': triggers,
       })[selector];
-    scroller = new Element();
-    scroller.style.overflow = 'auto';
-    gallery.closest = () => scroller;
     page = new Element();
     page.hidden = false;
     motion = new Element();
     motion.matches = false;
+    page.body = { classList: { contains: () => false } };
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
     vi.stubGlobal('document', page);
-    vi.stubGlobal('window', { matchMedia: () => motion });
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { matchMedia: () => motion }));
     vi.stubGlobal(
       'IntersectionObserver',
       class {
@@ -308,11 +306,50 @@ describe('homepage screenshot carousel', () => {
     expect(activeTitle()).toBe('Linux terminal');
   });
 
-  it('opens the selected full image, locks scrolling, and restores focus on close', () => {
+  it('goes on after motion comes back, but not if the visitor chose a slide meanwhile', () => {
+    start();
+    const setMotion = (reduced, event = 'change', target = motion) => {
+      motion.matches = reduced;
+      fire(target, event);
+    };
+    setMotion(true);
+    vi.advanceTimersByTime(12000);
+    expect(activeTitle()).toBe('Editor & LSP');
+    setMotion(false);
+    vi.advanceTimersByTime(6000);
+    expect(activeTitle()).toBe('Linux terminal');
+    setMotion(true);
+    fire(get('[data-next]'), 'click');
+    const title = activeTitle();
+    setMotion(false);
+    vi.advanceTimersByTime(12000);
+    expect(activeTitle()).toBe(title);
+  });
+
+  it('is not paused by the efficiency mode if it was started in spite of reduced motion', () => {
+    motion.matches = true;
+    start();
+    fire(get('[data-playback]'), 'click');
+    fire(window, 'efficiencychange');
+    vi.advanceTimersByTime(6000);
+    expect(activeTitle()).toBe('Linux terminal');
+  });
+
+  it('completes only animations that still run when motion is turned off', () => {
+    start();
+    fire(get('[data-next]'), 'click');
+    const [ended, running] = animate.mock.results.slice(-2).map(({ value }) => value);
+    ended.state = 'finished';
+    motion.matches = true;
+    fire(motion, 'change');
+    expect(ended.complete).not.toHaveBeenCalled();
+    expect(running.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the selected full image and restores focus on close', () => {
     start();
     fire(triggers[0], 'click');
     expect(get('dialog').open).toBe(true);
-    expect(scroller.style.overflow).toBe('hidden');
     expect(get('[data-viewer-image]').src).toBe('editor.jpg');
     fire(get('[data-viewer-next]'), 'click');
     expect(get('[data-viewer-source]').srcset).toBe('terminal.webp');
@@ -320,7 +357,6 @@ describe('homepage screenshot carousel', () => {
     expect(activeTitle()).toBe('Linux terminal');
     fire(get('[data-close]'), 'click');
     expect(get('dialog').open).toBe(false);
-    expect(scroller.style.overflow).toBe('auto');
     expect(triggers[1].focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
@@ -348,13 +384,12 @@ describe('homepage screenshot carousel', () => {
     expect(activeTitle()).toBe('Linux terminal');
   });
 
-  it('dismisses the viewer with Escape and restores scrolling', () => {
+  it('dismisses the viewer with Escape', () => {
     start();
     fire(triggers[0], 'click');
     const event = fire(get('dialog'), 'keydown', { key: 'Escape' });
     expect(event.defaultPrevented).toBe(true);
     expect(get('dialog').open).toBe(false);
-    expect(scroller.style.overflow).toBe('auto');
   });
 
   it('supports horizontal swipes without opening the viewer or hijacking vertical scrolling', () => {
@@ -370,13 +405,12 @@ describe('homepage screenshot carousel', () => {
     expect(fire(viewport, 'click').defaultPrevented).toBe(false);
   });
 
-  it('releases timers, observers, listeners, and the scroll lock on route cleanup', () => {
+  it('releases timers, observers, and listeners on route cleanup', () => {
     start();
     fire(triggers[0], 'click');
     dispose();
     expect(observer.disconnect).toHaveBeenCalled();
     expect(get('dialog').open).toBe(false);
-    expect(scroller.style.overflow).toBe('auto');
     expect(vi.getTimerCount()).toBe(0);
     fire(get('[data-next]'), 'click');
     expect(activeTitle()).toBe('Editor & LSP');

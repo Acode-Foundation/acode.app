@@ -1,8 +1,7 @@
+@use '../../mixins' as *;
+
 #plugins {
-  max-width: 1120px;
-  width: calc(100% - 48px);
-  margin: 0 auto;
-  padding-top: clamp(2.5rem, 6vw, 4.5rem);
+  @include page(1120px);
 
   &::after {
     content: '';
@@ -12,15 +11,6 @@
 
   .plugins-browse {
     margin-bottom: 24px;
-
-    h1 {
-      margin-bottom: 24px;
-      font-size: clamp(2.2rem, 5vw, 3.4rem);
-      font-weight: 500;
-      letter-spacing: -0.05em;
-      line-height: 1.1;
-      color: #fff;
-    }
   }
 
   .plugins-toolbar {
@@ -30,8 +20,8 @@
     gap: 8px;
 
     &__search {
-      flex: 1 1 280px;
-      max-width: 420px;
+      // Takes what the filters leave. They only grow in a row of their own.
+      flex: 999 1 280px;
 
       .custom-input {
         margin: 0;
@@ -39,6 +29,7 @@
     }
 
     &__filters {
+      flex: 1 1 auto;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -61,7 +52,7 @@
 
       &:hover {
         color: var(--page-text);
-        background: rgba(255, 255, 255, 0.05);
+        background: rgb(var(--ink) / 0.05);
       }
 
       &[hidden] {
@@ -74,20 +65,23 @@
   .plugins-select {
     position: relative;
     display: inline-flex;
+    flex: 1 1 auto;
     align-items: center;
+    box-sizing: border-box;
     height: 42px;
-    border: 1px solid var(--page-line);
+    border: 1px solid var(--field-edge, var(--page-line));
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.05);
+    @include glass-control;
+    background: var(--field-background, var(--control-background));
     transition: border-color 0.2s ease;
 
     &:hover {
-      border-color: rgba(255, 255, 255, 0.16);
+      border-color: rgb(var(--ink) / 0.16);
     }
 
     &:focus-within {
       border-color: var(--page-accent);
-      box-shadow: 0 0 0 1px var(--page-accent);
+      box-shadow: 0 0 0 1px var(--page-accent), var(--control-shadow);
     }
 
     span {
@@ -98,6 +92,7 @@
     }
 
     select {
+      flex: 1;
       height: 100%;
       margin: 0;
       padding: 0 34px 0 6px;
@@ -120,7 +115,6 @@
     .plugins-toolbar {
       &__search {
         flex-basis: 100%;
-        max-width: none;
       }
 
       &__filters {
@@ -134,7 +128,6 @@
       min-width: 0;
 
       select {
-        flex: 1;
         min-width: 0;
         text-overflow: ellipsis;
       }

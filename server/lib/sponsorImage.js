@@ -6,9 +6,13 @@ const sharp = require('sharp');
 const { fileInDir } = require('./pluginScanner');
 
 const SPONSOR_IMAGES_DIR = path.resolve(__dirname, '../../data/sponsors');
-// The website and the app both cap logos at about 500KB.
-const MAX_IMAGE_BYTES = 1024 * 1024;
-const MAX_INPUT_PIXELS = 25_000_000;
+// The website tells people the same limit.
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+// Photos of phones have up to 48 megapixels.
+const MAX_INPUT_PIXELS = 50_000_000;
+/** Larger logos are stored as WebP within these limits. The largest place for a logo is far smaller. */
+const MAX_STORED_BYTES = 512 * 1024;
+const MAX_STORED_SIDE = 1024;
 /** Formats stored as uploaded, keyed by sharp's format name. */
 const KEPT_FORMATS = { png: 'png', jpeg: 'jpg', webp: 'webp' };
 /**
@@ -85,15 +89,16 @@ function resolveImage(dir, filename) {
 }
 
 /**
- * Turn an uploaded data URL into a stored sponsor logo. PNG, JPEG and WebP are
- * kept as they are; any other image sharp can decode (GIF, SVG, …) is stored as
- * PNG. Anything that isn't an image is rejected.
+ * Turn an uploaded data URL into a stored sponsor logo. Small PNG, JPEG and WebP
+ * images are kept as they are, larger ones are resized and compressed; any other
+ * image sharp can decode (GIF, SVG, …) is stored as PNG. Anything that isn't an
+ * image is rejected.
  * @param {string} dataUrl `data:<type>;base64,<data>`
  * @param {string} [dir]
  * @returns {Promise<string | null>} the stored file name, or null if there is no usable image
  */
 async function saveSponsorImage(dataUrl, dir = SPONSOR_IMAGES_DIR) {
-  const image = await decodeSponsorImage(dataUrl);
+  const image = await decodeSponsorImage(dataUrl, { anyFormat: true });
   if (!image) return null;
 
   const filename = `${crypto.randomUUID()}.${image.extension}`;
@@ -106,30 +111,64 @@ async function removeSponsorImage(filename, dir = SPONSOR_IMAGES_DIR) {
   await rm(fileInDir(dir, filename), { force: true });
 }
 
+/** By its first bytes, whatever type it claims. */
+function isKeptFormat(input) {
+  const start = input.toString('latin1', 0, 12);
+  return start.startsWith('\x89PNG') || start.startsWith('\xff\xd8\xff') || (start.startsWith('RIFF') && start.endsWith('WEBP'));
+}
+
 /**
  * @param {string} dataUrl
+ * @param {object} [options]
+ * @param {boolean} [options.anyFormat] Also what isn't PNG, JPEG or WebP. Only for someone who has paid: a small SVG can
+ * take minutes to draw
  * @returns {Promise<{ buffer: Buffer, extension: string } | null>}
  */
-async function decodeSponsorImage(dataUrl) {
+async function decodeSponsorImage(dataUrl, { anyFormat = false } = {}) {
   if (typeof dataUrl !== 'string') return null;
   const match = /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+=-]+)*;base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl.trim());
   if (!match) return null;
 
   const input = Buffer.from(match[1], 'base64');
-  if (!input.length || input.length > MAX_IMAGE_BYTES) return null;
+  if (!input.length || input.length > MAX_IMAGE_BYTES || !(anyFormat || isKeptFormat(input))) return null;
 
   try {
-    const { format } = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
+    const { format, width, height } = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
+    const small = Math.max(width, height) <= MAX_STORED_SIDE;
     const extension = KEPT_FORMATS[format];
-    if (extension) {
+    if (extension && small && input.length <= MAX_STORED_BYTES) {
       // metadata() reads only the header; decode every pixel so a truncated file isn't kept.
       await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).stats();
       return { buffer: input, extension };
     }
-    return { buffer: await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).png().toBuffer(), extension: 'png' };
+    if (!extension && small) {
+      const png = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).png().toBuffer();
+      if (png.length <= MAX_STORED_BYTES) return { buffer: png, extension: 'png' };
+    }
+    return { buffer: await shrink(input), extension: 'webp' };
   } catch {
     return null;
   }
+}
+
+/** Lower quality first and then fewer pixels, until it fits. WebP keeps transparency. */
+async function shrink(input) {
+  // Upright, because the orientation of a photo is stored beside its pixels and is lost here.
+  const { data, info } = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS })
+    .rotate()
+    .resize(MAX_STORED_SIDE, MAX_STORED_SIDE, { fit: 'inside', withoutEnlargement: true })
+    .toColourspace('srgb')
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const raw = { width: info.width, height: info.height, channels: info.channels };
+
+  for (const side of [MAX_STORED_SIDE, 768, 512, 256]) {
+    for (const quality of [90, 80, 65]) {
+      const buffer = await sharp(data, { raw }).resize(side, side, { fit: 'inside', withoutEnlargement: true }).webp({ quality }).toBuffer();
+      if (buffer.length <= MAX_STORED_BYTES) return buffer;
+    }
+  }
+  throw new Error('The image can’t be made small enough');
 }
 
 module.exports = { SPONSOR_IMAGES_DIR, decodeSponsorImage, saveSponsorImage, removeSponsorImage, sendSponsorImage, sponsorImageType };

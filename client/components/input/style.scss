@@ -1,36 +1,109 @@
-@mixin input-active($labelTop) {
-  transform: translateY($labelTop) scale(0.8) !important;
-  background-color: #1c1f27 !important;
-  color: var(--page-muted, rgba(241, 242, 244, 0.64)) !important;
+:where(.custom-input) :is(input, textarea, select) {
+  font-family: inherit;
+  letter-spacing: inherit;
 }
 
 .custom-input:not(.radio):not(.checkbox) {
+  // Pages can set `--field-line`, such as for an invalid value, and `--field-start` to make room for an icon.
+  --field-border: var(--field-line, var(--field-edge, rgb(var(--ink) / 0.12)));
+
   position: relative;
   width: 100%;
   height: fit-content;
   margin: 10px 0;
+  // Room for the outline, which lies above the background.
+  padding: 1px;
   z-index: 0;
   font-size: 14px;
-  background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--page-line, rgba(255, 255, 255, 0.08));
+  background: var(--field-background, var(--control-background));
   border-radius: 10px;
   box-sizing: border-box;
 
   &.drop-effect {
-    border: solid 2px var(--primary-color);
-    outline: solid 1px white;
+    outline: solid 1px var(--page-accent);
   }
 
   &:focus-within {
-    border-color: var(--page-accent, #3499fe);
-    box-shadow: 0 0 0 1px var(--page-accent, #3499fe);
+    --field-border: var(--page-accent);
+    --field-shadow: none;
+    --field-width: 2px;
+
+    .label {
+      color: var(--page-link);
+    }
+  }
+
+  // The border in three parts. The middle one is as wide as the label above it and has no line at the top then, so that
+  // nothing has to be painted behind the label, which would show on glass.
+  .outline {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    border-radius: inherit;
+    pointer-events: none;
+
+    > * {
+      box-sizing: border-box;
+      border: 0 solid var(--field-border);
+      border-width: var(--field-width, 1px) 0;
+      box-shadow: var(--field-shadow, none);
+      transition: border-color 0.15s ease;
+    }
+
+    > :first-child {
+      flex: none;
+      width: calc(var(--field-start, 14px) - 4px);
+      border-left-width: var(--field-width, 1px);
+      border-radius: inherit;
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+
+    > :last-child {
+      flex: 1;
+      min-width: 8px;
+      border-right-width: var(--field-width, 1px);
+      border-radius: inherit;
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+    }
+  }
+
+  .notch {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    padding: 0 4px;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+
+    &::before {
+      content: attr(data-label);
+      visibility: hidden;
+    }
+  }
+
+  // Something is in the field, or about to be. A select always shows something.
+  &:is(.select, :has(:is(input:not([type='file']), textarea):is(:focus, :not(:placeholder-shown)))) {
+    .label {
+      top: 0;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .notch {
+      border-top-color: transparent;
+      box-shadow: none;
+    }
   }
 
   // The global `input:not([type=checkbox]):not(...)` rule outranks the plain
   // `input` selector below and would draw a second box inside the wrapper.
   input:not([type='checkbox']):not([type='radio']):not([type='file']) {
     box-sizing: border-box;
-    padding: 0 10px;
+    padding: 0 14px 0 calc(var(--field-start, 14px) - 1px);
     border: none;
     border-radius: inherit;
     background: transparent;
@@ -45,17 +118,18 @@
 
   .label {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    padding: 5px 10px;
-    color: var(--page-muted, rgba(241, 242, 244, 0.64));
-    z-index: 1;
-    transition: all 0.2s ease-in-out;
-    display: block;
-    height: 15px;
-    margin: auto;
-    border-radius: 4px;
+    top: 50%;
+    left: var(--field-start, 14px);
+    z-index: 2;
+    max-width: calc(100% - var(--field-start, 14px) - 14px);
+    overflow: hidden;
+    color: var(--page-muted);
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transform: translateY(-50%);
+    pointer-events: none;
+    transition: top 0.15s ease, font-size 0.15s ease, color 0.15s ease;
   }
 
   input[type='number']::-webkit-inner-spin-button,
@@ -64,19 +138,11 @@
     margin: 0;
   }
 
-  input:not([type='file']) {
-
-    &:not(:placeholder-shown),
-    &:focus {
-      &+.label {
-        @include input-active(-20px);
-      }
-    }
-  }
-
-  input[type='file']+.label {
-    right: 0;
-    width: fit-content;
+  // Its label has a button that removes the file.
+  &.file .label {
+    left: 50%;
+    pointer-events: auto;
+    transform: translate(-50%, -50%);
   }
 
   textarea,
@@ -85,7 +151,7 @@
     width: 100%;
     z-index: -1;
     margin: 0;
-    color: #fff;
+    color: var(--page-text);
     background: transparent;
     border: none;
     box-shadow: none;
@@ -107,7 +173,7 @@
     }
 
     &:focus::placeholder {
-      color: var(--page-muted, rgba(241, 242, 244, 0.64)) !important;
+      color: var(--page-muted) !important;
       opacity: 1 !important;
     }
   }
@@ -126,8 +192,8 @@
       width: 100%;
       height: 40px;
       margin: 0;
-      padding: 0 36px 0 10px;
-      color: #fff;
+      padding: 0 36px 0 13px;
+      color: var(--page-text);
       background-color: transparent;
       border: none;
       font: inherit;
@@ -136,16 +202,8 @@
       // The empty placeholder option reads as a hint, not a value.
       &:invalid,
       &:has(option[value='']:checked) {
-        color: var(--page-muted, rgba(241, 242, 244, 0.64));
+        color: var(--page-muted);
       }
-    }
-
-    // A select always shows something, so its label stays above it.
-    .label {
-      transform: translateY(-20px) scale(0.8);
-      background-color: #1c1f27;
-      color: var(--page-muted, rgba(241, 242, 244, 0.64));
-      pointer-events: none;
     }
   }
 
@@ -197,19 +255,13 @@
       min-height: 100px !important;
       min-width: 100%;
       max-width: 100%;
-      border-radius: 4px;
-      padding: 15px 10px 10px 10px;
-
-      &:not(:placeholder-shown),
-      &:focus {
-        &+.label {
-          @include input-active(-10px);
-        }
-      }
+      padding: 12px 13px;
+      line-height: 1.45;
     }
+  }
 
-    .label {
-      bottom: auto !important;
-    }
+  // At the first line, not in the middle.
+  &.textarea:not(:has(textarea:is(:focus, :not(:placeholder-shown)))) .label {
+    top: 22px;
   }
 }

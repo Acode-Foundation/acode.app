@@ -2,13 +2,14 @@ import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import Input from 'components/input';
 import createRefreshButton from 'components/refreshButton';
+import { Badge, createPagination, IconButton, Toolbar } from 'components/ui';
+import createBoard, { barList, countRows } from 'components/ui/board';
+import Card from 'components/ui/card';
+import Segments from 'components/ui/segments';
+import { BOARDS, skeletonRows } from 'components/ui/skeleton';
 import Ref from 'html-tag-js/ref';
 import moment from 'moment';
-import createBoard, { barList, countRows } from './board';
-import Card from './card';
 import listInsights, { showList } from './listInsights';
-import Segments from './segments';
-import { Badge, createPagination, IconButton, Toolbar } from './ui';
 import createUserGrowth from './userGrowth';
 
 const FILTERS = [
@@ -48,9 +49,9 @@ export default function Users({ signal }) {
     debounceTimer = setTimeout(() => goTo(1), 500);
   };
 
-  const cards = createBoard({ signal });
-  const details = createBoard({ signal });
-  const userGrowth = createUserGrowth({ board: () => cards, period: 'month' });
+  const cards = createBoard({ signal, skeleton: BOARDS.users });
+  const details = createBoard({ signal, skeleton: { panels: [4] } });
+  const userGrowth = createUserGrowth({ board: () => cards, days: 365 });
   const filters = <Segments label='Show' options={FILTERS} value={filter} onChange={setFilter} />;
   const loadInsights = listInsights({ section: 'users', boards: [cards, details], render: renderInsights, signal });
   let insights;
@@ -139,6 +140,8 @@ export default function Users({ signal }) {
       page = totalPages.value;
     }
 
+    if (!ref.el.childElementCount) ref.append(...skeletonRows({ columns: 5 }));
+
     let apiUrl = `/api/admin/users?page=${page}&limit=${limit}`;
 
     if (name) {
@@ -187,7 +190,7 @@ export default function Users({ signal }) {
       return true;
     } catch (error) {
       if (requestSignal.aborted) return false;
-      ref.el.querySelector('[data-load-error]')?.remove();
+      for (const row of ref.el.querySelectorAll('.skeleton-row, [data-load-error]')) row.remove();
       ref.append(
         <tr data-load-error>
           <td colSpan='5' className='error-cell' role='alert'>

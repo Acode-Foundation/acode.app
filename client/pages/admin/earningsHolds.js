@@ -1,11 +1,12 @@
 import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import createRefreshButton from 'components/refreshButton';
+import { Badge, Button, Facts, Notice, Panel, PanelHeading } from 'components/ui';
+import createBoard from 'components/ui/board';
+import Card from 'components/ui/card';
+import { emptyState } from 'components/ui/empty';
+import { BOARDS } from 'components/ui/skeleton';
 import { formatExactNumber } from 'lib/formatNumber';
-import createBoard from './board';
-import Card from './card';
-import { emptyState } from './empty';
-import { Badge, Button, Facts, Notice, Panel, PanelHeading } from './ui';
 import './earningsHolds.scss';
 
 // Recalculating the month clears `recalculable` reasons, so clearing them by hand is a last resort.
@@ -42,7 +43,7 @@ export default function EarningsHolds({ onCount, signal }) {
   let requestController;
   signal.addEventListener('abort', () => requestController?.abort(), { once: true });
 
-  const cards = createBoard({ signal });
+  const cards = createBoard({ signal, skeleton: BOARDS.holds });
   const summary = <p className='holds-summary status-text' role='status' />;
   const list = <ul className='panel-list' />;
   const invalid = <Panel className='holds-invalid' tone='bad' hidden={true} />;

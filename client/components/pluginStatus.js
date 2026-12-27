@@ -1,10 +1,15 @@
 import './pluginStatus.scss';
 import Input from 'components/input';
+import { refract } from 'lib/glass';
 import { capitalize, getLoggedInUser } from 'lib/helpers';
 import Router from 'lib/Router';
 
-/** Display a plugin's status, with a shared moderation dialog for administrators. */
-export default async function PluginStatus({ status, id, name = id, style = 'default' }) {
+/**
+ * Display a plugin's status, with a shared moderation dialog for administrators.
+ * With `style='page'` the button of the dialog floats above the page. It goes in `actions`, an element outside of the cards:
+ * a card with a blur would keep it inside.
+ */
+export default async function PluginStatus({ status, id, name = id, style = 'default', actions }) {
   if (!status) return null;
   const { isAdmin } = (await getLoggedInUser()) || {};
   const page = style === 'page';
@@ -20,10 +25,10 @@ export default async function PluginStatus({ status, id, name = id, style = 'def
   const root = (
     <span className='plugin-status-control'>
       {indicator}
-      {action}
       {announcement}
     </span>
   );
+  if (action) actions.append(action);
   const trigger = page ? action : indicator;
   let currentStatus = status;
   let dialog;
@@ -103,8 +108,6 @@ export default async function PluginStatus({ status, id, name = id, style = 'def
         </form>
       </dialog>
     );
-    const scroller = root.closest('#app');
-    const previousOverflow = scroller?.style.overflow;
     dialog = modal;
     updateSelection();
     modal.addEventListener('cancel', (e) => {
@@ -127,8 +130,8 @@ export default async function PluginStatus({ status, id, name = id, style = 'def
     });
     modal.addEventListener('close', cleanup, { once: true });
     Router.on('navigate', cleanup);
+    refract(modal);
     document.body.append(modal);
-    if (scroller) scroller.style.overflow = 'hidden';
     modal.showModal();
     (fields.querySelector('input:checked') || fields.querySelector('input')).focus();
 
@@ -150,7 +153,6 @@ export default async function PluginStatus({ status, id, name = id, style = 'def
       Router.off('navigate', cleanup);
       modal.remove();
       dialog = null;
-      if (scroller) scroller.style.overflow = previousOverflow;
       if (trigger.isConnected) trigger.focus({ preventScroll: true });
     }
 

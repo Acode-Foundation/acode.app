@@ -4,24 +4,30 @@ import vm from 'node:vm';
 import { transformSync } from '@babel/core';
 import tag from 'html-tag-js';
 import createRefreshButton from '../../client/components/refreshButton';
+import * as ui from '../../client/components/ui';
+import { getZoom, setupZoom } from '../../client/components/ui/chartZoom';
+import * as empty from '../../client/components/ui/empty';
+import * as skeleton from '../../client/components/ui/skeleton';
+import * as zoom from '../../client/components/ui/zoom';
 import { createChartSafely } from '../../client/lib/dashboardCharts';
 import * as formatNumber from '../../client/lib/formatNumber';
-import * as empty from '../../client/pages/admin/empty';
-import * as ui from '../../client/pages/admin/ui';
 
 // Render the actual dashboard with a stand-in for Chart.js.
-const compile = (name) =>
-  transformSync(fs.readFileSync(`client/pages/admin/${name}.js`, 'utf8'), {
+const compile = (file) =>
+  transformSync(fs.readFileSync(`client/${file}.js`, 'utf8'), {
     configFile: false,
     babelrc: false,
     presets: [['@babel/preset-env', { targets: { node: 'current' }, modules: 'commonjs' }]],
     plugins: ['html-tag-js/jsx/jsx-to-tag.js', 'html-tag-js/jsx/syntax-parser.js'],
   }).code;
-const sources = Object.fromEntries(
-  ['card', 'segments', 'masonry', 'charts', 'board', 'userGrowth', 'dashboard'].map((name) => [`./${name}`, compile(name)]),
-);
+const sources = Object.fromEntries([
+  ...['card', 'segments', 'masonry', 'charts', 'board'].flatMap((name) => {
+    const code = compile(`components/ui/${name}`);
+    return [`components/ui/${name}`, `./${name}`].map((id) => [id, code]);
+  }),
+  ...['userGrowth', 'dashboard'].map((name) => [`./${name}`, compile(`pages/admin/${name}`)]),
+]);
 const CHARTS = 5;
-const point = { start: '2026-12-01', count: 3, total: 10 };
 const month = { month: '2026-12', plugins: 60, googlePlay: 40, pro: 200, sponsors: 300, payments: 50 };
 const insights = {
   users: {
@@ -31,7 +37,7 @@ const insights = {
     signedIn: 3,
     developers: 4,
     verified: 1,
-    growth: { day: [point], week: [point], month: [point, { ...point, count: 7 }], year: [point] },
+    growth: { start: '2026-09-01', before: 10, counts: [...new Array(90).fill(1), 3, 4] },
     signIn: [{ name: 'Google', count: 5 }],
   },
   plugins: {
@@ -93,13 +99,21 @@ beforeEach(async () => {
     }),
   );
   const modules = {
+    './zoom': zoom,
+    './chartZoom': { getZoom, setupZoom },
+    './skeleton': skeleton,
+    'components/ui/skeleton': skeleton,
+    'lib/efficiency': { reducedMotion: () => false, scrollBehavior: () => 'smooth' },
+    'lib/theme': { themeColor: (name) => name, onThemeChange: vi.fn() },
+    './empty': empty,
+    '.': ui,
     'chart.js/auto': { default: Chart },
     'components/refreshButton': { default: createRefreshButton },
     'lib/dashboardCharts': { createChartSafely, drawBarValueLabels: vi.fn(), drawCrosshair: vi.fn() },
     'lib/formatNumber': formatNumber,
     'lib/relativeTime': { since: () => 'now' },
-    './empty': empty,
-    './ui': ui,
+    'components/ui/empty': empty,
+    'components/ui': ui,
     './live': {
       default: (options) => {
         live = options;
@@ -181,15 +195,24 @@ it('shows names as text', () => {
   expect(root.querySelector('[data-item="trending"] b')).toBeNull();
 });
 
-it('switches the period and the numbers of the growth chart', () => {
+it('switches the numbers of the growth chart, and groups its days when it is zoomed out', () => {
+  vi.stubGlobal('requestAnimationFrame', (callback) => callback());
   const growth = root.querySelector('[data-item="growth"]');
   const chart = charts.get(growth.querySelector('canvas'));
-  const choose = (text) => [...growth.querySelectorAll('.segments button')].find((button) => button.textContent.trim() === text).click();
-  expect([...chart.data.datasets[0].data]).toEqual([3]);
-  choose('Months');
-  expect([...chart.data.datasets[0].data]).toEqual([3, 7]);
-  choose('Total');
-  expect([...chart.data.datasets[0].data]).toEqual([10, 10]);
+  const values = () => [...chart.data.datasets[0].data];
+  const press = (key) => growth.querySelector('.chart-container').dispatchEvent(new KeyboardEvent('keydown', { key }));
+  expect(growth.querySelectorAll('.segments')).toHaveLength(1);
+  expect(values()).toHaveLength(30);
+  expect(values().slice(-2)).toEqual([3, 4]);
+  growth.querySelector('.segments button:last-child').click();
+  expect(values().slice(-2)).toEqual([103, 107]);
+  for (let index = 0; index < 8; index++) press('-');
+  // Weeks from Monday, 31 August to Tuesday, 1 December.
+  expect(values()).toHaveLength(14);
+  expect(growth.querySelector('.chart-range').textContent).toContain('per week');
+  press('0');
+  expect(values()).toHaveLength(30);
+  expect(growth.querySelector('.chart-zoom').hidden).toBe(true);
 });
 
 it('shows pushed totals and keeps the focus and the charts', () => {

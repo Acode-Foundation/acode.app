@@ -1,8 +1,9 @@
 /**
- * The building blocks of every admin tab, styled by ui.scss. Use these instead of new panels, buttons or badges.
+ * The building blocks of the admin panel and of every page with cards, styled by style.scss inside `#admin` or `.ui`.
+ * Use these instead of new panels, buttons or badges.
  * They create plain elements, so they work as JSX (`<Panel title='Users'>…</Panel>`) and as functions
  * (`Panel({ title: 'Users' }, [list])`). Other props, such as `onclick`, `dataset` or `aria-label`, go to the element.
- * See also `Card` (card.js) for numbers, `Segments` for choices and `createBoard` for the layout.
+ * See also `Card` (card.js) for numbers, `Segments` for choices, `createBoard` for the layout and skeleton.js for loading.
  */
 
 /** @typedef {'good' | 'info' | 'warning' | 'bad' | 'accent'} Tone */
@@ -13,19 +14,20 @@
  * @param {string | Node} [props.title]
  * @param {string} [props.icon] Before the title
  * @param {string} [props.tab] The title opens this admin tab
+ * @param {string} [props.href] The title opens this page
  * @param {string} [props.text] Below the title
  * @param {Node | Node[]} [props.controls] Beside the title
  * @param {Tone} [props.tone] Colors the border
  * @param {string} [props.tagName]
  * @param {Node[]} [children]
  */
-export function Panel({ title, icon, tab, text, controls, tone, tagName = 'div', className, ...props }, children = []) {
-  const heading = (title || controls) && PanelHeading({ title, icon, tab, text, controls });
+export function Panel({ title, icon, tab, href, text, controls, tone, tagName = 'div', className, ...props }, children = []) {
+  const heading = (title || controls) && PanelHeading({ title, icon, tab, href, text, controls });
   return create(tagName, ['panel', className], { ...props, dataset: { tone, ...props.dataset } }, [heading, children]);
 }
 
-export function PanelHeading({ title, icon, tab, text, controls }) {
-  const name = tab ? create('a', '', { href: `/admin?tab=${tab}`, dataset: { openTab: tab } }, [title]) : title;
+export function PanelHeading({ title, icon, tab, href = tab && `/admin?tab=${tab}`, text, controls }) {
+  const name = href ? create('a', 'panel-link', { href, dataset: { openTab: tab } }, [title]) : title;
   const heading = create('h3', '', {}, [icon && Icon(icon), name]);
   return create('div', 'panel-heading', {}, [create('div', '', {}, [heading, text && create('p', '', {}, [text])]), controls]);
 }
@@ -34,7 +36,7 @@ export function PanelHeading({ title, icon, tab, text, controls }) {
  * @param {object} props
  * @param {string} props.label
  * @param {string} [props.icon]
- * @param {'primary' | 'secondary' | 'quiet'} [props.variant] One primary button per panel at most
+ * @param {'primary' | 'secondary' | 'danger' | 'quiet'} [props.variant] One primary button per panel at most
  * @param {boolean} [props.small]
  */
 export function Button({ label, icon, variant = 'secondary', small, className, type = 'button', ...props }) {
@@ -56,8 +58,12 @@ export function IconButton({ icon, label, className, ...props }) {
  * @param {Tone} [props.tone]
  * @param {boolean} [props.menu]
  */
-export function Badge({ text, tone, menu, tagName = menu ? 'button' : 'span', className, ...props }) {
-  const content = [`${text}`.charAt(0).toUpperCase() + `${text}`.slice(1), menu && create('span', 'chevron', { 'aria-hidden': 'true' })];
+export function Badge({ text, tone, icon, menu, tagName = menu ? 'button' : 'span', className, ...props }) {
+  const content = [
+    icon && create('span', `icon ${icon}`, { 'aria-hidden': 'true' }),
+    `${text}`.charAt(0).toUpperCase() + `${text}`.slice(1),
+    menu && create('span', 'chevron', { 'aria-hidden': 'true' }),
+  ];
   return create(tagName, ['ui-badge', className], { ...(menu && { type: 'button' }), ...props, dataset: { tone, ...props.dataset } }, content);
 }
 

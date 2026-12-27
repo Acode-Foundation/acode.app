@@ -2,9 +2,11 @@ import './style.scss';
 import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
 import select from 'components/dialogs/select';
+import ActionMenu from 'components/actionMenu';
 import AdSense from 'components/adsense';
 import EditorType from 'components/editorType';
 import PluginStatus from 'components/pluginStatus';
+import { formatCompactNumber, formatExactNumber } from 'lib/formatNumber';
 import { calcRating, getLoggedInUser, hideLoading, showLoading } from 'lib/helpers';
 import Router from 'lib/Router';
 import { since } from 'lib/relativeTime';
@@ -150,67 +152,40 @@ function Plugin({
 }) {
   return (
     <a href={`/plugin/${id}`} className='plugin google-anno-skip'>
-      <EditorType type={editorType} />
-      {Boolean(price) &&
-        (owned ? (
-          <span className='badge owned'>
-            <span className='icon check_circle' />
-            Owned
-          </span>
-        ) : (
-          <span className='badge price'>
-            {currencySymbol}
-            {price}
-          </span>
-        ))}
+      <div className='plugin-head'>
+        <EditorType type={editorType} />
+        <span>{updatedAt ? `Updated ${since(updatedAt)}` : ''}</span>
+        <Actions id={id} name={name} isAdmin={isAdmin} user={userId} pluginsUser={pluginUser} />
+      </div>
       <img className='plugin-icon' src={`/plugin-icon/${id}`} alt='' width='120' height='120' loading='lazy' decoding='async' />
-      <div className='plugin-info'>
-        <h2 style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</h2>
-        <div className='info'>
-          <div title='Downloads counter'>
-            {Number(downloads).toLocaleString()} <span className='icon download' />
-          </div>
-          <PluginStatus status={status_text} id={id} name={name} />
-          <div>{calcRating(upVotes, downVotes)}</div>
-          {comments > 0 && (
-            <div>
-              {comments} <span className='icon chat_bubble' />
-            </div>
-          )}
-        </div>
-        <p>
-          {id}&nbsp;•&nbsp;
-          <small>
-            <strong>{version}</strong>
-          </small>
-        </p>
-        <small>{updatedAt ? `Updated ${since(updatedAt)}` : ' '}</small>
-        <Actions id={id} isAdmin={isAdmin} user={userId} pluginsUser={pluginUser} />
+      <h2>{name}</h2>
+      <div className='plugin-facts'>
+        <Price price={price} currencySymbol={currencySymbol} owned={owned} />
+        <span>v{version}</span>
+        <PluginStatus status={status_text} id={id} name={name} />
+      </div>
+      <div className='plugin-facts'>
+        <Stat icon='download' title={`${formatExactNumber(downloads)} downloads`} text={formatCompactNumber(downloads)} />
+        <Stat icon='thumb_up' title='Rating' text={calcRating(upVotes, downVotes)} />
+        {comments > 0 && <Stat icon='chat_bubble' title='Reviews' text={formatCompactNumber(comments)} />}
       </div>
     </a>
   );
 }
 
-/**
- *
- * @param {MouseEvent} e
- * @param {string} id
- */
-function edit(e, id) {
-  e.preventDefault();
-  e.stopPropagation();
-  Router.loadUrl(`/publish?mode=update&id=${id}`);
+function Price({ price, currencySymbol, owned }) {
+  if (!price) return <span>Free</span>;
+  if (!owned) return <span>{`${currencySymbol}${price}`}</span>;
+  return <Stat icon='check_circle' text='Owned' />;
 }
 
-/**
- *
- * @param {MouseEvent} e
- * @param {string} id
- */
-function onDelete(e, id) {
-  e.preventDefault();
-  e.stopPropagation();
-  deletePlugin(id);
+function Stat({ icon, title = '', text }) {
+  return (
+    <span title={title}>
+      <span className={`icon ${icon}`} aria-hidden='true' />
+      {text}
+    </span>
+  );
 }
 
 /**
@@ -251,15 +226,11 @@ export async function deletePlugin(id) {
   }
 }
 
-function Actions({ user, pluginsUser, id, isAdmin }) {
-  const $el = <small className='icon-buttons' />;
-  const $delete = <span title='delete plugin' className='link icon delete danger' onclick={(e) => onDelete(e, id)} />;
-
-  if (user && user === pluginsUser) {
-    $el.append(<span title='edit plugin' className='link icon create' onclick={(e) => edit(e, id)} />, $delete);
-  } else if (isAdmin) {
-    $el.append($delete);
-  }
-
-  return $el;
+/** What the owner of a plugin, or an admin, can do with it. */
+function Actions({ user, pluginsUser, id, name, isAdmin }) {
+  const isOwner = Boolean(user) && user === pluginsUser;
+  if (!isOwner && !isAdmin) return null;
+  const actions = [{ icon: 'delete', text: 'Delete', danger: true, onclick: () => deletePlugin(id) }];
+  if (isOwner) actions.unshift({ icon: 'create', text: 'Edit', onclick: () => Router.loadUrl(`/publish?mode=update&id=${id}`) });
+  return <ActionMenu label={`Actions for ${name}`} actions={actions} />;
 }

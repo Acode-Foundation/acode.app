@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import { Marked, Renderer } from 'marked';
 import markedAlert from 'marked-alert';
 import markedFootnote from 'marked-footnote';
+import { scrollBehavior } from './efficiency';
 
 // Readmes come from uploaded plugin zips, so the HTML must be sanitized before it is shown.
 // Same options as the app, plus no forms: a readme on acode.app must not collect input.
@@ -45,7 +46,7 @@ export function handleAnchorLinks($root) {
     e.stopPropagation();
     // Clear the sticky header, which sits below the announcement banner when it is shown.
     target.style.scrollMarginTop = `${Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom || 0)}px`;
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    target.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   });
 }
 

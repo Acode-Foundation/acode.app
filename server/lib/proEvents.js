@@ -5,6 +5,8 @@ const SOURCES = ['ad', 'settings', 'theme', 'icon', 'other'];
 const PLATFORMS = ['Android', 'iOS'];
 const APP_ORIGINS = ['app_https', 'app_acode'];
 const DAYS = 30;
+/** The longest period that the charts show. */
+const HISTORY_DAYS = 365;
 
 const SUM_EVENTS = EVENTS.map((event) => `COALESCE(SUM(CASE WHEN event='${event}' THEN count END),0) AS ${event}`).join(',');
 
@@ -23,18 +25,19 @@ function recordEvent(req, db = require('./db'), now = new Date()) {
 }
 
 function summarizeEvents(db = require('./db'), now = new Date()) {
-  const days = Array.from({ length: DAYS }, (_, index) =>
-    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - DAYS + 1 + index)).toISOString().slice(0, 10),
-  );
+  const daysAgo = (days) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days)).toISOString().slice(0, 10);
   const none = Object.fromEntries(EVENTS.map((event) => [event, 0]));
-  const since = days[0];
-  const group = (field) =>
-    db.prepare(`SELECT ${field} AS name,${SUM_EVENTS} FROM pro_event_day WHERE day>=? GROUP BY ${field} ORDER BY view DESC, name`).all(since);
-  const byDay = new Map(group('day').map(({ name, ...counts }) => [name, counts]));
+  const since = daysAgo(DAYS - 1);
+  const group = (field, start = since) =>
+    db.prepare(`SELECT ${field} AS name,${SUM_EVENTS} FROM pro_event_day WHERE day>=? GROUP BY ${field} ORDER BY view DESC, name`).all(start);
+  const byDay = new Map(group('day', daysAgo(HISTORY_DAYS - 1)).map(({ name, ...counts }) => [name, counts]));
+  const first = [...byDay.keys(), since].sort()[0];
+  const history = Array.from({ length: HISTORY_DAYS }, (_, index) => daysAgo(HISTORY_DAYS - 1 - index)).filter((day) => day >= first);
   return {
     total: db.prepare(`SELECT ${SUM_EVENTS} FROM pro_event_day`).get(),
     recent: db.prepare(`SELECT ${SUM_EVENTS} FROM pro_event_day WHERE day>=?`).get(since),
-    daily: days.map((day) => ({ day, ...none, ...byDay.get(day) })),
+    // The last 30 days or more, if something was counted before them.
+    daily: history.map((day) => ({ day, ...none, ...byDay.get(day) })),
     sources: group('source'),
     platforms: group('platform'),
   };

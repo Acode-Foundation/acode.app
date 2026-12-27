@@ -1,9 +1,10 @@
 import createRefreshButton from 'components/refreshButton';
+import createBoard, { barList, countRows, feed, pluginRows } from 'components/ui/board';
+import Card from 'components/ui/card';
+import { dailyCountConfig, monthlyAmountsConfig, providerStatusChartConfig } from 'components/ui/charts';
+import { BOARDS } from 'components/ui/skeleton';
 import { formatRupees } from 'lib/formatNumber';
 import { since } from 'lib/relativeTime';
-import createBoard, { barList, countRows, feed, pluginRows } from './board';
-import Card from './card';
-import { dailyCountConfig, monthlyAmountsConfig, providerStatusChartConfig } from './charts';
 import watchLive from './live';
 import createUserGrowth from './userGrowth';
 
@@ -13,12 +14,16 @@ const REVENUE = [
   { key: 'pro', label: 'Pro (website)', color: '#199e70' },
   { key: 'sponsors', label: 'Sponsors', color: '#c98500' },
 ];
+const VOTES = {
+  1: { name: 'thumb_up', label: 'Recommended', tone: 'good' },
+  '-1': { name: 'thumb_down', label: 'Not recommended', tone: 'bad' },
+};
 const PROVIDERS = { google_play: 'Google Play', razorpay: 'Razorpay' };
 
 export default function Dashboard({ signal }) {
-  const board = createBoard({ signal });
+  const board = createBoard({ signal, skeleton: BOARDS.dashboard });
   const { root } = board;
-  const userGrowth = createUserGrowth({ board: () => board, period: 'day', tab: 'users' });
+  const userGrowth = createUserGrowth({ board: () => board, days: 30, tab: 'users' });
   let data = null;
   const refresh = createRefreshButton({ label: 'Refresh dashboard', onRefresh: load, signal });
   root.refreshButton = refresh.button;
@@ -251,16 +256,12 @@ export default function Dashboard({ signal }) {
           rows: recent.reviews.map(({ id, name, author, comment, vote, createdAt }) => ({
             name,
             href: `/plugin/${id}`,
-            text: `${voteMark(vote)}${author}: ${comment}`,
+            icon: VOTES[vote],
+            text: `${author}: ${comment}`,
             time: since(createdAt),
           })),
         }),
       },
     ];
   }
-}
-
-function voteMark(vote) {
-  if (!vote) return '';
-  return vote > 0 ? '👍 ' : '👎 ';
 }

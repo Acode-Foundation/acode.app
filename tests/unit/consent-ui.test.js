@@ -11,10 +11,10 @@ const { code } = await transformAsync(fs.readFileSync(new URL('../../client/cons
   plugins: ['@babel/plugin-transform-modules-commonjs'],
 });
 
-function mount(pathname = '/plugins') {
+function mount(pathname = '/plugins', adsDisabled = String(isAdFreeRoute(pathname))) {
   const nodes = new Map();
   const document = {
-    currentScript: { dataset: { adsDisabled: 'false' } },
+    currentScript: { dataset: { adsDisabled } },
     listeners: {},
     addEventListener(type, fn) {
       this.listeners[type] = fn;
@@ -137,6 +137,36 @@ it.each(['/admin', '/policy', '/terms', '/refund', '/about', '/contact', '/faqs'
     expect(ui.controller.getChoice().advertising).toBe(true);
   },
 );
+
+it('follows the route, but keeps a document ad-free that the server marked so', () => {
+  const loaded = (ui) => ui.document.head.append.mock.calls.filter(([script]) => script.src.includes('adsbygoogle')).length;
+  const move = (ui, pathname) => {
+    ui.location.pathname = pathname;
+    ui.document.listeners.routechange();
+  };
+  const sponsors = mount('/sponsors');
+  sponsors.click('accept');
+  expect(loaded(sponsors)).toBe(0);
+  move(sponsors, '/plugins');
+  expect(loaded(sponsors)).toBe(1);
+
+  for (const flag of ['true', undefined]) {
+    const missing = mount('/plugin/missing', flag ?? null);
+    missing.click('accept');
+    move(missing, '/plugins');
+    expect(loaded(missing)).toBe(0);
+  }
+});
+
+it('removes a blocked ad script, so that the router does not reload for it', async () => {
+  const ui = mount();
+  ui.click('accept');
+  const [script] = ui.document.head.append.mock.calls.map(([node]) => node).filter(({ src }) => src.includes('adsbygoogle'));
+  script.remove = vi.fn();
+  script.onerror(new Error('blocked'));
+  expect(script.remove).toHaveBeenCalledOnce();
+  await Promise.resolve();
+});
 
 it('reopens settings from the footer and restores focus on Escape without changing consent', () => {
   const ui = mount();

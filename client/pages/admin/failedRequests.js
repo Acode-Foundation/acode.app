@@ -1,7 +1,7 @@
+import { Badge, Button, Disclosure, Notice, Panel } from 'components/ui';
+import Segments from 'components/ui/segments';
 import { since } from 'lib/relativeTime';
-import Segments from './segments';
 import { formatDuration } from './trafficFormat';
-import { Badge, Button, Disclosure, Notice, Panel } from './ui';
 
 const KINDS = [
   ['all', 'All'],

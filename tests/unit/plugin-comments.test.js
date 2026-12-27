@@ -7,6 +7,9 @@ import tag from 'html-tag-js';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import moment from 'moment';
+import * as menus from '../../client/components/sideTabs/menus';
+import * as ui from '../../client/components/ui';
+import * as skeleton from '../../client/components/ui/skeleton';
 
 function loadClient(file, dependencies, extraExports = '') {
   const { code } = transformSync(`${fs.readFileSync(path.resolve(import.meta.dirname, '../..', file), 'utf8')}\n${extraExports}`, {
@@ -20,6 +23,7 @@ function loadClient(file, dependencies, extraExports = '') {
     module,
     exports: module.exports,
     tag,
+    app: { scrollTop: 0 },
     document,
     window,
     navigator,
@@ -41,10 +45,25 @@ function loadClient(file, dependencies, extraExports = '') {
 const fetch = vi.fn();
 const { default: Tabs } = loadClient('client/components/tabs/index.js', {
   './style.scss': {},
+  'components/ui': ui,
+  'components/ui/skeleton': skeleton,
   'html-tag-js/ref': Ref,
   'html-tag-js/reactive': Reactive,
 });
+const { default: SideTabs } = loadClient('client/components/sideTabs/index.js', {
+  './style.scss': {},
+  './hero': () => tag('button', { className: 'side-hero' }),
+  // html-tag-js checks instanceof Promise, so bridge the VM's async return into this realm.
+  'components/tabs': (...args) => Promise.resolve(Tabs(...args)),
+  'lib/efficiency': { reducedMotion: () => false, scrollBehavior: () => 'smooth' },
+  'lib/glass': { refract: vi.fn() },
+  'lib/pageSignal': () => new AbortController().signal,
+});
 const dependencies = {
+  'lib/efficiency': { reducedMotion: () => false },
+  'components/sideTabs/menus': menus,
+  'components/ui': ui,
+  'components/ui/skeleton': skeleton,
   './style.scss': {},
   'html-tag-js/ref': Ref,
   'moment/moment': moment,
@@ -62,8 +81,7 @@ const dependencies = {
   'components/dialogs/confirm': async () => true,
   'components/dialogs/alert': vi.fn(),
   'components/dialogs/prompt': {},
-  // html-tag-js checks instanceof Promise, so bridge the VM's async return into this realm.
-  'components/tabs': (...args) => Promise.resolve(Tabs(...args)),
+  'components/sideTabs': SideTabs,
 };
 for (const name of [
   'adsense',
@@ -82,9 +100,10 @@ const {
   default: Plugin,
   Comment,
   renderComments,
+  renderOrders,
   deleteComment,
   setCommentReply,
-} = loadClient('client/pages/plugin/index.js', dependencies, 'export { Comment, renderComments, deleteComment, setCommentReply };');
+} = loadClient('client/pages/plugin/index.js', dependencies, 'export { Comment, renderComments, renderOrders, deleteComment, setCommentReply };');
 const review = {
   id: 42,
   user_id: 7,
@@ -185,7 +204,7 @@ it('shows loading until reviews resolve and ignores vote-only entries', async ()
     }),
   );
   const pending = renderComments(list, 9, null, 'test.plugin', 'Plugin maker');
-  expect(list.textContent.trim()).toBe('Loading reviews…');
+  expect(list.querySelectorAll('.skeleton-line').length).toBeGreaterThan(0);
   resolve({ ok: true, json: async () => [null, review, { ...review, id: 43, comment: '' }, { ...review, id: 44, comment: '  \n ' }] });
   await pending;
   expect(list.querySelectorAll('.comment')).toHaveLength(1);
@@ -223,6 +242,18 @@ it('shows the empty state only after the final review is successfully deleted', 
   expect(await deleteComment(43)).toBe(true);
   expect(list.querySelectorAll('.comment')).toHaveLength(0);
   expect(list.querySelector('.reviews-state')?.textContent).toContain('No reviews yet.');
+});
+
+it('loads the orders of the same month again after an error', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const list = tag('tbody');
+  fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Busy' }) });
+  await renderOrders(list, 'acode.example', 2026, 3);
+  expect(list.textContent).toContain('Could not load the orders.');
+  fetch.mockResolvedValueOnce({ ok: true, json: async () => [] });
+  list.querySelector('button').click();
+  await vi.waitFor(() => expect(list.textContent).toContain('No orders for this period'));
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(Array(2).fill('/api/plugin/orders/acode.example/2026/3'));
 });
 
 it('keeps a persistent status region and restores focus after retry', async () => {
@@ -316,6 +347,7 @@ it.each([
   document.body.append(page);
   const reviewRequests = () => fetch.mock.calls.filter(([url]) => url === '/api/comments/test.plugin');
   const reviewsTab = () => page.querySelector('[data-tab="comments"]');
+  const reviewsLabel = () => reviewsTab().textContent.trim();
   if (section === 'description') {
     await vi.waitFor(() => expect(page.querySelector('.plugin-description')).not.toBeNull());
     expect(reviewRequests()).toHaveLength(0);
@@ -330,13 +362,13 @@ it.each([
   expect(reviewRequests()).toHaveLength(1);
 
   page.querySelector('#comment_42 [title="Delete this comment"]').click();
-  await vi.waitFor(() => expect(reviewsTab().textContent).toBe('1 Review'));
+  await vi.waitFor(() => expect(reviewsLabel()).toBe('1 Review'));
   expect(page.querySelector('.review-status').textContent).toBe('Review deleted. 1 review remains.');
   if (remainingVote === -1) expect(page.querySelector('[alt="thumbs up"]').nextElementSibling.textContent).toBe('0/1');
   else expect(page.querySelector('[alt="thumbs up"]')).toBeNull();
   dependencies['lib/pageMetadata'].applyPluginMetadata.mockClear();
   page.querySelector('#comment_43 [title="Delete this comment"]').click();
-  await vi.waitFor(() => expect(reviewsTab().textContent).toBe('0 Reviews'));
+  await vi.waitFor(() => expect(reviewsLabel()).toBe('0 Reviews'));
   expect(page.querySelector('.review-status').textContent).toBe('No reviews yet.');
   expect(page.querySelector('[alt="thumbs up"]')).toBeNull();
   expect(dependencies['lib/pageMetadata'].applyPluginMetadata).toHaveBeenCalledExactlyOnceWith(
@@ -354,6 +386,21 @@ it.each(['http', 'network'])('keeps flag state on a %s failure', async (failure)
   await vi.waitFor(() => expect(dependencies['components/dialogs/alert']).toHaveBeenCalledWith('ERROR', expect.any(String)));
   expect(button.title).toBe('Unflag this comment');
   expect(button.classList.contains('flag')).toBe(true);
+});
+
+it('names the flag button after what it does next', async () => {
+  const card = Comment({ ...review, user: { id: 7 }, pluginUserId: 7 });
+  document.body.append(card);
+  for (const [flagged, title] of [
+    [true, 'Unflag this comment'],
+    [false, 'Flag this comment'],
+  ]) {
+    fetch.mockResolvedValue({ ok: true, json: async () => ({ flagged }) });
+    const button = card.querySelector('.comment-meta .danger');
+    button.click();
+    await vi.waitFor(() => expect(button.title).toBe(title));
+    expect(button.getAttribute('aria-label')).toBe(title);
+  }
 });
 
 it('does not move focus behind an alert that replaced the delete confirmation', async () => {

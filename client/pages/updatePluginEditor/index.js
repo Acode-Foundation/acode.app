@@ -20,8 +20,10 @@ export default async function UpdatePluginEditor({ id }) {
     return (
       <section id='update-plugin-editor'>
         <div className='error-container'>
-          <h1>Error</h1>
-          <p>{plugin.error}</p>
+          <div className='page-head'>
+            <h1>Something went wrong</h1>
+            <p>{plugin.error}</p>
+          </div>
           <a href='/' data-google-vignette='false'>
             Go Home
           </a>
@@ -35,8 +37,10 @@ export default async function UpdatePluginEditor({ id }) {
     return (
       <section id='update-plugin-editor'>
         <div className='error-container'>
-          <h1>Access Denied</h1>
-          <p>You don't have permission to update this plugin.</p>
+          <div className='page-head'>
+            <h1>Access denied</h1>
+            <p>You don't have permission to update this plugin.</p>
+          </div>
           <a href={`/plugin/${id}`}>Back to Plugin</a>
         </div>
       </section>
@@ -66,7 +70,10 @@ export default async function UpdatePluginEditor({ id }) {
 
   return (
     <section id='update-plugin-editor'>
-      <h1>Update Editor Support</h1>
+      <div className='page-head'>
+        <h1>Update editor support</h1>
+        <p>Choose which editors your plugin works with.</p>
+      </div>
 
       <div className='plugin-info'>
         <div className='plugin-header'>

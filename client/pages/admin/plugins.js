@@ -3,17 +3,20 @@ import confirm from 'components/dialogs/confirm';
 import select from 'components/dialogs/select';
 import Input from 'components/input';
 import createRefreshButton from 'components/refreshButton';
+import { Badge, createPagination, IconButton } from 'components/ui';
+import createBoard, { barList, countRows, pluginRows } from 'components/ui/board';
+import Card from 'components/ui/card';
+import { dailyCountConfig } from 'components/ui/charts';
+import { BOARDS, skeletonRows } from 'components/ui/skeleton';
 import Ref from 'html-tag-js/ref';
 import { formatRupees } from 'lib/formatNumber';
 import { downloadFile } from 'lib/helpers';
 import moment from 'moment';
-import createBoard, { barList, countRows, pluginRows } from './board';
-import Card from './card';
-import { dailyCountConfig } from './charts';
 import listInsights, { showList } from './listInsights';
-import { Badge, createPagination, IconButton } from './ui';
 
 const STATUSES = [{ text: 'Pending', tone: 'warning' }, { text: 'Approved', tone: 'good' }, { text: 'Rejected', tone: 'bad' }, { text: 'Deleted' }];
+
+const EDITORS = { cm: 'CodeMirror', ace: 'Ace', all: 'All editors' };
 
 export default function Plugins({ signal }) {
   const tblBody = Ref();
@@ -28,8 +31,8 @@ export default function Plugins({ signal }) {
   let insights;
   const statusRef = Ref();
   const listRef = Ref();
-  const cards = createBoard({ signal });
-  const details = createBoard({ signal });
+  const cards = createBoard({ signal, skeleton: BOARDS.plugins });
+  const details = createBoard({ signal, skeleton: [{ charts: 1 }, { panels: [8, 8, 8, 3] }] });
   const loadInsights = listInsights({ section: 'plugins', boards: [cards, details], render: renderInsights, signal });
 
   const onSearchInput = (e) => {
@@ -129,7 +132,7 @@ export default function Plugins({ signal }) {
     const requestSignal = abortController.signal;
 
     const preserveRows = keepContent && Boolean(tblBody.el.querySelector('tr[id], .empty-cell'));
-    if (!preserveRows) tblBody.el.innerHTML = '<tr><td colspan="6" class="loading-cell">Loading...</td></tr>';
+    if (!preserveRows) tblBody.el.replaceChildren(...skeletonRows({ columns: 6 }));
 
     let url = `/api/admin/plugins?page=${page}&limit=${limit}`;
     if (statusFilter !== '') {
@@ -169,21 +172,27 @@ export default function Plugins({ signal }) {
               <a className='plugin-cell' href={`/plugin/${p.id}`}>
                 <img src={`/plugin-icon/${encodeURIComponent(p.id)}`} alt='' width='40' height='40' loading='lazy' />
                 <strong>{p.name}</strong>
-                <span>
-                  {p.id} {p.version && `· v${p.version}`}
+                <span className='plugin-id' title={p.id}>
+                  {p.id}
                 </span>
-                <span>
-                  {Number(p.price) > 0 && <span className='plugin-price'>&#8377;{Number(p.price).toLocaleString()}</span>}
-                  <span className='icon download'></span> {Number(p.downloads).toLocaleString()}
+                <span className='plugin-stats'>
+                  {p.version && <span>v{p.version}</span>}
+                  {Number(p.price) > 0 && <span>&#8377;{Number(p.price).toLocaleString()}</span>}
+                  {pluginStat('download', 'Downloads', p.downloads)}
                   {Boolean(p.votes_up || p.votes_down) && (
-                    <span>
-                      <span className='icon thumb_up'></span> {p.votes_up} <span className='icon thumb_down'></span> {p.votes_down}
+                    <span className='plugin-votes'>
+                      {pluginStat('thumb_up', 'Recommended', p.votes_up)}
+                      {pluginStat('thumb_down', 'Not recommended', p.votes_down)}
                     </span>
                   )}
                 </span>
               </a>
             </td>
-            <td>{p.author}</td>
+            <td>
+              <a className='plugin-owner' title={p.author} href={`/profile/${p.user_id}`}>
+                {p.author}
+              </a>
+            </td>
             <td>
               <Badge
                 {...(STATUSES[p.status] || { text: p.status_text })}
@@ -205,8 +214,7 @@ export default function Plugins({ signal }) {
             </td>
             <td>
               <Badge
-                text={p.supported_editor}
-                tone='accent'
+                text={EDITORS[p.supported_editor] || p.supported_editor}
                 menu={true}
                 data-action='update-editor'
                 data-plugin-id={p.id}
@@ -214,7 +222,7 @@ export default function Plugins({ signal }) {
               />
             </td>
             <td>{moment(p.created_at).format('DD-MM-YY')}</td>
-            <td style={{ textAlign: 'center' }}>
+            <td>
               <IconButton data-action='download-zip' data-plugin-id={p.id} icon='download' label={`Download ${p.name}`} />
               <IconButton data-action='delete' data-plugin-id={p.id} icon='delete' className='delete' label={`Delete ${p.name}`} />
             </td>
@@ -299,7 +307,8 @@ export default function Plugins({ signal }) {
       e.stopPropagation();
       const currentEditor = target.dataset.editor;
       try {
-        const editorValue = await select('Change Editor', ['ace', 'cm', 'all']);
+        const label = await select('Change Editor', Object.values(EDITORS));
+        const editorValue = Object.keys(EDITORS).find((key) => EDITORS[key] === label);
         if (!editorValue) return;
         if (editorValue === currentEditor) return;
 
@@ -357,7 +366,7 @@ export default function Plugins({ signal }) {
                   label='Status'
                   inputRef={statusRef}
                   options={[
-                    { value: '', label: 'All except deleted' },
+                    { value: '', label: 'Not deleted' },
                     { value: '0', label: 'Pending' },
                     { value: '1', label: 'Approved' },
                     { value: '2', label: 'Rejected' },
@@ -374,7 +383,7 @@ export default function Plugins({ signal }) {
                   label='Sort'
                   options={[
                     { value: '', label: 'Newest' },
-                    { value: 'updated', label: 'Last updated' },
+                    { value: 'updated', label: 'Updated' },
                     { value: 'downloads', label: 'Downloads' },
                     { value: 'name', label: 'Name' },
                   ]}
@@ -399,4 +408,12 @@ export default function Plugins({ signal }) {
   root.refreshButton = refresh.button;
   refresh.run(false);
   return root;
+}
+
+function pluginStat(icon, label, count) {
+  return (
+    <span title={label}>
+      <span className={`icon ${icon}`} aria-hidden='true' /> {Number(count).toLocaleString()}
+    </span>
+  );
 }

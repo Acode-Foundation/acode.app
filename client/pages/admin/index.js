@@ -1,6 +1,4 @@
 import './style.scss';
-import './ui.scss';
-import './board.scss';
 import './mobile.scss';
 import Promotions from './promotions';
 import alert from 'components/dialogs/alert';
@@ -8,9 +6,16 @@ import confirm from 'components/dialogs/confirm';
 import DialogBox from 'components/dialogs/dialogBox';
 import select from 'components/dialogs/select';
 import Input from 'components/input';
-import { RecommendationBadge, ReviewActions, ScanDetails } from 'components/pluginSecurity';
+import { Reasons, RecommendationBadge, ReviewActions, ScanDetails } from 'components/pluginSecurity';
 import createRefreshButton from 'components/refreshButton';
-import Tabs from 'components/tabs';
+import SideTabs from 'components/sideTabs';
+import { ADMIN_SHORTCUTS, ADMIN_TABS, adminTab } from 'components/sideTabs/menus';
+import { Badge, Button, createPagination, Disclosure, Panel } from 'components/ui';
+import createBoard from 'components/ui/board';
+import Card from 'components/ui/card';
+import { monthlyAmountsConfig } from 'components/ui/charts';
+import { emptyState } from 'components/ui/empty';
+import { BOARDS, skeletonRows } from 'components/ui/skeleton';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import { getLoggedInUser } from 'lib/helpers';
@@ -19,12 +24,8 @@ import { since } from 'lib/relativeTime';
 import moment from 'moment';
 import { getPaymentMethodType, PAYMENT_METHOD_LABELS } from '../../../shared/paymentMethods';
 import createAttention from './attention';
-import createBoard from './board';
-import Card from './card';
-import { monthlyAmountsConfig } from './charts';
 import Dashboard from './dashboard';
 import EarningsHolds from './earningsHolds';
-import { emptyState } from './empty';
 import listInsights from './listInsights';
 import Modes from './modes';
 import Plugins from './plugins';
@@ -33,7 +34,6 @@ import pullToRefresh from './pullToRefresh';
 import AppSettings from './settings';
 import Sponsors from './sponsors';
 import Traffic from './traffic';
-import { Badge, Button, createPagination, Disclosure, Panel } from './ui';
 import Users from './users';
 import Verification from './verification';
 
@@ -43,8 +43,7 @@ export default async function Admin({ queries = {} }) {
     return <div className='error'>Access denied</div>;
   }
 
-  // Links and bookmarks from before the tab was renamed.
-  const activeTab = queries.tab === 'pro' ? 'subscriptions' : queries.tab || 'dashboard';
+  const activeTab = adminTab(queries.tab);
   let shownTab = activeTab;
   const lifecycle = new AbortController();
   const cleanup = () => {
@@ -55,9 +54,7 @@ export default async function Admin({ queries = {} }) {
   Router.on('navigate', cleanup);
 
   const onTabChange = (tabId) => {
-    if (tabId !== shownTab) app.scrollTop = 0;
     shownTab = tabId;
-    mobileNav.show(tabId);
     showHeading(headings[tabId]);
     const url = new URL(window.location);
     url.searchParams.set('tab', tabId);
@@ -68,125 +65,83 @@ export default async function Admin({ queries = {} }) {
   const attention = createAttention({ getRoot: () => root, signal });
   const tabs = [
     {
-      id: 'dashboard',
-      group: 'Overview',
-      icon: 'dashboard',
-      label: 'Dashboard',
+      ...ADMIN_TABS.dashboard,
       description: 'Activity, revenue and plugin performance',
       content: () => <Dashboard signal={signal} />,
     },
     {
-      id: 'traffic',
-      group: 'Overview',
-      icon: 'earth',
-      label: 'Traffic',
+      ...ADMIN_TABS.traffic,
       description: 'Requests, bandwidth and server load',
       content: () => <Traffic signal={signal} />,
     },
     {
-      id: 'payments',
-      group: 'Revenue',
-      icon: 'payment',
-      label: 'Payments',
+      ...ADMIN_TABS.payments,
       description: 'Developer payouts and their status',
       content: () => <Payments signal={signal} />,
     },
     {
-      id: 'holds',
-      group: 'Revenue',
-      icon: 'warning',
-      label: 'Earnings holds',
+      ...ADMIN_TABS.holds,
       description: 'Payouts on hold until they are reviewed',
       content: () => <EarningsHolds signal={signal} onCount={(count) => attention.count('holds', count)} />,
     },
     {
-      id: 'subscriptions',
-      group: 'Revenue',
-      icon: 'star',
-      label: 'Subscriptions',
+      ...ADMIN_TABS.subscriptions,
       description: 'From opening the Pro page to buying',
       content: () => <ProStats signal={signal} />,
     },
     {
-      id: 'sponsors',
-      group: 'Revenue',
-      icon: 'favorite',
-      label: 'Sponsors',
+      ...ADMIN_TABS.sponsors,
       description: 'Sponsorships and sponsor listings',
       content: () => <Sponsors signal={signal} />,
     },
     {
-      id: 'promotions',
-      group: 'Revenue',
-      icon: 'bullhorn',
-      label: 'Promotions',
+      ...ADMIN_TABS.promotions,
       description: 'Shown on the website and in the app',
       content: () => <Promotions signal={signal} />,
     },
     {
-      id: 'plugins',
-      group: 'Plugins',
-      icon: 'extension',
-      label: 'Plugins',
+      ...ADMIN_TABS.plugins,
       description: 'Review and manage published plugins',
       content: () => <Plugins signal={signal} />,
     },
     {
-      id: 'updates',
-      group: 'Plugins',
-      icon: 'published_with_changes',
-      label: 'Plugin updates',
+      ...ADMIN_TABS.updates,
       description: 'Held off the store until approved',
       content: () => <PluginUpdates signal={signal} onCount={(count) => attention.count('updates', count)} />,
     },
     {
-      id: 'modes',
-      group: 'Plugins',
-      icon: 'code-fork',
-      label: 'Modes',
+      ...ADMIN_TABS.modes,
       description: 'Plugins recommended for each file type',
       content: () => <Modes signal={signal} />,
     },
     {
-      id: 'users',
-      group: 'People',
-      icon: 'person',
-      label: 'Users',
+      ...ADMIN_TABS.users,
       description: 'Find and manage registered accounts',
       content: () => <Users signal={signal} />,
     },
     {
-      id: 'verification',
-      group: 'People',
-      icon: 'verified',
-      label: 'Verification',
+      ...ADMIN_TABS.verification,
       description: 'Developers ranked for the verified badge',
       content: () => <Verification signal={signal} />,
     },
     {
-      id: 'email',
-      group: 'People',
-      icon: 'mail',
-      label: 'Email',
+      ...ADMIN_TABS.email,
       description: 'Send an announcement to a group of users',
       content: () => <EmailUsers />,
     },
     {
-      id: 'settings',
-      group: 'System',
-      icon: 'settings',
-      label: 'Settings',
+      ...ADMIN_TABS.settings,
       description: 'Prices, payouts and the state of the server',
       content: () => <AppSettings signal={signal} />,
     },
   ];
 
   const headings = {};
-  const mobileNav = createMobileNav(tabs, activeTab);
   const root = (
     <section id='admin'>
-      <Tabs
-        className='admin-tabs'
+      <SideTabs
+        label='Admin sections'
+        shortcuts={ADMIN_SHORTCUTS}
         defaultActive={activeTab}
         onChange={onTabChange}
         // Each tab loads its data when it is first opened.
@@ -205,95 +160,17 @@ export default async function Admin({ queries = {} }) {
           },
         }))}
       />
-      {mobileNav.backdrop}
-      {mobileNav.bar}
     </section>
   );
-  mobileNav.attach(root, signal);
-  root.addEventListener('click', openLinkedTab);
-  pullToRefresh({ scroller: app, root, getButton: () => headings[shownTab]?.refreshButton, signal });
+  pullToRefresh({ scroller: document.scrollingElement, root, getButton: () => headings[shownTab]?.refreshButton, signal });
   attention.load();
   return root;
 }
 
-/** Cards and chart titles that open another tab are links, so they also work in a new browser tab. */
-function openLinkedTab(event) {
-  const link = event.target.closest('[data-open-tab]');
-  if (!link) return;
-  // The router would load the whole panel again.
-  event.stopPropagation();
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.button) return;
-  event.preventDefault();
-  this.querySelector(`[data-tab="${link.dataset.openTab}"]`).click();
-}
-
-/** Sections within reach of a thumb on small screens. The others are in the menu sheet, which is the tab list itself. */
-const SHORTCUTS = [
-  ['dashboard', 'Dashboard'],
-  ['traffic', 'Traffic'],
-  ['payments', 'Payments'],
-  ['updates', 'Updates'],
-];
-
-function createMobileNav(tabs, activeTab) {
-  let root;
-  const backdrop = <div className='mobile-nav-backdrop' onclick={() => toggle(false)} />;
-  const menu = (
-    <button type='button' data-shortcut='menu' aria-expanded='false' onclick={() => toggle(!root.classList.contains('menu-open'))}>
-      <span className='icon menu' aria-hidden='true' />
-      Menu
-    </button>
-  );
-  const bar = (
-    <nav className='mobile-nav' aria-label='Admin sections'>
-      {SHORTCUTS.map(([id, label]) => (
-        <button type='button' data-shortcut={id} onclick={() => root.querySelector(`[data-tab="${id}"]`)?.click()}>
-          <span className={`icon ${tabs.find((tab) => tab.id === id).icon}`} aria-hidden='true' />
-          {label}
-        </button>
-      ))}
-      {menu}
-    </nav>
-  );
-  show(activeTab);
-  return { backdrop, bar, show, attach };
-
-  function attach(element, signal) {
-    root = element;
-    root.addEventListener('click', ({ target }) => {
-      if (target.closest('.tab-btn')) toggle(false);
-    });
-    document.addEventListener(
-      'keydown',
-      ({ key }) => {
-        if (key !== 'Escape' || !root.classList.contains('menu-open')) return;
-        toggle(false);
-        menu.focus();
-      },
-      { signal },
-    );
-  }
-
-  function toggle(open) {
-    root.classList.toggle('menu-open', open);
-    menu.setAttribute('aria-expanded', String(open));
-    if (open) root.querySelector('.tab-btn.active')?.focus({ preventScroll: true });
-  }
-
-  function show(tabId) {
-    const current = SHORTCUTS.some(([id]) => id === tabId) ? tabId : 'menu';
-    for (const button of bar.children) {
-      if (button.dataset.shortcut === current) button.setAttribute('aria-current', 'true');
-      else button.removeAttribute('aria-current');
-    }
-  }
-}
-
 /** The title and refresh button of a tab, for the title bar. */
-function createHeading({ id, label, icon }, { refreshButton }) {
+function createHeading({ id, label }, { refreshButton }) {
   const title = (
     <div className='admin-tab-heading'>
-      <span className={`icon ${icon}`} aria-hidden='true' />
       <h2 id={`admin-${id}-title`}>{label}</h2>
     </div>
   );
@@ -318,7 +195,7 @@ function showHeading(heading) {
 
 /** Updates to published plugins that the security scan held for review. */
 function PluginUpdates({ onCount, signal }) {
-  const board = createBoard({ signal });
+  const board = createBoard({ signal, skeleton: BOARDS.updates });
   const list = <div className='panel-list' />;
   const root = (
     <div className='admin-plugin-updates'>
@@ -371,13 +248,7 @@ function PluginUpdates({ onCount, signal }) {
         text={`${scan.pluginId} · by ${scan.author || 'unknown'} · v${scan.previousVersion} → v${scan.version} · ${since(scan.createdAt)}`}
         controls={<RecommendationBadge recommendation={scan.recommendation} />}
       >
-        {!!scan.reasons.length && (
-          <ul className='scan-reasons'>
-            {scan.reasons.map((reason) => (
-              <li>{reason}</li>
-            ))}
-          </ul>
-        )}
+        <Reasons reasons={scan.reasons} />
         <Disclosure summary='Scanner evidence'>
           <ScanDetails scan={scan} />
         </Disclosure>
@@ -519,7 +390,7 @@ function Payments({ signal }) {
     abortController = new AbortController();
 
     const preserveRows = keepRows && Boolean(tblBody.el.querySelector('.payment-row, .empty-cell'));
-    if (!preserveRows) tblBody.el.innerHTML = '<tr><td colspan="6" class="loading-cell">Loading...</td></tr>';
+    if (!preserveRows) tblBody.el.replaceChildren(...skeletonRows({ columns: 6 }));
 
     let url = `/api/admin/payments?page=${page}&limit=${limit}`;
     if (statusFilter !== 'all') {
@@ -715,8 +586,8 @@ function Payments({ signal }) {
     fetchPayments(page);
   };
 
-  const cards = createBoard({ signal });
-  const details = createBoard({ signal });
+  const cards = createBoard({ signal, skeleton: BOARDS.payments });
+  const details = createBoard({ signal, skeleton: { charts: 1 } });
   const loadInsights = listInsights({
     section: 'payments',
     boards: [cards, details],

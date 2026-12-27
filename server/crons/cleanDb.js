@@ -4,6 +4,7 @@ const Otp = require('../entities/otp');
 const Login = require('../entities/login');
 const ApiKey = require('../entities/apiKey');
 const Download = require('../entities/download');
+const deleteAbandonedSponsorships = require('../lib/abandonedSponsorships');
 const RazorpayOrder = require('../entities/razorpayOrder');
 const Order = require('../entities/purchaseOrder');
 const PluginTransferRequest = require('../entities/pluginTransferRequest');
@@ -52,6 +53,8 @@ async function cleanRazorpayOrders() {
   await RazorpayOrder.delete([[RazorpayOrder.CREATED_AT, thirtyDaysAgo, '<'], 'AND', [RazorpayOrder.STATUS, RazorpayOrder.STATUS_FAILED]]);
   await RazorpayOrder.delete([[RazorpayOrder.CREATED_AT, thirtyDaysAgo, '<'], 'AND', [RazorpayOrder.STATUS, RazorpayOrder.STATUS_CANCELLED]]);
   await Order.delete([[Order.CREATED_AT, thirtyDaysAgo, '<'], 'AND', [Order.STATE, Order.STATE_CANCELED]]);
+  // Longer than a late payment takes: Razorpay refunds what isn't captured within 5 days.
+  await deleteAbandonedSponsorships(moment.utc().subtract(7, 'days').format('YYYY-MM-DD HH:mm:ss'));
   console.log('Deleted old failed/cancelled razorpay orders and cancelled purchase orders');
 }
 

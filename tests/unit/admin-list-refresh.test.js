@@ -7,19 +7,20 @@ import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import moment from 'moment';
 import createRefreshButton from '../../client/components/refreshButton';
+import * as ui from '../../client/components/ui';
+import * as skeleton from '../../client/components/ui/skeleton';
 import * as formatNumber from '../../client/lib/formatNumber';
-import * as ui from '../../client/pages/admin/ui';
 
 // Render the actual lists without the styles, charts and dialogs that they import.
-const compile = (name) =>
-  transformSync(fs.readFileSync(`client/pages/admin/${name}.js`, 'utf8'), {
+const compile = (name, folder = 'pages/admin') =>
+  transformSync(fs.readFileSync(`client/${folder}/${name}.js`, 'utf8'), {
     configFile: false,
     babelrc: false,
     presets: [['@babel/preset-env', { targets: { node: 'current' }, modules: 'commonjs' }]],
     plugins: ['html-tag-js/jsx/jsx-to-tag.js', 'html-tag-js/jsx/syntax-parser.js'],
   }).code;
 const code = { Sponsors: compile('sponsors'), Plugins: compile('plugins'), Users: compile('users') };
-const segments = compile('segments');
+const segments = compile('segments', 'components/ui');
 let lifecycle;
 let components;
 let insights;
@@ -83,9 +84,10 @@ beforeEach(() => {
     'components/refreshButton': createRefreshButton,
     'components/input': Input,
     'lib/formatNumber': formatNumber,
-    './segments': run(segments, {}),
-    './ui': ui,
-    './board': () => ({ root: document.createElement('div'), update: vi.fn() }),
+    'components/ui/segments': run(segments, {}),
+    'components/ui': ui,
+    'components/ui/skeleton': skeleton,
+    'components/ui/board': () => ({ root: document.createElement('div'), update: vi.fn() }),
     './userGrowth': () => vi.fn(),
     './listInsights': Object.assign(() => insights, { showList: vi.fn() }),
   };

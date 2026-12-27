@@ -6,7 +6,6 @@ import OAuthButton from 'components/oauthButton';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import { clearAccountRedirect, getAccountRedirect } from 'lib/appSource';
-import background from 'lib/background';
 import { getLoggedInUser, invalidateLoggedInUser, loadingEnd, loadingStart, withRedirect } from 'lib/helpers';
 import Router from 'lib/Router';
 import AppSignIn from './appSignIn';
@@ -16,7 +15,6 @@ export default async function Login({ redirect }) {
   const errorText = Reactive('');
   const successText = Reactive('');
   const button = Ref();
-  const canvas = Ref();
   const search = new URLSearchParams(window.location.search);
   const oauthRedirect = redirect === 'app' ? withRedirect('/login', 'app') : redirect;
   if (search.get('accountDeleted') === '1') successText.value = 'Your account has been deleted.';
@@ -42,11 +40,8 @@ export default async function Login({ redirect }) {
     });
   }
 
-  canvas.onref = () => background(canvas.el);
-
   return (
     <section id='user-login'>
-      <canvas ref={canvas} id='background' />
       <AjaxForm
         className='glass user-form'
         loading={onloadstart}

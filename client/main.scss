@@ -1,4 +1,5 @@
 @use './publicFonts';
+@use './mixins' as *;
 
 html:not(.optional-ads-enabled) [data-acode-ad] {
   display: none !important;
@@ -8,59 +9,425 @@ html:not(.optional-ads-enabled) [data-acode-ad] {
   color-scheme: dark;
   font-family: 'Instrument Sans', 'Montserrat', sans-serif;
   --announcement-height: 40px;
+  // What everything translucent is made of: white on the dark page, and nearly black on the light one. Use
+  // `rgb(var(--ink) / 0.1)` for lines and tints, and never a fixed white or black for what must follow the theme.
+  --ink: 255 255 255;
+  // How strong shadows are.
+  --shade: 1;
   --page-text: #f1f2f4;
   --page-muted: rgba(241, 242, 244, 0.64);
-  --page-faint: rgba(241, 242, 244, 0.4);
+  --page-faint: rgba(241, 242, 244, 0.5);
   --page-line: rgba(255, 255, 255, 0.08);
   --page-accent: #3499fe;
+  --page-link: #79b8ff;
+  --page-background: #101011;
   --page-surface: rgba(255, 255, 255, 0.035);
+  --placeholder: rgba(241, 242, 244, 0.09);
+  // An opaque surface above the page, such as a menu without glass.
+  --solid: #1f1f20;
+  // The menu of the site on phones, and the banner.
+  --drawer: #171718;
+  // What dims the page behind a dialog or a menu.
+  --backdrop: rgba(0, 0, 0, 0.45);
+  --code-background: rgba(0, 0, 0, 0.28);
+  --select-arrow: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L6 6L11 1' stroke='%23f1f2f4' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+
+  --button-color: #f1f1f2;
+  --button-text-color: #111112;
+  --button-hover-color: #ffffff;
+  --button-active-color: #dcdcde;
+  --button-active-text-color: #111112;
+  --primary-color: #1b1b1c;
+  --primary-color-dark: #101011;
+  --primary-text-color: #f1f2f4;
+  --secondary-color: #1f1f20;
+  --secondary-text-color: #f1f2f4;
+  --text-color: #e0e0e0;
+  --border-color: rgba(255, 255, 255, 0.08);
+  --error-color: var(--ui-bad);
+  --success-color: var(--ui-good);
+  --danger-color: orangered;
+  --danger-text-color: #ffffff;
+  --link-color: var(--page-link);
+  --code-bg-color: rgba(0, 0, 0, 0.5);
+
+  // Sizes and tones of cards and controls, on the site and in the admin panel (components/ui).
+  --ui-radius: 16px;
+  --ui-radius-small: 10px;
+  --ui-radius-button: 10px;
+  --ui-padding: 18px;
+  --ui-gap: 16px;
+  --ui-control: 40px;
+  --ui-control-small: 32px;
+  --ui-good: #4cc38a;
+  --ui-info: #7cc0ff;
+  --ui-warning: #fbc64f;
+  --ui-bad: #ff9b9b;
+  --ui-accent: #e0b8a0;
+  // What badges and notices are tinted with. The light theme has its own: its text colors are so dark that they would
+  // tint grey.
+  --ui-good-tint: var(--ui-good);
+  --ui-info-tint: var(--ui-info);
+  --ui-warning-tint: var(--ui-warning);
+  --ui-bad-tint: var(--ui-bad);
+  --ui-accent-tint: var(--ui-accent);
+  // Acode Pro and sponsors.
+  --amber: #f59e0b;
+  // The other end of a text with a gradient.
+  --amber-end: #f97316;
+  --crystal: #5eead4;
+  --platinum: #e3eaec;
+  // Earnings that are not settled yet, beside the green of those that are.
+  --chart-estimated: #1f6b3f;
+
+  // Surfaces without glass, see lib/glass.js. A shadow without effect instead of `none`, which can't be part of a list.
+  --card-background: var(--page-surface);
+  --card-shadow: 0 0 transparent;
+  --card-filter: none;
+  --card-edge: none;
+  --control-background: rgba(255, 255, 255, 0.05);
+  --control-hover: rgba(255, 255, 255, 0.09);
+  // Behind the floating label of a field, where it lies on the border.
+  --control-shadow: 0 0 transparent;
+  --tint-shadow: 0 0 transparent;
+  --floating-background: #1b1b1c;
+  --floating-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), 0 12px 32px rgba(0, 0, 0, 0.45);
+  --floating-filter: none;
+  --rim: none;
+  // What is chosen in a menu or a bar.
+  --chosen-background: rgba(255, 255, 255, 0.12);
+  --chosen-shadow: 0 0 transparent;
+  // A track with a few options, and the chosen one.
+  --track-background: var(--control-background);
+  --track-shadow: var(--control-shadow);
+  --segment-background: var(--chosen-background);
+  --segment-shadow: var(--chosen-shadow);
+  // The lines behind the page.
+  --grid-strong: rgb(var(--ink) / 0.05);
+  --grid-light: rgb(var(--ink) / 0.025);
+  // Fast at first and calm at the end. Nothing bounces.
+  --glide: cubic-bezier(0.2, 0.85, 0.25, 1);
+
+  // The room that the bar with the tabs of a page takes at the bottom of small screens.
+  --nav-bottom: 0px;
+  --page-top: clamp(24px, 4vw, 44px);
+  --header-height: 52px;
+  // The space at both sides of the title bar and the banner. Pages and the footer keep at least as much, so that
+  // they can be thinner than the title bar but never wider.
+  --gutter: 16px;
+
+  @include nav-wide {
+    --gutter: max(5%, calc((100% - 1440px) / 2));
+  }
+
+  &:has(.admin-header) {
+    --header-height: 56px;
+  }
+
+  @media (max-width: 700px) {
+    --ui-radius: 14px;
+    --ui-padding: 14px;
+    --ui-gap: 10px;
+    --ui-control: 44px;
+    --ui-control-small: 38px;
+  }
 }
 
-body,
+// Glass has no color of its own: it is clear, and only its edge catches the light. What lies in the page (cards, fields,
+// buttons) has no blur, so there can be any number of them. The page shows through.
+:root[data-glass] {
+  --page-line: rgba(255, 255, 255, 0.09);
+  // Black below the white, so that the grid behind a card doesn't distract from what is in it.
+  --card-background: linear-gradient(rgba(255, 255, 255, 0.075) 0 0), rgba(0, 0, 0, 0.45);
+  // The edge of what lies in the page: it catches the light at the top left, and a little where the light leaves again.
+  --card-shadow:
+    inset 1px 1px 0.5px -0.5px rgba(255, 255, 255, 0.24), inset -1px -1px 0.5px -0.5px rgba(255, 255, 255, 0.12),
+    0 10px 24px -16px rgba(0, 0, 0, 0.7);
+  --control-background: rgba(255, 255, 255, 0.075);
+  --control-hover: rgba(255, 255, 255, 0.13);
+  --control-shadow:
+    inset 1px 1px 0.5px -0.5px rgba(255, 255, 255, 0.26), inset -1px -1px 0.5px -0.5px rgba(255, 255, 255, 0.13);
+  --field-edge: rgba(255, 255, 255, 0.17);
+  --field-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  // On top of a color, such as the main button of a form.
+  --tint-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --chosen-shadow:
+    inset 1px 1px 0.5px -0.5px rgba(255, 255, 255, 0.42), inset -1px -1px 0.5px -0.5px rgba(255, 255, 255, 0.2),
+    0 2px 8px rgba(0, 0, 0, 0.22);
+  // The edge of what floats: brightest where the light comes from and where it leaves again.
+  --floating-background: #1e1e1f;
+  --floating-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09), inset 1px 1px 0.5px -0.5px rgba(255, 255, 255, 0.42),
+    inset -1px -1px 0.5px -0.5px rgba(255, 255, 255, 0.22), 0 1px 3px rgba(0, 0, 0, 0.2), 0 12px 36px rgba(0, 0, 0, 0.32);
+  // In place of the edge in the shadow above.
+  --rim-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), 0 12px 36px rgba(0, 0, 0, 0.32);
+  --rim: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.4),
+    rgba(255, 255, 255, 0.1) 30%,
+    rgba(255, 255, 255, 0.04) 65%,
+    rgba(255, 255, 255, 0.22)
+  );
+}
+
+// Frosted, for people who asked for less transparency: colors come through, but nothing that could be read.
+:root[data-glass='frost'] {
+  --floating-background: rgba(30, 30, 31, 0.76);
+  --floating-filter: blur(30px) saturate(200%) brightness(0.7);
+}
+
+:root[data-glass='blur'] {
+  --floating-background: rgba(24, 24, 26, 0.4);
+  // Darker, so that white text can be read above a white picture too.
+  --lens-light: brightness(0.62);
+  --lens-color: 170%;
+  --floating-filter: blur(4px) saturate(var(--lens-color)) var(--lens-light);
+  --floating-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 1.5px 1.5px 1px -1px rgba(255, 255, 255, 0.6),
+    inset -1.5px -1.5px 1px -1px rgba(255, 255, 255, 0.38), 0 1px 3px rgba(0, 0, 0, 0.25), 0 14px 40px rgba(0, 0, 0, 0.38);
+  --rim: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.6),
+    rgba(255, 255, 255, 0.14) 30%,
+    rgba(255, 255, 255, 0.08) 65%,
+    rgba(255, 255, 255, 0.4)
+  );
+}
+
+// Only on fast devices, because a page can have many cards: they blur what is behind their edges.
+:root[data-glass-cards] {
+  --page-line: rgba(255, 255, 255, 0.07);
+  --card-filter: blur(3px);
+  --card-edge: '';
+}
+
+// The light theme (lib/theme.js). Only values that differ: colors are darker to be read on white, and depth comes from
+// soft shadows instead of light edges.
+:root[data-theme='light'] {
+  color-scheme: light;
+  --ink: 20 20 24;
+  --shade: 0.28;
+  --page-text: #17171a;
+  --page-muted: rgba(20, 20, 24, 0.72);
+  --page-faint: rgba(20, 20, 24, 0.62);
+  --page-line: rgba(20, 20, 24, 0.085);
+  --page-accent: #0a6fd6;
+  --page-link: #0a63c0;
+  --page-background: #f5f5f6;
+  --page-surface: #ffffff;
+  --placeholder: rgba(20, 20, 24, 0.08);
+  --solid: #ffffff;
+  --drawer: #ffffff;
+  --backdrop: rgba(20, 20, 24, 0.2);
+  --code-background: rgba(20, 20, 24, 0.05);
+  --select-arrow: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L6 6L11 1' stroke='%2317171a' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+
+  --button-color: #1b1b1e;
+  --button-text-color: #ffffff;
+  --button-hover-color: #333338;
+  --button-active-color: #46464c;
+  --button-active-text-color: #ffffff;
+  --primary-color: #ffffff;
+  --primary-color-dark: #f5f5f6;
+  --primary-text-color: #17171a;
+  --secondary-color: #ffffff;
+  --secondary-text-color: #17171a;
+  --text-color: #2a2a2e;
+  --border-color: rgba(20, 20, 24, 0.1);
+  --danger-color: #c4321c;
+  --code-bg-color: rgba(20, 20, 24, 0.06);
+
+  --ui-good: #106b41;
+  --ui-info: #0a63c0;
+  --ui-warning: #8a5a00;
+  --ui-bad: #b42020;
+  --ui-accent: #8a4b2a;
+  --ui-good-tint: #22b866;
+  --ui-info-tint: #2f8cf0;
+  --ui-warning-tint: #f5a50b;
+  --ui-bad-tint: #ef4d4d;
+  --ui-accent-tint: #d9824f;
+  --amber: #8f4700;
+  --amber-end: #c2410c;
+  --chart-estimated: #a9dcbc;
+  --crystal: #0f766e;
+  --platinum: #55646a;
+
+  // White with a line, as grey buttons look disabled on a light page.
+  --control-background: #ffffff;
+  --control-hover: #f0f0f2;
+  --track-background: rgba(20, 20, 24, 0.055);
+  --track-shadow: 0 0 transparent;
+  // Grey fields look locked on a light page.
+  --field-background: #ffffff;
+  --floating-background: #ffffff;
+  --floating-shadow: inset 0 0 0 1px rgba(20, 20, 24, 0.16), 0 12px 32px rgba(0, 0, 0, 0.14);
+  --chosen-background: rgba(20, 20, 24, 0.07);
+  // Raised, because grey on grey can hardly be told apart.
+  --segment-background: #ffffff;
+  --segment-shadow: 0 0 0 1px rgba(20, 20, 24, 0.06), 0 1px 3px rgba(20, 20, 24, 0.14);
+  --grid-strong: rgba(20, 20, 24, 0.032);
+  --grid-light: rgba(20, 20, 24, 0.014);
+}
+
+:root[data-theme='light'][data-glass] {
+  --card-background: rgba(255, 255, 255, 0.9);
+  --card-shadow:
+    inset 1px 1px 0.5px -0.5px #ffffff, 0 1px 2px rgba(20, 20, 24, 0.05), 0 8px 24px -12px rgba(20, 20, 24, 0.1);
+  --control-background: #ffffff;
+  --control-hover: #f0f0f2;
+  --control-shadow: 0 1px 2px rgba(20, 20, 24, 0.06);
+  --field-edge: rgba(20, 20, 24, 0.2);
+  --field-shadow: inset 0 1px 0 rgba(20, 20, 24, 0.04);
+  --tint-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --chosen-shadow: 0 0 transparent;
+  --floating-background: #ffffff;
+  --floating-shadow:
+    inset 0 0 0 1px rgba(20, 20, 24, 0.1), inset 1px 1px 0.5px 0 #ffffff, 0 1px 3px rgba(20, 20, 24, 0.08),
+    0 12px 36px rgba(20, 20, 24, 0.16);
+  --rim-shadow: 0 1px 3px rgba(20, 20, 24, 0.08), 0 12px 36px rgba(20, 20, 24, 0.16);
+  --rim: linear-gradient(160deg, #ffffff, rgba(20, 20, 24, 0.1) 30%, rgba(20, 20, 24, 0.08) 65%, rgba(20, 20, 24, 0.18));
+}
+
+:root[data-theme='light'][data-glass='frost'] {
+  --floating-background: rgba(255, 255, 255, 0.8);
+  --floating-filter: blur(30px) saturate(180%);
+}
+
+:root[data-theme='light'][data-glass='blur'] {
+  // Less clear than on the dark page, where colors from below look like stains.
+  --floating-background: rgba(255, 255, 255, 0.88);
+  // Lighter, so that dark text can be read above a dark picture too.
+  --lens-light: brightness(1.25);
+  --lens-color: 100%;
+  --floating-filter: blur(5px) saturate(var(--lens-color)) var(--lens-light);
+}
+
+// The efficiency mode (lib/efficiency.js), on slow devices and with a low battery. Without `data-glass` everything is flat
+// already. What is left are the shadows, blurs and masks of single pages.
+:root[data-efficiency] {
+  // Shadows are multiplied with it, and clear ones aren't drawn.
+  --shade: 0;
+  --floating-shadow: inset 0 0 0 1px rgb(var(--ink) / 0.18);
+
+  *,
+  *::before,
+  *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  // The lines behind the page, which have a mask as large as the screen.
+  #app::before {
+    display: none;
+  }
+}
+
+// Nothing moves, not even what does so on purpose with reduced motion. Only what shows that something loads goes on:
+// standing still, it would look as if it had stopped.
+:root[data-motion='off'] {
+  scroll-behavior: auto;
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+
+  // It hides the browser's own color of these fields, see below.
+  input:-webkit-autofill,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    transition: background-color 9999s ease-out !important;
+  }
+
+  *:not(.circle, .dot, .refresh-button-loader, .is-loading .icon),
+  *:not(#main-header, .home-demo *)::before,
+  *:not(#main-header, .home-demo *)::after {
+    animation: none !important;
+  }
+}
+
+// Glass gives a little when it is pressed. `scale` and not `transform`, which some buttons use for their place.
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-glass] button:not(:disabled) {
+    transition-property: scale, transform, opacity, color, background-color, border-color, box-shadow;
+    transition-duration: 0.2s;
+
+    &:active {
+      scale: 0.97;
+    }
+  }
+}
+
+@keyframes skeleton-pulse {
+  to {
+    opacity: 0.5;
+  }
+}
+
+// The page itself scrolls, not an element in it: phone browsers only hide their bars then. Keep `overflow` off
+// `body`, `#app` and `main`.
 html {
-  height: 100%;
-  width: 100%;
-  overflow: hidden;
-  margin: 0;
-  background: #12141a;
-  color: var(--primary-text-color);
-  font-family: 'Instrument Sans', 'Montserrat', sans-serif;
-}
-
-#app {
-  position: relative;
-  height: 100%;
-  width: 100%;
-  overflow: auto;
+  overflow: hidden auto;
+  background: var(--page-background);
   scrollbar-width: none; // Firefox scrollbar width
 
   // no scrollbar
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+// The page stays where it is while something is open above it.
+html:has(.dialog-box-container:not(.hide), dialog:modal, .currency-selector-mask) {
+  overflow: hidden;
+}
+
+@include nav-narrow {
+  html:has(.side-tabs.menu-open) {
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 760px) {
+  html:has(#nav-menu-toggler:checked) {
+    overflow: hidden;
+  }
+}
+
+body,
+html {
+  width: 100%;
+  margin: 0;
+  color: var(--primary-text-color);
+  font-family: 'Instrument Sans', 'Montserrat', sans-serif;
+}
+
+#app {
+  position: relative;
+  width: 100%;
 
   &::before {
     content: '';
     pointer-events: none;
     position: fixed;
-    inset: 0;
+    inset: 0 0 auto;
+    height: 100vh;
     z-index: 0;
     background-image:
-      linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
-      linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      linear-gradient(to right, var(--grid-strong) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-strong) 1px, transparent 1px),
+      linear-gradient(to right, var(--grid-light) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-light) 1px, transparent 1px);
     background-size: 80px 80px, 80px 80px, 20px 20px, 20px 20px;
     background-position: center top;
     mask-image: radial-gradient(120% 70% at 50% 0%, #000 0%, rgba(0, 0, 0, 0.4) 48%, transparent 78%);
     -webkit-mask-image: radial-gradient(120% 70% at 50% 0%, #000 0%, rgba(0, 0, 0, 0.4) 48%, transparent 78%);
   }
 
-  &.scrolled {
-    header {
-      background-color: rgba(0, 0, 0, 0.1);
-      backdrop-filter: blur(20px);
-    }
+  &.scrolled #main-header::before {
+    opacity: 1;
   }
 }
 
@@ -90,13 +457,17 @@ html {
   }
 }
 
-main > .plugin-skeleton,
-.public-detail:has(.plugin-preview-heading) {
+// Before the app starts. After that its icon and name are in a `pageSkeleton`.
+#app > .public-detail:has(.plugin-preview-heading) {
   box-sizing: border-box;
-  width: 90%;
-  max-width: 900px;
+  width: calc(100% - 2 * var(--gutter));
   margin: 0 auto;
   padding: 20px 0;
+
+  // Beside the menu that comes with the page.
+  @include nav-wide {
+    padding-left: $nav-width + 24px;
+  }
 }
 
 .plugin-preview-body:not([hidden]) + .plugin-skeleton {
@@ -104,35 +475,10 @@ main > .plugin-skeleton,
 }
 
 .plugin-skeleton {
-  --placeholder: rgba(241, 242, 244, 0.09);
-
-  // Client-side navigation starts before the plugin name and icon are available.
-  main > &::before {
-    content: '';
-    display: block;
-    height: 100px;
-    margin-bottom: 16px;
-    background:
-      linear-gradient(var(--placeholder), var(--placeholder)) left center / 100px 100px,
-      linear-gradient(var(--placeholder), var(--placeholder)) 116px center / min(35%, 180px) 16px;
-    background-repeat: no-repeat;
-  }
-
   span {
     display: block;
     border-radius: 4px;
     background: var(--placeholder);
-  }
-  .skeleton-tabs {
-    display: flex;
-    gap: 18px;
-    padding: 16px 0;
-    border-block: 1px solid var(--page-line);
-
-    span {
-      width: 5rem;
-      height: 12px;
-    }
   }
   .skeleton-lines {
     display: grid;
@@ -147,23 +493,51 @@ main > .plugin-skeleton,
   }
   @media (prefers-reduced-motion: no-preference) {
     span {
-      animation: plugin-loading-pulse 1.5s ease-in-out infinite alternate;
+      animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
     }
   }
 }
 
-@keyframes plugin-loading-pulse {
-  to { opacity: 0.55; }
-}
+// Shared page header: the title of a page, a short description and buttons (`.page-head-actions`).
+.page-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 20px;
+  margin: 0 0 28px;
+  text-align: left;
 
-#background {
-  pointer-events: none;
-  width: 100%;
-  height: 100%;
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: -1;
+  > * {
+    grid-column: 1;
+  }
+
+  h1 {
+    @include page-title;
+
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    max-width: 62ch;
+    margin: 0;
+    color: var(--page-muted);
+    font-size: 0.98rem;
+    line-height: 1.55;
+  }
+
+  .page-head-actions {
+    grid-area: 1 / 2 / span 2;
+  }
+
+  @media (max-width: 600px) {
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 22px;
+
+    .page-head-actions {
+      grid-area: auto / 1;
+      margin-top: 8px;
+    }
+  }
 }
 
 // Shared card header: a left-aligned title with a short muted description.
@@ -177,7 +551,7 @@ main > .plugin-skeleton,
     align-items: center;
     gap: 10px;
     margin: 0;
-    color: var(--page-text, #f1f2f4);
+    color: var(--page-text);
     font-size: 1.4rem;
     font-weight: 600;
     line-height: 1.25;
@@ -190,19 +564,19 @@ main > .plugin-skeleton,
 
   p {
     margin: 6px 0 0;
-    color: var(--page-muted, rgba(241, 242, 244, 0.64));
+    color: var(--page-muted);
     font-size: 0.88rem;
     line-height: 1.55;
 
     strong {
-      color: var(--page-text, #f1f2f4);
+      color: var(--page-text);
     }
   }
 
   &--danger {
     h1,
     h2 {
-      color: #ff8585;
+      color: var(--ui-bad);
     }
   }
 }
@@ -215,16 +589,16 @@ main > .plugin-skeleton,
   gap: 6px 16px;
   margin: 20px 0 0;
   padding-top: 18px;
-  border-top: 1px solid var(--page-line, rgba(255, 255, 255, 0.08));
+  border-top: 1px solid var(--page-line, rgb(var(--ink) / 0.08));
   font-size: 0.85rem;
 
   a {
     margin: 0 !important;
-    color: var(--page-muted, rgba(241, 242, 244, 0.64));
+    color: var(--page-muted);
     text-decoration: none;
 
     &:hover {
-      color: var(--page-text, #f1f2f4);
+      color: var(--page-text);
     }
   }
 }
@@ -232,20 +606,15 @@ main > .plugin-skeleton,
 form {
   &.glass {
     position: relative;
+    @include card;
+
     padding: 32px 28px 28px;
-    border-radius: 16px;
-    background: rgba(255, 255, 255, 0.035);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
-    border: 1px solid var(--page-line, rgba(255, 255, 255, 0.08));
-    box-shadow: 0 24px 64px rgba(8, 10, 16, 0.45);
     width: 100%;
     overflow: hidden;
 
     .glass-layer-1,
     .glass-layer-2,
     .glass-layer-3,
-    &::before,
     &::after {
       display: none;
     }
@@ -266,12 +635,12 @@ form {
         content: '';
         flex: 1;
         height: 1px;
-        background: var(--page-line, rgba(255, 255, 255, 0.08));
+        background: var(--page-line, rgb(var(--ink) / 0.08));
       }
 
       span {
         padding: 0 16px;
-        color: var(--page-faint, rgba(241, 242, 244, 0.4));
+        color: var(--page-faint, var(--page-faint));
         font-size: 0.82rem;
       }
     }
@@ -282,9 +651,10 @@ form {
       height: 46px;
       margin-top: 8px;
       border: none;
-      border-radius: 10px;
-      background: #f4f6f8;
-      color: #111216;
+      border-radius: var(--ui-radius-button);
+      background: var(--button-color);
+      box-shadow: var(--tint-shadow);
+      color: var(--button-text-color);
       font-size: 0.95rem;
       font-weight: 600;
       cursor: pointer;
@@ -292,7 +662,7 @@ form {
 
       &:hover {
         transform: translateY(-1px);
-        background: #fff;
+        background: var(--button-hover-color);
       }
     }
 
@@ -304,7 +674,7 @@ form {
       justify-content: center;
       font-weight: 500;
       letter-spacing: -0.04em;
-      color: #fff;
+      color: var(--page-text);
     }
 
     h1 {
@@ -312,7 +682,7 @@ form {
       margin-bottom: 8px;
 
       .icon {
-        color: var(--page-accent, #3499fe);
+        color: var(--page-accent);
       }
     }
 
@@ -326,29 +696,26 @@ form {
     }
 
     a.link {
-      color: var(--page-muted, rgba(241, 242, 244, 0.64));
+      color: var(--page-muted);
       text-decoration: none;
       font-size: 0.88rem;
 
       &:hover {
-        color: #fff;
+        color: var(--page-text);
       }
     }
 
     .custom-input:not(.radio):not(.checkbox) {
-      background-color: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--page-line, rgba(255, 255, 255, 0.08));
-      border-radius: 10px;
       overflow: visible;
       margin-top: 18px;
 
       .label {
-        color: var(--page-faint, rgba(241, 242, 244, 0.45));
+        color: var(--page-faint, var(--page-faint));
       }
 
       input,
       textarea {
-        color: #fff;
+        color: var(--page-text);
         background: transparent;
 
         &:disabled {
@@ -359,33 +726,38 @@ form {
   }
 }
 
-// Page loading indicator: a hairline that glides along the header's bottom edge.
-// It is always present but invisible, so it can fade in (after a short delay,
-// so fast loads never flash) and fade out instead of popping.
+// The background of the header. Only its opacity changes while scrolling, which costs nothing to draw.
+#main-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--floating-background);
+  box-shadow: inset 0 -1px 0 var(--page-line);
+  -webkit-backdrop-filter: var(--floating-filter);
+  backdrop-filter: var(--floating-filter);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+// Page loading indicator: a hairline that glides along the header's bottom edge for as long as something loads. It is
+// always present but invisible, so it can fade in (after a short delay, so fast loads never flash) and out again.
+// Only `transform` moves, so that it keeps going while scripts run, and it stays between the edges of the header. It also
+// moves with reduced motion: it is tiny, and standing still it would look as if loading had stopped.
 #main-header::after {
   content: '';
   position: absolute;
   left: 0;
-  right: 0;
   bottom: -1px;
-  height: 2px;
   z-index: 1;
+  width: 40%;
+  height: 2px;
   pointer-events: none;
   opacity: 0;
-  background-color: rgba(52, 153, 254, 0.06);
-  background-image: linear-gradient(90deg,
-      rgba(52, 153, 254, 0) 0%,
-      rgba(52, 153, 254, 0.55) 35%,
-      rgba(130, 190, 255, 0.95) 50%,
-      rgba(52, 153, 254, 0.55) 65%,
-      rgba(52, 153, 254, 0) 100%);
-  background-repeat: no-repeat;
-  background-size: 40% 100%;
-  background-position: -66.7% 0;
-  filter: drop-shadow(0 0 4px rgba(52, 153, 254, 0.45));
+  background: linear-gradient(90deg, transparent, var(--page-accent), transparent);
   transition: opacity 0.45s ease;
-  animation: header-loading 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-  animation-play-state: paused;
+  animation: header-loading 1.6s linear infinite paused;
 }
 
 body.loading #main-header::after {
@@ -396,19 +768,19 @@ body.loading #main-header::after {
 
 @keyframes header-loading {
   from {
-    background-position: -66.7% 0;
+    transform: translateX(-50%) scaleX(0);
+  }
+
+  25% {
+    transform: none;
+  }
+
+  75% {
+    transform: translateX(150%);
   }
 
   to {
-    background-position: 166.7% 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #main-header::after {
-    animation: none;
-    background-size: 100% 100%;
-    background-position: 0 0;
+    transform: translateX(200%) scaleX(0);
   }
 }
 
@@ -431,17 +803,13 @@ header {
   position: sticky;
   align-items: center;
   height: 52px;
-  padding: 0 16px;
-  background-color: rgba(12, 13, 17, 0);
-  backdrop-filter: blur(0px);
-  border-bottom: 1px solid transparent;
-  transition: background-color 0.25s ease, backdrop-filter 0.25s ease, border-color 0.25s ease;
+  padding: 0 var(--gutter);
 
   .user-avatar {
     height: fit-content;
     overflow: hidden;
     padding: 0;
-    margin: 0 6px;
+    margin: 0 0 0 6px;
     cursor: pointer;
 
     &:hover {
@@ -469,7 +837,7 @@ header {
     border-radius: 8px;
 
     &:hover {
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: rgb(var(--ink) / 0.06);
     }
   }
 
@@ -489,6 +857,8 @@ header {
       flex-shrink: 0;
       height: 40px;
       width: 40px;
+      // Its icon starts where the page starts.
+      margin-left: -10px;
       align-items: center;
       justify-content: center;
     }
@@ -515,7 +885,7 @@ header {
     #nav-menu-toggler:checked~.mask {
       z-index: unset;
       pointer-events: all;
-      background-color: rgba(0, 0, 0, 0.45);
+      background-color: var(--backdrop);
     }
 
     nav:nth-of-type(2) {
@@ -529,8 +899,8 @@ header {
       height: 100dvh;
       padding: 64px 12px 24px;
       z-index: 2;
-      background-color: #16181e;
-      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      background-color: var(--drawer);
+      border-right: 1px solid rgb(var(--ink) / 0.08);
       transition: transform 0.25s ease;
 
       label,
@@ -557,7 +927,7 @@ header {
 
     label,
     a {
-      color: rgba(241, 242, 244, 0.72);
+      color: var(--page-muted);
       display: inline-flex;
       text-decoration: none;
       border-radius: 8px;
@@ -586,8 +956,8 @@ header {
       &.logo {
         display: flex;
         align-items: center;
-        color: #fff;
-        padding-left: 4px;
+        color: var(--page-text);
+        padding-left: 0;
 
         img {
           height: 26px;
@@ -602,16 +972,21 @@ header {
         }
       }
 
+      // Its text ends where the page ends, and only its background on hover goes past it.
+      &[href='/login'] {
+        margin-right: -10px;
+      }
+
       &:not(.logo):not(.get-pro-btn):hover {
-        color: #fff;
-        background-color: rgba(255, 255, 255, 0.06);
+        color: var(--page-text);
+        background-color: rgb(var(--ink) / 0.06);
       }
 
       // Quiet amber tint: easy to find, but no louder than the page's main actions.
       &.get-pro-btn {
         background: rgba(245, 158, 11, 0.08);
         border: 1px solid rgba(245, 158, 11, 0.28);
-        color: #f6c86b;
+        color: var(--amber);
         font-weight: 500;
         font-size: 0.8rem;
         border-radius: 999px;
@@ -626,13 +1001,13 @@ header {
         .icon {
           font-size: 0.8rem;
           margin: 0;
-          color: #f59e0b;
+          color: var(--amber);
         }
 
         &:hover {
           background: rgba(245, 158, 11, 0.14);
           border-color: rgba(245, 158, 11, 0.45);
-          color: #fcd38a;
+          color: var(--amber);
         }
       }
     }
@@ -643,40 +1018,27 @@ main {
   position: relative;
   z-index: 1;
   width: 100%;
-  min-height: calc(100% - 50px - var(--announcement-height));
-
-  &:empty {
-    position: relative;
-    height: 100%;
-
-    &::before {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      content: 'Loading...';
-      display: block;
-      text-align: center;
-      font-size: 2rem;
-      font-weight: bold;
-    }
-  }
-
-  // set scrollbar width zero
-  &::-webkit-scrollbar {
-    width: 0;
-  }
+  min-height: calc(100vh - var(--header-height) - var(--announcement-height));
+  min-height: calc(100svh - var(--header-height) - var(--announcement-height));
 
   .error:only-child {
     width: 100%;
-    margin: 40px 0;
-    font-size: 2rem;
+    margin: var(--page-top) 0;
+    font-size: 1.15rem;
+    font-weight: 600;
     text-align: center;
-    font-weight: bold;
+  }
+
+  #not-found {
+    @include page;
+
+    a {
+      margin: 0;
+    }
   }
 
   section {
-    width: 90%;
+    width: calc(100% - 2 * var(--gutter));
     min-height: calc(100% - 40px);
     height: fit-content;
     max-width: 900px;
@@ -694,7 +1056,7 @@ table {
   margin: 10px auto;
   width: 100%;
   max-width: 600px;
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
   overflow: hidden;
   border-collapse: collapse;
 
@@ -705,23 +1067,23 @@ table {
   }
 
   tr:nth-child(even) {
-    background-color: rgba(0, 0, 0, 0.5);
+    background-color: rgb(var(--ink) / 0.03);
   }
 
   tbody:only-child {
     tr:nth-child(even):not(:last-child) {
-      border-bottom: solid 1px rgba(255, 255, 255, 0.5);
+      border-bottom: solid 1px var(--page-line);
     }
 
     tr:nth-child(even) {
       background-color: transparent;
-      border-top: solid 1px rgba(255, 255, 255, 0.5);
+      border-top: solid 1px var(--page-line);
     }
   }
 
   th {
-    background-color: var(--secondary-color);
-    color: var(--secondary-text-color);
+    background-color: rgb(var(--ink) / 0.04);
+    color: var(--page-muted);
     padding: 10px;
     text-align: left;
     width: fit-content;
@@ -754,27 +1116,27 @@ input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='r
 textarea {
   height: 40px;
   padding: 0 12px;
-  color: var(--page-text, #f1f2f4);
-  background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--page-line, rgba(255, 255, 255, 0.08));
+  color: var(--page-text);
+  background-color: rgb(var(--ink) / 0.05);
+  border: 1px solid var(--page-line, rgb(var(--ink) / 0.08));
   border-radius: 10px;
-  caret-color: var(--page-text, #f1f2f4);
+  caret-color: var(--page-text);
 
   &::placeholder {
-    color: var(--page-muted, rgba(241, 242, 244, 0.64));
+    color: var(--page-muted);
   }
 
   &:focus {
-    outline: 2px solid var(--page-accent, #3499fe);
+    outline: 2px solid var(--page-accent);
     outline-offset: 0;
-    border-color: var(--page-accent, #3499fe);
+    border-color: var(--page-accent);
   }
 }
 
 select {
   appearance: none;
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L6 6L11 1' stroke='%23f1f2f4' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-image: var(--select-arrow);
   background-repeat: no-repeat;
   background-position: right 12px center;
   padding-right: 36px;
@@ -782,8 +1144,17 @@ select {
 
 option,
 optgroup {
-  background-color: #1c1f27;
-  color: #f1f2f4;
+  background-color: var(--solid);
+  color: var(--page-text);
+}
+
+// Safari on iPhone zooms in on a field with smaller text when it gets the focus.
+@media (any-pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit'], [type='reset']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 input:-webkit-autofill,
@@ -791,8 +1162,8 @@ input:-webkit-autofill:hover,
 input:-webkit-autofill:focus,
 textarea:-webkit-autofill,
 select:-webkit-autofill {
-  -webkit-text-fill-color: #f1f2f4;
-  box-shadow: 0 0 0 1000px #1c1f27 inset;
+  -webkit-text-fill-color: var(--page-text);
+  box-shadow: 0 0 0 1000px var(--solid) inset;
   transition: background-color 9999s ease-out;
 }
 
@@ -884,11 +1255,11 @@ code {
 }
 
 footer {
-  background: #0e1014;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--page-background);
+  border-top: 1px solid rgb(var(--ink) / 0.06);
   position: relative;
   z-index: 0;
-  padding: 56px 24px 36px;
+  padding: 56px var(--gutter) 36px;
   margin-top: 80px;
 
   .footer-content {
@@ -899,7 +1270,7 @@ footer {
     gap: 40px;
     margin-bottom: 40px;
 
-    @media screen and (max-width: 768px) {
+    @media screen and (max-width: 860px) {
       grid-template-columns: 1fr 1fr;
       gap: 32px;
     }
@@ -924,7 +1295,7 @@ footer {
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.08em;
-      color: rgba(255, 255, 255, 0.55);
+      color: var(--page-muted);
       margin-bottom: 16px;
     }
 
@@ -932,7 +1303,7 @@ footer {
       .footer-description {
         font-size: 0.85rem;
         line-height: 1.5;
-        color: rgba(255, 255, 255, 0.6);
+        color: var(--page-muted);
         margin-bottom: 20px;
         max-width: 240px;
 
@@ -960,7 +1331,7 @@ footer {
           font-size: 1.1rem;
           font-weight: 600;
           letter-spacing: -0.03em;
-          color: #fff;
+          color: var(--page-text);
         }
       }
 
@@ -978,16 +1349,16 @@ footer {
           display: flex;
           align-items: center;
           justify-content: center;
-          background: rgba(255, 255, 255, 0.03);
-          border: 1px solid rgba(255, 255, 255, 0.1);
+          @include glass-control;
+          border: 1px solid rgb(var(--ink) / 0.1);
           border-radius: 8px;
-          color: rgba(255, 255, 255, 0.6);
+          color: var(--page-muted);
           transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 
           &:hover {
-            background: rgba(255, 255, 255, 0.08);
-            border-color: rgba(255, 255, 255, 0.2);
-            color: #fff;
+            background: var(--control-hover);
+            border-color: rgb(var(--ink) / 0.2);
+            color: var(--page-text);
           }
         }
       }
@@ -1006,14 +1377,14 @@ footer {
 
     a,
     [data-cookie-settings] {
-      color: rgba(255, 255, 255, 0.5);
+      color: var(--page-muted);
       text-decoration: none;
       font-size: 0.85rem;
       transition: all 0.2s ease;
       margin: 0;
 
       &:hover {
-        color: #fff;
+        color: var(--page-text);
         padding-left: 2px;
       }
     }
@@ -1024,19 +1395,19 @@ footer {
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    @include glass-control;
+    border: 1px solid rgb(var(--ink) / 0.1);
     border-radius: 8px;
-    color: rgba(255, 255, 255, 0.7);
+    color: var(--page-muted);
     text-decoration: none;
     transition: all 0.2s ease;
     font-size: 0.8rem;
     margin: 0;
 
     &:hover {
-      background: rgba(255, 255, 255, 0.08);
-      border-color: rgba(255, 255, 255, 0.2);
-      color: #fff;
+      background: var(--control-hover);
+      border-color: rgb(var(--ink) / 0.2);
+      color: var(--page-text);
     }
 
     img {
@@ -1052,7 +1423,7 @@ footer {
     max-width: 1000px;
     margin: 0 auto;
     padding-top: 32px;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    border-top: 1px solid rgb(var(--ink) / 0.05);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -1065,7 +1436,7 @@ footer {
     }
 
     p {
-      color: rgba(255, 255, 255, 0.4);
+      color: var(--page-faint);
       font-size: 0.8rem;
       margin: 0;
     }
@@ -1083,20 +1454,20 @@ footer {
   width: 180px;
   flex-direction: column;
   z-index: 999;
-  background-color: #16181e;
-  color: #f1f2f4;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
+  @include floating;
+
+  color: var(--page-text);
+  border-radius: 14px;
   overflow: hidden;
-  transform: scale(0.96);
+  transform: scale(0.9);
   transform-origin: top right;
   opacity: 0;
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: opacity 0.18s ease, transform 0.3s var(--glide);
   pointer-events: none;
 
   .divider {
     height: 1px;
-    background-color: var(--primary-color);
+    background-color: var(--page-line);
   }
 
   a {
@@ -1117,7 +1488,7 @@ footer {
       position: absolute;
       height: 100%;
       width: 100%;
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: rgb(var(--ink) / 0.06);
       top: 0;
       left: 0;
       z-index: -1;
@@ -1153,11 +1524,10 @@ footer {
 #main-header.admin-header {
   gap: 16px;
   height: 56px;
-  // Lines up with the admin page below, which is 90% wide.
-  padding: 0 max(5%, calc((100% - 1440px) / 2));
-  // Outranks the inline styles that fade the site's header in while scrolling.
-  background-color: #121319 !important;
-  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+
+  &::before {
+    opacity: 1;
+  }
 
   h1 {
     display: flex;
@@ -1165,7 +1535,7 @@ footer {
     gap: 10px;
     margin: 0;
     padding: 0;
-    color: #fff;
+    color: var(--page-text);
     font-size: 1.05rem;
     font-weight: 600;
     letter-spacing: -0.02em;

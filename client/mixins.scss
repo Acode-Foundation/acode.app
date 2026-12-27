@@ -29,7 +29,7 @@
 }
 
 @mixin bgcolor {
-  background-color: #282828;
+  background-color: var(--solid);
   background-color: var(--primary-color);
 }
 
@@ -42,4 +42,406 @@
 @mixin statusbar {
   // padding-top: 28px;
   box-sizing: border-box;
+}
+
+// ── Surfaces ──────────────────────────────────────────────────
+// The look of everything that floats above the page comes from custom properties in main.scss, which lib/glass.js
+// switches to glass on devices that can draw it. Use these mixins instead of writing a background and border again.
+
+/// The frame of a page that starts with a `.page-head`. Only two widths, so that titles start at the same place:
+/// 800px for texts and forms, 1120px for lists and tables. The gutter keeps it from being wider than the title bar.
+@mixin page($width: 800px) {
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--gutter));
+  max-width: $width;
+  margin: 0 auto;
+  padding: var(--page-top) 0 64px;
+}
+
+/// The title of a page. Use `.page-head`; this is for the few pages with a layout of their own.
+@mixin page-title {
+  margin: 0;
+  color: var(--page-text);
+  font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.25rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+/// A card in the page. It is clear, and on fast devices it blurs the page behind its edges.
+@mixin card {
+  box-sizing: border-box;
+  border: 1px solid var(--page-line);
+  border-radius: var(--ui-radius);
+  @include glass-card;
+}
+
+/// Only the glass of a card, for cards with a border and radius of their own.
+@mixin glass-card {
+  background: var(--card-background);
+  box-shadow: var(--card-shadow);
+  // Keeps the edge above the page and below what is in the card.
+  isolation: isolate;
+
+  // Without specificity, so that a card can have any other position.
+  @at-root :where(#{&}) {
+    position: relative;
+  }
+
+  // A thin, slight blur at the edge that fades out at once: more of it makes a card look like a bubble. In a layer of its
+  // own, because a mask on the card would also fade what is in it. `--card-edge` is `none` where there is no blur.
+  &::before {
+    content: var(--card-edge);
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    -webkit-backdrop-filter: var(--card-filter);
+    backdrop-filter: var(--card-filter);
+    mask:
+      linear-gradient(to right, #000, transparent 12px calc(100% - 12px), #000),
+      linear-gradient(#000, transparent 12px calc(100% - 12px), #000);
+  }
+}
+
+/// The glass of fields, buttons, chips and switches, with their own border and radius. Other shadows, such as a focus
+/// ring, go in one list with `var(--control-shadow)`.
+@mixin glass-control {
+  background: var(--control-background);
+  box-shadow: var(--control-shadow);
+}
+
+/// Bars, menus and dialogs. Blurs what is behind it, so keep these to a few per page. Its edge is part of the shadow,
+/// which has no seams at the corners and stays in place in what scrolls.
+@mixin floating {
+  box-sizing: border-box;
+  border: 0;
+  background: var(--floating-background);
+  box-shadow: var(--floating-shadow);
+  -webkit-backdrop-filter: var(--floating-filter);
+  backdrop-filter: var(--floating-filter);
+}
+
+/// Something that is dark in both themes, such as the controls above a video: what is on it stays light.
+@mixin always-dark {
+  color-scheme: dark;
+  --ink: 255 255 255;
+  --page-text: #f1f2f4;
+  --page-muted: rgba(241, 242, 244, 0.64);
+  --page-faint: rgba(241, 242, 244, 0.5);
+  --page-line: rgba(255, 255, 255, 0.08);
+  --page-accent: #3499fe;
+}
+
+/// A finer edge for a bar that is always on screen, where the light runs around the corners. Uses `::after`.
+@mixin rim {
+  box-shadow: var(--rim-shadow, var(--floating-shadow));
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: var(--rim);
+    pointer-events: none;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+}
+
+@mixin focus($offset: 2px) {
+  &:focus-visible {
+    outline: 2px solid var(--page-accent);
+    outline-offset: $offset;
+  }
+}
+
+// ── Navigation ────────────────────────────────────────────────
+// The tabs of a page, shared by the admin panel, the profile and plugins: a side menu on wide screens and a bar at the
+// bottom of small ones. In the admin panel the last button opens the whole menu as a sheet.
+$nav-breakpoint: 960px;
+$nav-width: 200px;
+$nav-bar-height: 60px;
+$nav-bar-margin: 10px;
+// The card with the icon and title of the page, below the menu or above the bar.
+$nav-hero-height: 52px;
+$nav-hero-gap: 8px;
+
+@mixin nav-wide {
+  @media (min-width: $nav-breakpoint) {
+    @content;
+  }
+}
+
+@mixin nav-narrow {
+  @media (max-width: #{$nav-breakpoint - 0.02px}) {
+    @content;
+  }
+}
+
+@mixin nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  width: auto;
+  max-width: none;
+  height: 36px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--page-muted);
+  font-size: 0.86rem;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+
+  @include focus(-2px);
+
+  .icon {
+    display: inline-block;
+    flex: 0 0 18px;
+    width: 18px;
+    margin: 0;
+    font-size: 18px;
+    text-align: center;
+  }
+
+  &:hover {
+    background-color: rgb(var(--ink) / 0.05);
+    color: var(--page-text);
+  }
+
+  @include nav-narrow {
+    height: 44px;
+    font-size: 0.9rem;
+  }
+}
+
+@mixin nav-item-active {
+  background-color: var(--chosen-background);
+  box-shadow: var(--chosen-shadow);
+  color: var(--page-text);
+  font-weight: 600;
+
+  .icon {
+    color: var(--page-accent);
+  }
+}
+
+@mixin nav-group {
+  display: block;
+  padding: 14px 12px 4px;
+  color: var(--page-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: left;
+
+  @include nav-narrow {
+    grid-column: 1 / -1;
+    padding-top: 10px;
+  }
+}
+
+/// The side menu. Its parent decides where it is. Nothing passes behind it, so it needs no blur.
+@mixin nav-side {
+  @include card;
+
+  // The edge would scroll away with a long menu.
+  --card-edge: none;
+
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  margin: 0;
+  padding: 8px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/// The menu as a sheet. It always slides, also with reduced motion: the movement is short and shows where the menu is from.
+@mixin nav-sheet {
+  @include floating;
+
+  position: fixed;
+  inset: auto $nav-bar-margin calc(#{$nav-bar-height + $nav-bar-margin * 2} + env(safe-area-inset-bottom));
+  z-index: 31;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+  max-width: 560px;
+  max-height: calc(100dvh - 160px);
+  margin: 0 auto;
+  padding: 8px 10px 12px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: 22px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(24px) scale(0.96);
+  transform-origin: bottom;
+  transition: transform 0.38s var(--glide), opacity 0.2s ease, visibility 0.2s;
+}
+
+@mixin nav-sheet-open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+@mixin nav-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: block;
+  background: var(--backdrop);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0.2s;
+}
+
+/// The bar at the bottom. Its children are its buttons and links. A drop of glass lies under the chosen one and glides to
+/// the next: set `--count` and `--shown`, counted from 0.
+@mixin nav-bar {
+  @include floating;
+  @include rim;
+
+  position: fixed;
+  inset: auto $nav-bar-margin calc(#{$nav-bar-margin} + env(safe-area-inset-bottom));
+  z-index: 32;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  max-width: 560px;
+  height: $nav-bar-height;
+  margin: 0 auto;
+  padding: 4px;
+  border-radius: 22px;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 4px auto 4px 4px;
+    width: calc((100% - 8px) / var(--count, 1));
+    border-radius: 18px;
+    background: var(--chosen-background);
+    box-shadow: var(--chosen-shadow);
+    transform: translateX(calc(var(--shown, 0) * 100%));
+    transition: transform 0.45s var(--glide), scale 0.25s ease;
+  }
+
+  &:active::before {
+    scale: 1.05 1.08;
+  }
+
+  > * {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 18px;
+    background: none;
+    color: var(--page-muted);
+    font-size: 0.68rem;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
+    -webkit-tap-highlight-color: transparent;
+
+    @include focus(-3px);
+
+    .icon {
+      margin: 0;
+      font-size: 1.25rem;
+      line-height: 1;
+    }
+
+    &:hover {
+      background: none;
+    }
+
+    &:is([aria-current], [aria-expanded='true'], [aria-selected='true']) {
+      color: var(--page-text);
+
+      .icon {
+        color: var(--page-accent);
+      }
+    }
+  }
+}
+
+// ── Placeholders ──────────────────────────────────────────────
+/// The shape of something that is still loading.
+@mixin placeholder {
+  display: block;
+  border-radius: 6px;
+  background: var(--placeholder);
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+
+/// The rows of a table as small cards on phones. Give each cell its `grid-area` from `$areas`; the header is only for
+/// screen readers then.
+@mixin stacked-rows($areas) {
+  @media (max-width: 600px) {
+    &,
+    tbody {
+      display: block;
+    }
+
+    thead {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+
+    tbody tr:not(:has(td[colspan])) {
+      display: grid;
+      grid-template-areas: $areas;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4px 12px;
+      padding: 12px 14px;
+    }
+
+    tbody tr:has(td[colspan]),
+    td[colspan] {
+      display: block;
+    }
+
+    tbody tr:not(:has(td[colspan])) td {
+      width: auto;
+      padding: 0;
+      border: 0;
+    }
+  }
 }

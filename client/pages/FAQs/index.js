@@ -54,7 +54,9 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
       applyErrorMetadata(`/faqs/${qHash}`, 'Question not found');
       return (
         <section id='faqs'>
-          <h1>Question not found</h1>
+          <div className='page-head'>
+            <h1>Question not found</h1>
+          </div>
           <a href='/faqs'>All FAQs</a>
         </section>
       );
@@ -65,8 +67,12 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
     if (!fromIOS) {
       return (
         <section id='faqs'>
-          <a href='/faqs'>All FAQs</a>
-          <h1>{linkedFaq.q}</h1>
+          <div className='page-head'>
+            <h1>{linkedFaq.q}</h1>
+            <p>
+              <a href='/faqs'>All FAQs</a>
+            </p>
+          </div>
           <FAQ faq={linkedFaq} category={linkedCategory} open={true} detail={true} />
         </section>
       );
@@ -75,8 +81,8 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
   // An explicit FAQ link takes precedence over the default platform filter.
   if (['ios', 'android'].includes(linkedFaq?.platform)) selectedPlatform = linkedFaq.platform;
 
-  const searchInput = (
-    <input type='search' name='faq-search' placeholder='Search questions' aria-label='Search FAQs' autocomplete='off' oninput={handleSearch} />
+  const search = (
+    <Input type='search' name='faq-search' label='Search' placeholder='e.g. terminal, git, refund...' autocomplete='off' oninput={handleSearch} />
   );
   const status = <p className='faq-status' role='status' />;
   const list = <div className='faq-list' />;
@@ -94,7 +100,7 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
   const onKeydown = (e) => {
     if (e.key !== '/' || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
     e.preventDefault();
-    searchInput.focus();
+    search.querySelector('input').focus();
   };
   document.addEventListener('keydown', onKeydown);
   const offNavigate = () => {
@@ -121,19 +127,12 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
   return (
     <section id='faqs'>
       <div className='faq-hero'>
-        <p className='faq-eyebrow'>Help center</p>
-        <h1>How can we help?</h1>
-        <p className='faq-lede'>
-          {partialList ? 'Some answers are temporarily unavailable.' : 'Quick answers about the editor, terminal, plugins and publishing.'}
-        </p>
+        <div className='page-head'>
+          <h1>How can we help?</h1>
+          <p>{partialList ? 'Some answers are temporarily unavailable.' : 'Quick answers about the editor, terminal, plugins and publishing.'}</p>
+        </div>
         <div className='faq-toolbar'>
-          <label className='faq-search'>
-            <span className='icon search' aria-hidden='true' />
-            {searchInput}
-            <span className='faq-kbd' aria-hidden='true'>
-              /
-            </span>
-          </label>
+          {search}
           {fromIOS ? null : platformFilters}
         </div>
       </div>

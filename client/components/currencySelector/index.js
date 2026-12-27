@@ -1,5 +1,6 @@
 import './style.scss';
 import alert from 'components/dialogs/alert';
+import { refract } from 'lib/glass';
 import { hideLoading, showLoading } from 'lib/helpers';
 import Router from 'lib/Router';
 
@@ -58,6 +59,7 @@ export default async function CurrencySelector({ className }, children) {
       ))}
     </div>
   );
+  refract(dropDown);
 
   return (
     <span is='button' className={`currency-selector${className ? ` ${className}` : ''}`} title={code} onclick={show}>

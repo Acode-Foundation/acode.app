@@ -8,6 +8,7 @@ require('../entities/pluginScan');
 
 const DAILY_RANGE = 30;
 const MONTHLY_RANGE = 12;
+const MAX_MONTHS = 120;
 // Downloads are pruned by the daily cleanup cron. Keep enough for the dashboard's
 // current + previous 30-day windows and for the previous month's earnings, which
 // are calculated on the 16th, and for the verification ranking's recent-download window.
@@ -43,7 +44,7 @@ GROUP BY day`;
 
 const MONTHLY_EARNINGS_QUERY = `SELECT year, month, amount, payment_id
 FROM user_earnings
-WHERE user_id = ? AND (year > ? OR (year = ? AND month >= ?))`;
+WHERE user_id = ?`;
 
 /**
  * Build developer dashboard data for a user.
@@ -61,13 +62,14 @@ async function getDeveloperDashboard(
   const today = now.clone().startOf('day');
   const rangeStart = today.clone().subtract(DAILY_RANGE - 1, 'days');
   const previousStart = rangeStart.clone().subtract(DAILY_RANGE, 'days');
+  const historyStart = today.clone().subtract(RECENT_DOWNLOAD_DAYS - 1, 'days');
   const rangeStartSql = rangeStart.format('YYYY-MM-DD HH:mm:ss');
   const previousStartSql = previousStart.format('YYYY-MM-DD HH:mm:ss');
 
   const [pluginRows, dailyRows, earningRows, [oldestDownload], holds] = await Promise.all([
     executeQuery(PLUGIN_STATS_QUERY, [rangeStartSql, rangeStartSql, previousStartSql, user.id]),
-    executeQuery(DAILY_DOWNLOADS_QUERY, [user.id, rangeStartSql]),
-    getEarningRows(user, now, executeQuery),
+    executeQuery(DAILY_DOWNLOADS_QUERY, [user.id, historyStart.format('YYYY-MM-DD HH:mm:ss')]),
+    getEarningRows(user, executeQuery),
     executeQuery(Download.OLDEST_QUERY, []),
     getEarningsHolds(user.id),
   ]);
@@ -93,10 +95,10 @@ async function getDeveloperDashboard(
   }));
 
   const dailyMap = new Map(dailyRows.map((row) => [row.day, Number(row.count) || 0]));
-  const daily = [];
-  for (let i = 0; i < DAILY_RANGE; i++) {
-    const day = rangeStart.clone().add(i, 'days').format('YYYY-MM-DD');
-    daily.push({ date: day, count: dailyMap.get(day) || 0 });
+  const dailyHistory = [];
+  for (let i = 0; i < RECENT_DOWNLOAD_DAYS; i++) {
+    const day = historyStart.clone().add(i, 'days').format('YYYY-MM-DD');
+    dailyHistory.push({ date: day, count: dailyMap.get(day) || 0 });
   }
 
   const monthly = await buildMonthlyEarnings(user, earningRows, now, estimateEarnings, holds);
@@ -113,19 +115,17 @@ async function getDeveloperDashboard(
       votesDown: plugins.reduce((sum, p) => sum + p.votesDown, 0),
       lifetimeEarnings: holds.length || monthly.rows.some((row) => row.reviewRequired) ? null : Math.round(monthly.lifetime * 100) / 100,
     },
-    daily,
-    monthly: monthly.rows,
+    daily: dailyHistory.slice(-DAILY_RANGE),
+    monthly: monthly.rows.slice(-MONTHLY_RANGE),
+    // Everything there is, for zooming out of the charts.
+    history: { daily: dailyHistory, monthly: monthly.rows },
     plugins,
   };
 }
 
-function getEarningRows(user, now, executeQuery) {
-  const start = now
-    .clone()
-    .startOf('month')
-    .subtract(MONTHLY_RANGE - 1, 'months');
+function getEarningRows(user, executeQuery) {
   return Promise.all([
-    executeQuery(MONTHLY_EARNINGS_QUERY, [user.id, start.year(), start.year(), start.month()]),
+    executeQuery(MONTHLY_EARNINGS_QUERY, [user.id]),
     executeQuery('SELECT COALESCE(SUM(amount), 0) AS total FROM user_earnings WHERE user_id = ?', [user.id]),
   ]);
 }
@@ -138,7 +138,13 @@ async function buildMonthlyEarnings(user, [rows, [lifetimeRow]], now, estimateEa
   const result = [];
   const heldMonths = new Set(holds.map(({ year, month }) => `${year}-${month}`));
 
-  for (let i = MONTHLY_RANGE - 1; i >= 0; i--) {
+  const monthsBack = ({ year, month }) => (thisMonth.year() - year) * 12 + thisMonth.month() - month;
+  const length = Math.min(
+    rows.reduce((most, row) => Math.max(most, monthsBack(row) + 1), MONTHLY_RANGE),
+    MAX_MONTHS,
+  );
+
+  for (let i = length - 1; i >= 0; i--) {
     const date = thisMonth.clone().subtract(i, 'months');
     const year = date.year();
     const month = date.month();

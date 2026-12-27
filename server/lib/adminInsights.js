@@ -1,4 +1,5 @@
 const { TIER_ORDER } = require('../../shared/sponsorTiers');
+const { RECENT_DOWNLOAD_DAYS } = require('../../shared/verification');
 const hasText = require('./writtenReview');
 
 /**
@@ -8,6 +9,8 @@ const hasText = require('./writtenReview');
  */
 
 const DAY = 86400000;
+/** At least this many months in the charts, and at most ten years. */
+const MONTHS = [12, 120];
 const PAID = 0; // The same state in purchase_order and sponsor.
 const EDITORS = { cm: 'CodeMirror', ace: 'Ace', all: 'Both' };
 const SIGN_IN = { google: 'Google', email: 'Email', github: 'GitHub', apple: 'Apple' };
@@ -63,44 +66,32 @@ function createInsights(db, { tiers, now = Date.now }) {
     return Array.from({ length: days }, (_, index) => daysAgo(days - 1 - index)).map((day) => ({ day, count: counts.get(day) || 0 }));
   }
 
-  /** Revenue per month of the last year, as amounts in INR. */
-  function lastMonths(sources) {
+  /** Revenue per month since the first one, as amounts in INR. */
+  function perMonth(sources) {
     const today = new Date(now());
-    return Array.from({ length: 12 }, (_, index) => {
-      const month = isoDay(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 11 + index, 1)).slice(0, 7);
-      const amounts = Object.entries(sources).map(([name, rows]) => [name, rows.find((row) => row.month === month)?.total || 0]);
-      return { month, ...Object.fromEntries(amounts) };
+    const current = today.getUTCFullYear() * 12 + today.getUTCMonth();
+    const months = Object.values(sources)
+      .flat()
+      .filter(({ total, month }) => total && /^\d{4}-\d{2}$/.test(month))
+      .map(({ month }) => month);
+    const [first] = [...months, isoDay(now()).slice(0, 7)].sort();
+    const [year, month] = first.split('-').map(Number);
+    const length = Math.min(Math.max(MONTHS[0], current - (year * 12 + month - 1) + 1), MONTHS[1]);
+    return Array.from({ length }, (_, index) => {
+      const name = isoDay(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - length + 1 + index, 1)).slice(0, 7);
+      const amounts = Object.entries(sources).map(([source, rows]) => [source, rows.find((row) => row.month === name)?.total || 0]);
+      return { month: name, ...Object.fromEntries(amounts) };
     });
   }
 
-  /** New and total accounts per period. The last period is still running. */
+  /** New accounts for each day since the first one, today last. The charts group them into weeks, months or years. */
   function growth(rows) {
-    const today = new Date(now());
-    const [year, month, date] = [today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()];
-    const monday = date - ((today.getUTCDay() + 6) % 7);
-    const firstYear = Number(rows[0]?.day.slice(0, 4)) || year;
-    const periods = {
-      day: [30, (back) => Date.UTC(year, month, date - back)],
-      week: [26, (back) => Date.UTC(year, month, monday - back * 7)],
-      month: [24, (back) => Date.UTC(year, month - back, 1)],
-      year: [Math.max(2, year - firstYear + 1), (back) => Date.UTC(year - back, 0, 1)],
-    };
-    const totalBefore = (day) =>
-      sum(
-        rows.filter((row) => row.day < day),
-        'count',
-      );
-    return Object.fromEntries(
-      Object.entries(periods).map(([name, [length, start]]) => {
-        const points = Array.from({ length }, (_, index) => {
-          const back = length - 1 - index;
-          const from = isoDay(start(back));
-          const total = totalBefore(isoDay(start(back - 1)));
-          return { start: from, count: total - totalBefore(from), total };
-        });
-        return [name, points];
-      }),
-    );
+    const dated = rows.filter(({ day }) => /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= daysAgo(0));
+    const start = dated[0]?.day < daysAgo(29) ? dated[0].day : daysAgo(29);
+    const counts = new Array(Math.round((Date.parse(daysAgo(0)) - Date.parse(start)) / DAY) + 1).fill(0);
+    for (const { day, count } of dated) counts[Math.round((Date.parse(day) - Date.parse(start)) / DAY)] = count;
+    // Accounts without a usable date are part of the total from the start.
+    return { start, before: sum(rows, 'count') - sum(dated, 'count'), counts };
   }
 
   function userTotals(rows = perDay('user')) {
@@ -174,7 +165,7 @@ function createInsights(db, { tiers, now = Date.now }) {
       ),
       estimatedCount: paid.filter((row) => row.estimated).length,
       month: { count: sum(recent, 'amount'), previous: sum(before, 'amount') },
-      monthly: lastMonths({ sponsors: months }),
+      monthly: perMonth({ sponsors: months }),
       tiers: TIER_ORDER.map((tier) => summarize(tier, group('tier', tier))),
       stores: [...new Set(paid.map((row) => row.package_name))]
         .map((store) => summarize(STORES[store] || store || 'Unknown', group('package_name', store)))
@@ -194,7 +185,7 @@ function createInsights(db, { tiers, now = Date.now }) {
       WHERE product_type = 'acode_pro' AND status = 'paid' GROUP BY month`);
     const sponsorMonths = sponsors().monthly.map(({ month, sponsors: total }) => ({ month, total }));
     return {
-      monthly: lastMonths({ plugins, googlePlay, pro, sponsors: sponsorMonths }),
+      monthly: perMonth({ plugins, googlePlay, pro, sponsors: sponsorMonths }),
       plugins: sum(plugins, 'total'),
       googlePlay: sum(googlePlay, 'total'),
       orders: sum(plugins, 'count') + sum(googlePlay, 'count'),
@@ -212,7 +203,7 @@ function createInsights(db, { tiers, now = Date.now }) {
       daysAgo(29),
       daysAgo(365),
     );
-    const downloads = perDay('download', daysAgo(59));
+    const downloads = perDay('download', daysAgo(RECENT_DOWNLOAD_DAYS - 1));
     // Most votes come without a text, and only those with one are reviews.
     const written = hasText('comment');
     const reviews = get(`SELECT SUM(${written}) AS total, SUM(vote > 0) AS up, SUM(vote < 0) AS down FROM comment`);
@@ -229,7 +220,8 @@ function createInsights(db, { tiers, now = Date.now }) {
         total: get('SELECT COALESCE(SUM(CAST(downloads AS INTEGER)), 0) AS total FROM plugin').total,
         today: compare(downloads, 1).count,
         month: compare(downloads, 30),
-        daily: lastDays(downloads, 30),
+        // Older downloads are deleted.
+        daily: lastDays(downloads, RECENT_DOWNLOAD_DAYS),
       },
       reviews: { total: reviews.total || 0, month: compare(perDay('comment', daysAgo(59), written), 30) },
       votes: { up: reviews.up || 0, down: reviews.down || 0 },
@@ -272,7 +264,7 @@ function createInsights(db, { tiers, now = Date.now }) {
         'total',
       ),
       unpaid: waiting(unpaidBalances()),
-      monthly: lastMonths({ payments: paid }),
+      monthly: perMonth({ payments: paid }),
     };
   }
 
