@@ -411,3 +411,28 @@ it('does not keep the plugins from before a change when the reload after it fail
   expect(fetch.mock.calls.at(-2)[1].method).toBe('PATCH');
   expect(row.isConnected).toBe(false);
 });
+
+it('does not keep the plugins from before a change when a refresh replaces the reload and fails', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const root = await mount('Plugins');
+  const row = root.querySelector('tbody tr');
+  fetch.mockResolvedValueOnce(response({}));
+  fetch.mockImplementationOnce(
+    (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))),
+  );
+  root.querySelector('[data-action=toggle-featured]').click();
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  expect(row.isConnected).toBe(true);
+  fetch.mockResolvedValueOnce({ ok: false, status: 503 });
+  root.refreshButton.click();
+  await vi.waitFor(() => expect(root.querySelector('.error-cell')?.textContent).toContain('503'));
+  expect(row.isConnected).toBe(false);
+
+  // Rows that are loaded after that are kept again.
+  root.querySelector('select').dispatchEvent(new Event('change'));
+  await vi.waitFor(() => expect(root.querySelector('tbody tr[id]')).not.toBeNull());
+  fetch.mockResolvedValueOnce({ ok: false, status: 503 });
+  root.querySelector('.navigate_next').click();
+  await vi.waitFor(() => expect(root.querySelector('[role=alert]')).not.toBeNull());
+  expect(root.querySelector('tbody tr[id]')).not.toBeNull();
+});

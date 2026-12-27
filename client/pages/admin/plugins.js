@@ -30,6 +30,8 @@ export default function Plugins({ signal }) {
   let statusFilter = '';
   let sort = '';
   let shownQuery;
+  /** The rows are from before a change, or of another search. Until others are shown, so also if a refresh replaces the reload. */
+  let outdated = false;
   let insights;
   let rows = [];
   const statusRef = Ref();
@@ -125,7 +127,7 @@ export default function Plugins({ signal }) {
   /**
    * @param {number} page
    * @param {boolean} [keepContent] Keeps the rows if it fails. Not after a change, because they would show the state before it
-   * @param {string} [message] Shown below the kept rows. Those of another search or filter are not kept then
+   * @param {string} [message] Shown below the kept rows
    */
   async function fetchPlugins(page, keepContent = false, message) {
     if (!tblBody.el || signal.aborted) return false;
@@ -146,6 +148,7 @@ export default function Plugins({ signal }) {
     if (statusFilter !== '') query += `&status=${encodeURIComponent(statusFilter)}`;
     if (sort) query += `&sort=${sort}`;
     if (searchQuery) query += `&search=${encodeURIComponent(searchQuery)}`;
+    if (!keepContent || query !== shownQuery) outdated = true;
     pagination.start(page, query);
 
     try {
@@ -160,6 +163,7 @@ export default function Plugins({ signal }) {
       currentPage.value = pages > 0 ? page : 0;
       totalPages.value = pages;
       shownQuery = query;
+      outdated = false;
 
       const start = total === 0 ? 0 : (page - 1) * limit + 1;
       const end = Math.min(page * limit, total);
@@ -235,7 +239,7 @@ export default function Plugins({ signal }) {
       return true;
     } catch (err) {
       if (requestSignal.aborted || err?.name === 'AbortError') return false;
-      if (hasRows && keepContent && (!message || query === shownQuery)) {
+      if (hasRows && !outdated) {
         console.error('Failed to load plugins', err);
         pagination.fail(message);
         return false;
@@ -302,7 +306,7 @@ export default function Plugins({ signal }) {
         });
         const data = await res.json();
         // Also after a refusal, because then the row is outdated, such as after an update was approved in another tab.
-        fetchPlugins(currentPage.value, true);
+        fetchPlugins(currentPage.value);
         if (data.error) throw new Error(data.error);
         loadInsights();
       } catch (err) {

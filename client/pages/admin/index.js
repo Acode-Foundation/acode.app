@@ -356,6 +356,8 @@ function Payments({ signal }) {
   const search = { name: '', email: '' };
   let statusFilter = 'all';
   let shownQuery;
+  /** The rows are from before a change, or of another search. Until others are shown, so also if a refresh replaces the reload. */
+  let outdated = false;
 
   const paymentMethod = Ref();
   const $paymentDialog = (
@@ -387,7 +389,7 @@ function Payments({ signal }) {
   /**
    * @param {number} page
    * @param {boolean} [keepRows] Keeps the rows if it fails. Not after a change, because they would show the state before it
-   * @param {string} [message] Shown below the kept rows. Those of another search or filter are not kept then
+   * @param {string} [message] Shown below the kept rows
    */
   async function fetchPayments(page, keepRows = false, message) {
     if (!tblBody.el || signal.aborted) return false;
@@ -402,6 +404,7 @@ function Payments({ signal }) {
     if (statusFilter !== 'all') query += `&status=${encodeURIComponent(statusFilter)}`;
     if (search.name) query += `&name=${encodeURIComponent(search.name)}`;
     if (search.email) query += `&email=${encodeURIComponent(search.email)}`;
+    if (!keepRows || query !== shownQuery) outdated = true;
     pagination.start(page, query);
 
     try {
@@ -422,6 +425,7 @@ function Payments({ signal }) {
       currentPage.value = pages > 0 ? page : 0;
       totalPages.value = pages;
       shownQuery = query;
+      outdated = false;
 
       const start = total === 0 ? 0 : (page - 1) * limit + 1;
       const end = Math.min(page * limit, total);
@@ -450,7 +454,7 @@ function Payments({ signal }) {
       return true;
     } catch (err) {
       if (err?.name === 'AbortError') return false;
-      if (hasRows && keepRows && (!message || query === shownQuery)) {
+      if (hasRows && !outdated) {
         console.error('Failed to load payments', err);
         pagination.fail(message);
         return false;
