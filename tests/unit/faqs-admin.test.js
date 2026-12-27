@@ -154,9 +154,11 @@ it.each(['ios', 'android'])('opens a direct link to a %s FAQ with its platform s
   expect(target).not.toBeNull();
   expect(document.querySelector('.faq-platform-filters')).toBeNull();
   expect(document.getElementById('files') !== null).toBe(platform === 'ios');
+  // The page is as long as it will be when it scrolls there.
+  expect(target.open).toBe(true);
+  expect(target.querySelector('.faq-answer').textContent).toBe('Linked answer.');
   await vi.waitFor(() => expect(target.scrollIntoView).toHaveBeenCalled());
   expect(target.scrollIntoView.mock.contexts).toContain(target);
-  expect(target.open).toBe(true);
 });
 
 function load(file, dependencies) {
@@ -209,9 +211,20 @@ it('explains the verified badge from the shared scoring rules, without admin con
   document.body.append(await FAQs({}));
   const topic = document.getElementById('topic-verified-developers');
   expect(topic.querySelectorAll('.faq-item')).toHaveLength(5);
-  expect(topic.textContent).toContain(`Reach, up to ${WEIGHTS.reach} points`);
+  await vi.waitFor(() => expect(topic.textContent).toContain(`Reach, up to ${WEIGHTS.reach} points`));
   expect(topic.querySelector('[title="Edit this FAQ"]')).toBeNull();
   expect([...document.querySelectorAll('select[name=category] option')].map((option) => option.value)).toEqual(['general']);
+});
+
+it('renders the answers of closed questions later, and one that is opened at once', async () => {
+  document.body.append(await FAQs({}));
+  const item = document.querySelector('#topic-general .faq-item');
+  const other = document.querySelector('#topic-verified-developers .faq-answer');
+  expect(item.querySelector('.faq-answer').textContent).toBe('');
+  item.querySelector('summary').click();
+  expect(item.querySelector('.faq-answer').textContent).toBe('Use Files.');
+  expect(other.textContent).toBe('');
+  await vi.waitFor(() => expect(other.textContent).not.toBe(''));
 });
 
 it('filters by topic chip and falls back to all topics when a search empties the chosen one', async () => {

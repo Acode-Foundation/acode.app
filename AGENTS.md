@@ -17,12 +17,13 @@
 /                           # Project root
 ├── AGENTS.md               # This file (agent/contributor guide)
 ├── package.json            # Scripts & dependencies
-├── webpack.config.js       # Webpack 5 config (entries: main.js, assets.js)
+├── webpack.config.js       # Webpack 5 config (entries: main.js, polyfills.js, consent.js, assets.js)
 ├── biome.json              # Linter/formatter config
 ├── .env                    # Environment variables
 ├── constants.mjs           # Shared constants
 ├── client/                 # Frontend source
 │   ├── main.js             # Entry: Router setup, view render, scroll listener
+│   ├── polyfills.js        # Entry: core-js for old browsers only
 │   ├── main.view.js        # Main layout (header, nav, footer)
 │   ├── main.scss           # Global styles
 │   ├── common.scss         # Shared styles
@@ -45,7 +46,7 @@
 │   └── schemas/            # JSON schemas (plugin.v0.1.0.json)
 ├── data/                   # Persistent data (SQLite DB at data/db.sqlite3, plugin ZIPs, icons)
 ├── public/                 # Webpack build output
-├── dev/                    # Development scripts
+├── dev/                    # Development and build scripts
 ├── errors/                 # Error HTML pages
 └── .github/workflows/      # CI/CD deploy on push to main
 ```
@@ -189,12 +190,19 @@ PORT, HOST, NODE_ENV, SALT, admin credentials, email SMTP, Razorpay keys (PG_KEY
 - **Color and shape**: the site is neutral, graphite or light gray (`--page-background`). Color means something: `--page-accent` marks what is chosen or focused, `--page-link` links, the `--ui-*` tones a state, and charts their data. The background is plain: no glows or light patches, no colored gradients, blue or purple tints as decoration; main buttons are white on dark and black on light (`--button-color`). Radius by role: cards `--ui-radius`, buttons `--ui-radius-button` and fields 10px, dialogs `--ui-radius`, the bottom bar and its sheet 22px. Glass changes the look of things, never their shape: no capsules for tabs, bars or buttons. Movement uses `--glide`; nothing bounces.
 - **Efficiency mode** (`client/lib/efficiency.js`): `<html data-efficiency>`, the simple version of the site for slow devices and low batteries. No glass, blur, shadows or animations, no code highlighting, and the small demo video. It is on:
   - with less than 4 GB of RAM or 4 cores, or up to 4 GB with a small disk (`navigator.storage`, only a hint)
-  - when the CPU is slow (`timeWork`, measured while the page is idle; a slow result is kept in `localStorage` for the next visit and measured again; not in hidden tabs or while the battery is low, because both slow it down)
+  - when the CPU is slow (`timeWork`, measured while the page is idle, one run at a time so that no tap waits for it, and not on devices known to be slow; a slow result is kept in `localStorage` for the next visit and measured again; not in hidden tabs or while the battery is low, because both slow it down)
   - below 20% of battery while not charging, and off again when it is charged. Only Chromium tells RAM and battery
   - when scrolling is slow even with the `light` glass, for the rest of the visit
   - `<html data-motion="off">` turns all animations off. It comes with the efficiency mode, and also alone when animations are choppy: transitions and animations of CSS are measured by themselves, and what a script moves calls `measureAnimation(duration)`. Then even what moves on purpose with reduced motion (menu sheet, `hero`) is at its place at once; only loading indicators go on (list in `main.scss`)
   - In scripts use `reducedMotion()` and `scrollBehavior()` instead of asking for `prefers-reduced-motion`, `isMotionOff()` for what moves even then, `isEfficient()` to leave out what is expensive, and `onEfficiencyChange()`, because both can change while a page is open. Check new pages in this mode too
-- **Glass** (`client/lib/glass.js`): sets `data-glass` on `<html>`. Empty: flat, in the efficiency mode and for people who ask for more contrast. `light`: clear cards and controls, and what floats is opaque, with data saver or where scrolling was slow. `frost`: what floats blurs so much that only colors come through, for people who ask for less transparency. `blur`: clear glass on `floating` surfaces. High-end devices (8 cores, 8 GB) also get `data-glass-cards`: cards blur the page behind their edges and are clear in the middle (`::before` of `glass-card`, with `--card-filter` and a mask). Controls never blur. It measures frames: when scrolling is slow, cards lose their blur first, then everything falls back to `light`, and then to the efficiency mode.
+- **What every page costs**: slow phones spend more time on reading scripts than on drawing, and the efficiency mode can't help with that. So keep `main.min.js` small (about 120 KB, 30 KB compressed):
+  - Never import `core-js` in `client/main.js`. `client/polyfills.js` is a file of its own, which the script `#polyfills` in the head of `server/index.hbs` loads only in browsers that miss something. When you use a newer feature, add it to both (tested)
+  - Pages that everyone opens don't use Moment: `lib/relativeTime.js` has `since`, `fromNow`, `formatDate` and `parseDate` with the same texts (tested against Moment). Libraries for one feature are loaded with `import()`; code is highlighted with the common languages, and all of them are only loaded for a readme that names another one
+  - Icons of plugins in lists use `{...pluginIcon(id, size)}` (`lib/pluginIcon.js`), because uploaded ones have up to thousands of pixels. `GET /plugin-icon/:id?size=96|192|288` sends a small WebP (`server/lib/pluginIcons.js`, kept in memory per worker), and the original without a size
+  - Long work is done in parts while the page is idle, such as the answers of closed questions on `/faqs`, which are rendered at once when they are opened
+  - Lazy scripts and styles have a hash of their content in the name (production builds only) and are cached for good; `main`, `polyfills` and `consent` keep their names and are checked at every visit. A deploy builds into the folder that is being served, so `dev/buildOutput.cjs` keeps them and the hashed media of earlier builds for a week after they were replaced (`public/.hashed.json` names the current ones), for tabs that are still open. An older tab reloads itself when it opens another page and the server says that its file is gone (`reloadForNewVersion` in `client/main.js`, at most once a minute), but not when the connection failed. A missing one is a 404 that no cache keeps, never the HTML of the site
+  - Measure before adding `content-visibility`: on `/plugins` and the home page it made scrolling slower and loading not faster
+- **Glass** (`client/lib/glass.js`): sets `data-glass` on `<html>`. Empty: flat, in the efficiency mode and for people who ask for more contrast. `light`: clear cards and controls, and what floats is opaque, with data saver or where scrolling was slow. `frost`: what floats blurs so much that only colors come through, for people who ask for less transparency. `blur`: clear glass on `floating` surfaces. High-end devices (8 cores, 8 GB) also get `data-glass-cards`: cards blur the page behind their edges and are clear in the middle (`::before` of `glass-card`, with `--card-filter` and a mask). Controls never blur. It measures frames: when scrolling is slow, or a third of the frames are skipped (`skippedShare`; a screen that always draws 30 a second is not slow), cards lose their blur first, then everything falls back to `light`, and then to the efficiency mode.
   - A card is a layer of its own (`isolation`): put floating buttons outside of cards (`actions` of `PluginStatus`), and lists that hang out of a card need a `z-index` on the card. A card that scrolls, or that is in a card, sets `--card-edge: none`. Don't use `::before` of a card.
   - `refract(element)` is the lens of what floats (bars, menus, dialogs): slightly blurred in the middle, clear and bent at the edge, with thin fringes of color. Call it for every new `floating` element. It works on fast Chromium only.
   - The links of the site on phones (the menu button of the header) are a solid panel, not glass.

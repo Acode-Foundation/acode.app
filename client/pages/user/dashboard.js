@@ -4,6 +4,7 @@ import Card from 'components/ui/card';
 import { dailyCountConfig, monthlyAmountsConfig } from 'components/ui/charts';
 import { skeletonLine } from 'components/ui/skeleton';
 import { formatExactNumber } from 'lib/formatNumber';
+import { pluginIcon } from 'lib/pluginIcon';
 import { themeColor } from 'lib/theme';
 import moment from 'moment';
 
@@ -162,7 +163,7 @@ function TopPlugins({ plugins, range }) {
           const [label, tone] = STATUS_LABELS[status] || [];
           return (
             <li>
-              <img src={`/plugin-icon/${id}`} alt='' width='24' height='24' loading='lazy' />
+              <img {...pluginIcon(id, 24)} alt='' width='24' height='24' loading='lazy' />
               <span className='bar-list-name'>
                 <a href={`/plugin/${id}`}>{name}</a> {price > 0 && <Badge text='Paid' tone='info' />} {label && <Badge text={label} tone={tone} />}
               </span>

@@ -317,9 +317,21 @@ html:not(.optional-ads-enabled) [data-acode-ad] {
     backdrop-filter: none !important;
   }
 
-  // The lines behind the page, which have a mask as large as the screen.
-  #app::before {
+  // The lines behind the page, which have a mask as large as the screen, and the grain of the home page, a filter as large
+  // as the whole page.
+  #app::before,
+  .home-atmosphere {
     display: none;
+  }
+
+  // Each of these is a layer to draw and blend while the page scrolls.
+  .featured-plugins__fade {
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+
+  .sponsor-card-expired {
+    filter: none !important;
   }
 }
 

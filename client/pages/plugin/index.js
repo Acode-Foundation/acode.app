@@ -20,8 +20,7 @@ import { reducedMotion } from 'lib/efficiency';
 import { calcRating, getLoggedInUser, gravatar, hideLoading, showLoading } from 'lib/helpers';
 import { applyErrorMetadata, applyPluginMetadata } from 'lib/pageMetadata';
 import Router from 'lib/Router';
-import { since } from 'lib/relativeTime';
-import moment from 'moment/moment';
+import { formatDate, fromNow, parseDate, since } from 'lib/relativeTime';
 import { safeRepositoryUrl } from '../../../shared/repositoryUrl';
 
 export default async function Plugin({ id: pluginId, section = 'description', callback = '', initialDetail }) {
@@ -184,7 +183,7 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
                   {purchaseInfo.purchaseAmount}
                 </span>
                 <span className='dot'>·</span>
-                <span>{moment(purchaseInfo.purchasedAt).format('DD MMM YYYY')}</span>
+                <span>{formatDate(purchaseInfo.purchasedAt)}</span>
                 <span className='dot'>·</span>
                 <span>{purchaseInfo.purchaseProvider === 'razorpay' ? 'Razorpay' : 'Google Play'}</span>
               </div>
@@ -437,8 +436,8 @@ const orderRequests = new WeakMap();
 async function renderOrders(ref, pluginId, year, month) {
   const list = ref.el || ref;
   list.replaceChildren(...skeletonRows({ columns: 5, rows: 4 }));
-  if (!month) month = moment().month();
-  if (!year) year = moment().year();
+  if (!month) month = new Date().getMonth();
+  if (!year) year = new Date().getFullYear();
   const url = `/api/plugin/orders/${pluginId}/${year}/${month}`;
   const request = {};
   orderRequests.set(list, request);
@@ -476,7 +475,7 @@ async function renderOrders(ref, pluginId, year, month) {
   }
 
   for (const order of orders) {
-    const date = moment(order.created_at).format('DD MMMM YYYY');
+    const date = formatDate(order.created_at, { long: true });
     const statusLabel = ['Completed', 'Cancelled', 'Pending'][Number(order.state)] || 'Unknown';
     const statusClass = statusLabel.toLowerCase();
     const packageName = /free$/.test(order.package) ? 'Free' : 'Paid';
@@ -563,11 +562,11 @@ function Comment({
   const flagRef = Ref();
   const reply = Ref();
   // SQLite timestamps are UTC but do not include a timezone suffix.
-  const createTime = moment.utc(updatedAt || null, ['YYYY-MM-DD HH:mm:ss', moment.ISO_8601], true).local();
+  const createTime = parseDate(updatedAt || null, { utc: true });
   const args = [id, pluginAuthor, pluginUserId, user];
   const userIsPluginAuthor = user && pluginUserId === user?.id;
   const reviewerName = name?.trim() || 'Acode user';
-  const createDuration = createTime.fromNow();
+  const createDuration = fromNow(createTime);
 
   if (userIsPluginAuthor) {
     let icon = 'outlined_flag';
@@ -642,8 +641,11 @@ function Comment({
             <span className={`icon ${vote === 1 ? 'thumb_up' : 'thumb_down'}`} aria-hidden='true' />
           </span>
         )}
-        {createTime.isValid() && (
-          <time dateTime={createTime.toISOString()} title={createTime.format('D MMMM YYYY, HH:mm')}>
+        {!Number.isNaN(createTime.getTime()) && (
+          <time
+            dateTime={createTime.toISOString()}
+            title={`${createTime.toLocaleDateString('en-GB', { dateStyle: 'long' })}, ${createTime.toLocaleTimeString('en-GB', { timeStyle: 'short' })}`}
+          >
             {createDuration}
           </time>
         )}

@@ -2,6 +2,7 @@ import { deletePlugin } from 'components/plugins';
 import masonry from 'components/ui/masonry';
 import { formatCompactNumber, formatExactNumber } from 'lib/formatNumber';
 import pageSignal from 'lib/pageSignal';
+import { pluginIcon } from 'lib/pluginIcon';
 import { since } from 'lib/relativeTime';
 
 const SEARCH_THRESHOLD = 5;
@@ -102,7 +103,7 @@ function Card({ plugin, isSelf }) {
         {plugin.price > 0 && <span className='pill pill--paid'>&#8377;{plugin.price}</span>}
       </div>
       <a className='manage-card-body' href={`/plugin/${plugin.id}`} title='Open plugin page'>
-        <img src={`/plugin-icon/${plugin.id}`} alt='' loading='lazy' />
+        <img {...pluginIcon(plugin.id, 72)} alt='' loading='lazy' />
         <strong className='manage-card-name'>{plugin.name}</strong>
         <span className='manage-card-id'>{plugin.id}</span>
         <span className='manage-card-meta'>{meta.join(' · ')}</span>

@@ -37,7 +37,8 @@ const { createOgImageHandler } = require('./lib/ogImageResponse');
 const { publicStats } = require('./lib/pluginBadge');
 const { fileInDir } = require('./lib/pluginScanner');
 const { sendSponsorImage } = require('./lib/sponsorImage');
-const { sendPublicAsset, homePosterSrcset } = require('./lib/publicAssets');
+const { sendPluginIcon } = require('./lib/pluginIcons');
+const { sendPublicAsset, isHashed, homePosterSrcset } = require('./lib/publicAssets');
 const errorHandler = require('./lib/errorHandler');
 const {
   createMetadataContext,
@@ -351,15 +352,17 @@ async function main() {
       sendPublicAsset(req, res, file, next);
       return;
     }
+    if (isHashed(req.params.filename)) {
+      // Of a build that is gone. The HTML of the site must not be kept under this name by a cache.
+      res.status(404).set('Cache-Control', 'no-store').send({ error: 'File not found' });
+      return;
+    }
     next();
   });
 
   app.get('/plugin-icon/:id', (req, res) => {
     const file = getPluginIconPath(req.params.id);
-    if (file) {
-      res.sendFile(file);
-      return;
-    }
+    if (file) return sendPluginIcon(req, res, file);
     res.status(404).send({ error: 'Plugin not found' });
   });
 

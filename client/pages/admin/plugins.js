@@ -11,6 +11,7 @@ import { BOARDS, skeletonRows } from 'components/ui/skeleton';
 import Ref from 'html-tag-js/ref';
 import { formatRupees } from 'lib/formatNumber';
 import { downloadFile } from 'lib/helpers';
+import { pluginIcon } from 'lib/pluginIcon';
 import moment from 'moment';
 import listInsights, { showList } from './listInsights';
 
@@ -170,7 +171,7 @@ export default function Plugins({ signal }) {
           <tr id={`plugin-${p.id}`}>
             <td>
               <a className='plugin-cell' href={`/plugin/${p.id}`}>
-                <img src={`/plugin-icon/${encodeURIComponent(p.id)}`} alt='' width='40' height='40' loading='lazy' />
+                <img {...pluginIcon(p.id, 40)} alt='' width='40' height='40' loading='lazy' />
                 <strong>{p.name}</strong>
                 <span className='plugin-id' title={p.id}>
                   {p.id}

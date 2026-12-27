@@ -6,10 +6,10 @@ import { transformSync } from '@babel/core';
 import tag from 'html-tag-js';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
-import moment from 'moment';
 import * as menus from '../../client/components/sideTabs/menus';
 import * as ui from '../../client/components/ui';
 import * as skeleton from '../../client/components/ui/skeleton';
+import * as relativeTime from '../../client/lib/relativeTime';
 
 function loadClient(file, dependencies, extraExports = '') {
   const { code } = transformSync(`${fs.readFileSync(path.resolve(import.meta.dirname, '../..', file), 'utf8')}\n${extraExports}`, {
@@ -66,7 +66,6 @@ const dependencies = {
   'components/ui/skeleton': skeleton,
   './style.scss': {},
   'html-tag-js/ref': Ref,
-  'moment/moment': moment,
   'lib/helpers': {
     gravatar: () => '/user.png',
     getLoggedInUser: async () => ({ id: 7 }),
@@ -77,7 +76,7 @@ const dependencies = {
   'lib/pageMetadata': { applyPluginMetadata: vi.fn() },
   'lib/Router': { setUrl: vi.fn() },
   '../../../shared/repositoryUrl': { safeRepositoryUrl: () => null },
-  'lib/relativeTime': { since: () => '2 days ago' },
+  'lib/relativeTime': { ...relativeTime, since: () => '2 days ago' },
   'components/dialogs/confirm': async () => true,
   'components/dialogs/alert': vi.fn(),
   'components/dialogs/prompt': {},
@@ -123,7 +122,7 @@ afterEach(() => {
 });
 
 it.each(['2026-11-14 12:00:00', '2026-11-14T12:00:00Z'])('renders UTC timestamp %s in the viewer’s timezone', (updatedAt) => {
-  vi.spyOn(moment, 'now').mockReturnValue(Date.parse('2026-11-14T14:00:00Z'));
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-14T14:00:00Z'));
   const time = Comment({ ...review, updated_at: updatedAt }).querySelector('time');
   const parts = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',

@@ -1,5 +1,3 @@
-import moment from 'moment';
-
 /**
  * Component for selecting year
  * @param {object} props
@@ -8,7 +6,7 @@ import moment from 'moment';
  * @returns
  */
 export default function YearSelect({ onChange, ref }) {
-  const currentYear = moment().year();
+  const currentYear = new Date().getFullYear();
   return (
     <select ref={ref} attr-name='year' onchange={onChange} title='Year'>
       {(() => {

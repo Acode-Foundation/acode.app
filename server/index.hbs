@@ -12,6 +12,11 @@
   <link rel="preload" as="image" href="{{preload_image}}" fetchpriority="high" />
   {{/if}}
 
+  <!-- Only for browsers without the latest of what client/polyfills.js adds. Written, so that it runs before the next one. -->
+  <script id="polyfills">
+    if (!(window.Iterator && Iterator.prototype.map && Set.prototype.union && Object.groupBy && Promise.withResolvers && Array.prototype.toSorted && window.structuredClone))
+      document.write('<script defer src="/polyfills.min.js"><\/script>');
+  </script>
   <script defer src="/main.min.js"></script>
   <link rel="stylesheet" href="/main.css" />
   <link rel="shortcut icon" href="/favicon.ico" type="image/x-icon" />

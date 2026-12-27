@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 const TerserPlugin = require('terser-webpack-plugin');
 const { EnvironmentPlugin, IgnorePlugin } = require('webpack');
+const { HashedManifest, cleanOutput } = require('./dev/buildOutput.cjs');
 const CompressPublicAssets = require('./dev/compressPublicAssets.cjs');
 
 const PUBLIC = path.resolve(__dirname, 'public');
@@ -12,11 +13,11 @@ const sassLoader = { loader: 'sass-loader', options: { sassOptions: { charset: f
 
 module.exports = (_env, options) => {
   const outputDirectory = _env?.outputDir ? path.resolve(_env.outputDir) : PUBLIC;
-  if (fs.existsSync(outputDirectory)) {
-    fs.rmSync(outputDirectory, { recursive: true, maxRetries: 3 });
-  }
-
   const { mode } = options;
+  const production = mode === 'production';
+  if (production) cleanOutput(outputDirectory);
+  else fs.rmSync(outputDirectory, { recursive: true, force: true, maxRetries: 3 });
+
   const common = {
     mode,
     stats: 'minimal',
@@ -32,7 +33,8 @@ module.exports = (_env, options) => {
     output: {
       path: outputDirectory,
       filename: '[name].min.js',
-      chunkFilename: '[name].chunk.js',
+      // Browsers keep files with a hash for good (server/lib/publicAssets.js). The entries are in the HTML by name.
+      chunkFilename: production ? '[name].[contenthash:8].chunk.js' : '[name].chunk.js',
       publicPath: '/',
       assetModuleFilename: '[name][ext]',
     },
@@ -44,12 +46,12 @@ module.exports = (_env, options) => {
       ],
     },
     plugins: [
-      ...(mode === 'production' ? [new CompressPublicAssets()] : []),
+      ...(production ? [new CompressPublicAssets()] : []),
       // The site uses Moment's built-in English locale only.
       new IgnorePlugin({ resourceRegExp: /^\.\/locale$/, contextRegExp: /moment$/ }),
       new MiniCssExtractPlugin({
         filename: '[name].css',
-        chunkFilename: '[id].css',
+        chunkFilename: production ? '[id].[contenthash:8].css' : '[id].css',
       }),
       new EnvironmentPlugin({
         DEV_MODE: mode === 'development',
@@ -98,8 +100,10 @@ module.exports = (_env, options) => {
 
   const main = {
     ...common,
+    plugins: [...common.plugins, ...(production ? [new HashedManifest()] : [])],
     entry: {
       main: './client/main.js',
+      polyfills: './client/polyfills.js',
       consent: './client/consent.js',
     },
     module: {

@@ -40,6 +40,20 @@ function animate(module, count, time) {
   }
 }
 
+/** Lets the page be idle until the CPU is tested. @returns {number} In how many parts */
+function testCpu() {
+  let parts = 0;
+  vi.advanceTimersByTime(1500);
+  while (idle) {
+    const run = idle;
+    idle = null;
+    run();
+    parts++;
+    vi.advanceTimersByTime(100);
+  }
+  return parts;
+}
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -157,24 +171,43 @@ it('measures the CPU while the page is idle, remembers a slow one and measures i
   });
   await open();
   expect(mode()).toEqual({});
-  vi.advanceTimersByTime(1500);
-  idle();
+  testCpu();
   expect('efficiency' in root.dataset).toBe(true);
 
   cost = 1;
   await open();
   expect('efficiency' in root.dataset).toBe(true);
-  vi.advanceTimersByTime(1500);
-  idle();
+  testCpu();
   expect('efficiency' in root.dataset).toBe(false);
   expect(localStorage).toHaveLength(0);
 });
 
-it('lets the fastest run of the CPU test decide', async () => {
-  const { isCpuSlow } = await open();
-  const runs = (times) => () => times.shift();
-  expect(isCpuSlow(runs([40, 2]))).toBe(false);
-  expect(isCpuSlow(runs([40, 20, 15, 14, 14]))).toBe(true);
+it.each([
+  ['the first run is fast', [2], 1, false],
+  ['a later run is fast', [40, 2], 2, false],
+  ['all runs are slow', [40, 20, 15, 14, 14], 5, true],
+])('tests the CPU in parts, so that nothing waits for it: %s', async (_name, runs, parts, slow) => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  // Asked at the start and at the end of a run.
+  let asked = 0;
+  performance.now.mockImplementation(() => {
+    if (asked++ % 2) now += runs.shift();
+    return now;
+  });
+  await open();
+  expect(testCpu()).toBe(parts);
+  expect(runs).toEqual([]);
+  expect('efficiency' in root.dataset).toBe(slow);
+});
+
+it('does not test the CPU of a device that is known to be slow', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  device = { deviceMemory: 2, hardwareConcurrency: 8 };
+  await open();
+  const before = performance.now.mock.calls.length;
+  testCpu();
+  expect(performance.now.mock.calls.length).toBe(before);
+  expect(localStorage).toHaveLength(0);
 });
 
 it('turns only the animations off when they are choppy, for the rest of the visit', async () => {
@@ -221,16 +254,14 @@ it('does not blame the device for a CPU that is slow because of a low battery', 
   });
   battery.level = 0.1;
   await open();
-  vi.advanceTimersByTime(1500);
-  idle();
+  testCpu();
   expect(localStorage).toHaveLength(0);
   cost = 1;
   idle = null;
   battery.charging = true;
   battery.dispatchEvent(new Event('chargingchange'));
   expect(mode()).toEqual({});
-  vi.advanceTimersByTime(1500);
-  idle();
+  testCpu();
   expect(mode()).toEqual({});
 });
 
@@ -242,14 +273,12 @@ it('measures the CPU of a page that was opened in the background once it is look
   });
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
   await open();
-  vi.advanceTimersByTime(1500);
-  idle();
+  testCpu();
   expect(mode()).toEqual({});
   hidden.mockReturnValue(false);
   idle = null;
   document.dispatchEvent(new Event('visibilitychange'));
-  vi.advanceTimersByTime(1500);
-  idle();
+  testCpu();
   expect('efficiency' in root.dataset).toBe(true);
 });
 

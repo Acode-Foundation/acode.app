@@ -10,6 +10,7 @@ import createRefreshButton from '../../client/components/refreshButton';
 import * as ui from '../../client/components/ui';
 import * as skeleton from '../../client/components/ui/skeleton';
 import * as formatNumber from '../../client/lib/formatNumber';
+import * as pluginIcon from '../../client/lib/pluginIcon';
 
 // Render the actual lists without the styles, charts and dialogs that they import.
 const compile = (name, folder = 'pages/admin') =>
@@ -84,6 +85,7 @@ beforeEach(() => {
     'components/refreshButton': createRefreshButton,
     'components/input': Input,
     'lib/formatNumber': formatNumber,
+    'lib/pluginIcon': pluginIcon,
     'components/ui/segments': run(segments, {}),
     'components/ui': ui,
     'components/ui/skeleton': skeleton,

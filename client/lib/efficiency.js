@@ -26,6 +26,8 @@ const CPU_RUNS = 5;
 /** Longer than a frame at 30 a second, which browsers draw to save energy and which isn't slow. */
 const SLOW_FRAME = 45;
 const MIN_FPS = 28;
+/** At least so long is a frame that was skipped: more than on a screen that only slows down a little to save energy. */
+const SKIPPED_FRAME = 26;
 /** How much of the time slow frames may take, and how many there are at least. One or two are from a busy script. */
 const SLOW_TIME = 0.4;
 const SLOW_FRAMES = 6;
@@ -40,7 +42,9 @@ let choppy = false;
 let frames = [];
 let measureUntil = 0;
 let measuring = false;
-let cpuTested = false;
+/** The runs of the CPU test so far, and the time of the fastest. */
+let cpuRuns = 0;
+let cpuTime = Number.POSITIVE_INFINITY;
 /** The test is due, but the battery is low. */
 let cpuSkipped = false;
 
@@ -111,6 +115,15 @@ function sum(times) {
 /** The share of frames that took too long to look smooth. */
 export function slowShare(times) {
   return times.filter((time) => time > SLOW_FRAME).length / times.length;
+}
+
+/**
+ * The share of frames that were skipped while others were drawn in time, which looks jerky even at 40 a second. If all take
+ * the same time, the screen is just set to fewer frames.
+ */
+export function skippedShare(times) {
+  const usual = [...times].sort((a, b) => a - b)[Math.floor(times.length / 10)];
+  return times.filter((time) => time > SKIPPED_FRAME && time > usual * 1.5).length / times.length;
 }
 
 /**
@@ -186,8 +199,10 @@ async function checkStorage() {
   }
 }
 
+/** The fastest of a few runs counts, because the first ones are slow everywhere. A fast device needs only one or two. */
 function checkCpu() {
-  if (cpuTested) return;
+  // It is known to be slow already.
+  if (cpuRuns >= CPU_RUNS || cpuTime < SLOW_CPU || reasons.has('device')) return;
   // To save energy, devices slow the CPU down then, and that would be blamed on the device.
   cpuSkipped = reasons.has('battery');
   if (cpuSkipped) return;
@@ -196,16 +211,16 @@ function checkCpu() {
     document.addEventListener('visibilitychange', () => whenIdle(checkCpu), { once: true });
     return;
   }
-  cpuTested = true;
-  const slow = isCpuSlow();
+  cpuRuns++;
+  cpuTime = Math.min(cpuTime, timeWork());
+  const slow = cpuTime >= SLOW_CPU;
+  if (slow && cpuRuns < CPU_RUNS) {
+    // One at a time: together they would hold up a tap on just the devices that are slow.
+    whenIdle(checkCpu, 100);
+    return;
+  }
   store('localStorage', CPU_KEY, slow);
   setReason('cpu', slow);
-}
-
-/** The fastest of a few runs counts, because the first ones are slow everywhere. A fast device needs only one or two. */
-export function isCpuSlow(run = timeWork) {
-  for (let i = 0; i < CPU_RUNS; i++) if (run() < SLOW_CPU) return false;
-  return true;
 }
 
 /** What pages do most: make objects, sort them and turn them into texts. @returns {number} How long it took, in ms */
@@ -222,9 +237,9 @@ export function timeWork() {
   return performance.now() - start;
 }
 
-function whenIdle(callback) {
-  if (window.requestIdleCallback) setTimeout(() => window.requestIdleCallback(callback, { timeout: 5000 }), 1500);
-  else setTimeout(callback, 3000);
+function whenIdle(callback, delay = 1500) {
+  if (window.requestIdleCallback) setTimeout(() => window.requestIdleCallback(callback, { timeout: 5000 }), delay);
+  else setTimeout(callback, delay * 2);
 }
 
 function read(storage, key) {

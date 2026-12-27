@@ -8,6 +8,7 @@ import EditorType from 'components/editorType';
 import PluginStatus from 'components/pluginStatus';
 import { formatCompactNumber, formatExactNumber } from 'lib/formatNumber';
 import { calcRating, getLoggedInUser, hideLoading, showLoading } from 'lib/helpers';
+import { pluginIcon } from 'lib/pluginIcon';
 import Router from 'lib/Router';
 import { since } from 'lib/relativeTime';
 
@@ -157,7 +158,7 @@ function Plugin({
         <span>{updatedAt ? `Updated ${since(updatedAt)}` : ''}</span>
         <Actions id={id} name={name} isAdmin={isAdmin} user={userId} pluginsUser={pluginUser} />
       </div>
-      <img className='plugin-icon' src={`/plugin-icon/${id}`} alt='' width='120' height='120' loading='lazy' decoding='async' />
+      <img className='plugin-icon' {...pluginIcon(id, 96)} alt='' width='96' height='96' loading='lazy' decoding='async' />
       <h2>{name}</h2>
       <div className='plugin-facts'>
         <Price price={price} currencySymbol={currencySymbol} owned={owned} />

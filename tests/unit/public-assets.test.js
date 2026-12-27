@@ -2,7 +2,7 @@ const { request } = require('express');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { homePosterSrcset, sendPublicAsset } = require('../../server/lib/publicAssets');
+const { homePosterSrcset, isHashed, sendPublicAsset } = require('../../server/lib/publicAssets');
 
 let directory;
 beforeAll(() => {
@@ -51,6 +51,19 @@ it.each(['demo.1234abcd.mp4', 'poster.1234abcd.webp'])('serves immutable media w
   expect(res.sendFile.mock.calls[0][0]).toBe(path.join(directory, name));
   expect(headers['Cache-Control']).toBe('public, max-age=31536000, immutable');
   expect(headers['Content-Encoding']).toBeUndefined();
+});
+
+it.each([
+  ['5332.1234abcd.css', true],
+  ['5332.1234abcd.chunk.js', true],
+  ['5332.css', false],
+  ['main.min.js', false],
+])('caches %s for good: %s', (name, forever) => {
+  for (const suffix of ['', '.br']) fs.writeFileSync(path.join(directory, name + suffix), 'fixture');
+  const { headers } = serve(name, { 'accept-encoding': 'br' });
+  expect(headers['Content-Encoding']).toBe('br');
+  expect(headers['Cache-Control']).toBe(forever ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate');
+  expect(isHashed(name)).toBe(forever);
 });
 
 it('ignores compressed companions left behind by an older build', () => {
@@ -108,4 +121,9 @@ it('preloads the built home poster widths in order and skips ambiguous assets', 
   expect(render({ homePoster: srcset })).toContain(`imagesrcset="${srcset}"`);
   fs.writeFileSync(path.join(directory, poster(800, 'abcd9876')), '');
   expect(homePosterSrcset(directory)).not.toContain('800w');
+  // A build keeps the posters of the one before for open tabs, and says which are its own.
+  const manifest = path.join(directory, '.hashed.json');
+  fs.writeFileSync(manifest, JSON.stringify(['12.abcd1234.chunk.js', ...[480, 800, 1024].map((width) => poster(width, 'abcd1234'))]));
+  expect(homePosterSrcset(directory)).toBe(srcset);
+  fs.rmSync(manifest);
 });

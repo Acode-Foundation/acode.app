@@ -4,6 +4,7 @@ import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import { isIOSSource } from 'lib/appSource';
 import { scrollBehavior } from 'lib/efficiency';
+import { pluginIcon } from 'lib/pluginIcon';
 import Router from 'lib/Router';
 import { fetchSponsorMix, sponsorInitials } from 'lib/sponsors';
 import { whenNear } from 'lib/whenNear';
@@ -483,7 +484,7 @@ function Plugin({ data }) {
   return (
     <li>
       <a href={`/plugin/${id}`}>
-        <img src={`/plugin-icon/${id}`} alt='' width='28' height='28' loading='lazy' decoding='async' />
+        <img {...pluginIcon(id, 28)} alt='' width='28' height='28' loading='lazy' decoding='async' />
         <span className='plugin-meta'>
           <span className='plugin-top'>
             <span className='plugin-name'>{name}</span>

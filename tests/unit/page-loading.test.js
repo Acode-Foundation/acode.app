@@ -44,7 +44,6 @@ function loadMain(dependencies, globals) {
     'client/main.js',
     {
       'html-tag-js/dist/polyfill': {},
-      'core-js': {},
       './main.scss': {},
       './common.scss': {},
       'components/ui/style.scss': {},
@@ -166,6 +165,58 @@ describe('page startup', () => {
     expect(main.content).toBe('skeleton');
   });
 
+  it.each([
+    ['a file of an older build', {}, true],
+    ['an error of the page', { error: { name: 'TypeError' } }, false],
+    ['a file that is there, after the connection failed', { status: 200 }, false],
+    ['a connection that still fails', { status: null }, false],
+    ['a missing file without a storage', { blocked: true }, false],
+  ])('reloads at most once for %s', async (_name, { error = {}, status = 404, blocked = false }, reloads) => {
+    const request = 'http://localhost/12.abcd1234.chunk.js';
+    const fetch = vi.fn(async () => {
+      if (!status) throw new TypeError('Failed to fetch');
+      return { status };
+    });
+    const document = new EventTarget();
+    const window = { location: { pathname: '/contact', reload: vi.fn() } };
+    const main = {};
+    const routes = new Map();
+    const stored = new Map();
+    const getItem = (key) => {
+      if (blocked) throw new Error('Blocked');
+      return stored.get(key) ?? null;
+    };
+    const hideLoading = vi.fn();
+    await loadMain(
+      {
+        'lib/helpers': { getLoggedInUser: vi.fn().mockResolvedValue(null), showLoading: vi.fn(), hideLoading },
+        'lib/Router': { add: (path, handler) => routes.set(path, handler), listen: vi.fn(), on: vi.fn() },
+        'lib/pageMetadata': { applyRouteMetadata: vi.fn() },
+        './main.view': { __esModule: true, default: () => main, updateAccountButton: vi.fn(), addProButton: vi.fn() },
+        './pages/contactUs': () => {
+          throw Object.assign(new Error('Failed'), { name: 'ChunkLoadError', request, ...error });
+        },
+      },
+      {
+        document,
+        window,
+        fetch,
+        sessionStorage: { getItem, setItem: (key, value) => stored.set(key, String(value)) },
+        app: { querySelector: () => null, get: () => main, addEventListener: vi.fn() },
+        tag: (type, props, children) => (typeof type === 'function' ? type(props) : children.join('')),
+      },
+    );
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    await routes.get('/contact')();
+    expect(window.location.reload).toHaveBeenCalledTimes(reloads ? 1 : 0);
+    if (reloads) expect(fetch).toHaveBeenCalledExactlyOnceWith(request, { method: 'HEAD', cache: 'no-store' });
+    // The new page can't load it either.
+    await routes.get('/contact')();
+    expect(window.location.reload).toHaveBeenCalledTimes(reloads ? 1 : 0);
+    expect(main.content).toContain('Unable to load this page');
+    expect(hideLoading).toHaveBeenCalled();
+  });
+
   it('lets the page scroll on landing pages, or their bar would not stick', () => {
     const [, body] = fs.readFileSync(path.join(root, 'server/landing.hbs'), 'utf8').match(/\n\s+body \{([^}]*)\}/);
     expect(body).not.toContain('overflow');
@@ -245,7 +296,6 @@ describe('page startup', () => {
         'lib/pageMetadata': {},
         'lib/relativeTime': {},
         'html-tag-js/ref': {},
-        'moment/moment': {},
         '../../../shared/repositoryUrl': {},
         'components/*': {},
       },

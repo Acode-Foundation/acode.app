@@ -1,4 +1,4 @@
-import { isEfficient, onEfficiencyChange, scrollingIsSlow, slowShare } from './efficiency';
+import { isEfficient, onEfficiencyChange, scrollingIsSlow, skippedShare, slowShare } from './efficiency';
 
 /**
  * Decides how much glass this device gets, as `<html data-glass>` (the looks are in main.scss):
@@ -15,6 +15,8 @@ import { isEfficient, onEfficiencyChange, scrollingIsSlow, slowShare } from './e
 const STORAGE_KEY = 'glass-level';
 const FRAMES = 60;
 const SLOW_SHARE = 0.2;
+/** Higher, because a skipped frame is shorter than a slow one. */
+const SKIPPED_SHARE = 0.3;
 
 let bends = false;
 let filters = 0;
@@ -57,9 +59,9 @@ export function glassLevel({
   return matchMedia('(prefers-reduced-transparency: reduce)').matches ? 'frost' : 'blur';
 }
 
-/** Whether too many of these frame times (ms) were slow. */
+/** Whether too many of these frame times (ms) were slow or skipped. */
 export function isSlow(frames) {
-  return frames.length >= FRAMES && slowShare(frames) >= SLOW_SHARE;
+  return frames.length >= FRAMES && (slowShare(frames) >= SLOW_SHARE || skippedShare(frames) >= SKIPPED_SHARE);
 }
 
 /** One step less glass. @returns {boolean} Whether there is still some that could be too much */
