@@ -37,8 +37,9 @@ const STATUS_LABELS = {
 /**
  * Security scans for one plugin. Owners see review status and reasons; admins
  * also see the scanner's evidence and can approve or reject a held update.
+ * `onReviewed` has to load the whole page again, because an approved update changes the version of the plugin.
  */
-export default function PluginSecurity({ pluginId, isAdmin }) {
+export default function PluginSecurity({ pluginId, isAdmin, onReviewed }) {
   const $root = <div className='panel-list'>{skeletonPanels(2)}</div>;
   load();
   return <div className='plugin-security ui'>{$root}</div>;
@@ -69,7 +70,7 @@ export default function PluginSecurity({ pluginId, isAdmin }) {
     // The scan of a held update is shown with the update.
     const showLatest = latest.id !== pending?.id;
     $root.replaceChildren(
-      pending ? <PendingUpdate scan={pending} isAdmin={isAdmin} onReviewed={load} /> : '',
+      pending ? <PendingUpdate scan={pending} isAdmin={isAdmin} onReviewed={onReviewed} /> : '',
       showLatest ? <LatestScan scan={latest} isAdmin={isAdmin} controls={$rescan} /> : '',
       <Panel title='History' text='The latest scans of this plugin' controls={showLatest ? '' : $rescan}>
         <ul className='scan-history'>
@@ -176,8 +177,9 @@ export function ReviewActions({ scan, onReviewed }) {
       await downloadFile(`/api/plugin/scans/${scan.id}/zip`);
     } catch (error) {
       // The held update may have been replaced or reviewed since the queue loaded.
-      alert('ERROR', error.message);
-      onReviewed?.();
+      alert('ERROR', error.message, null, true);
+      // Not without a connection, because then nothing else would load either.
+      if (!(error instanceof TypeError)) onReviewed?.();
     } finally {
       $download.disabled = false;
     }
@@ -186,7 +188,7 @@ export function ReviewActions({ scan, onReviewed }) {
   async function review(action) {
     let reason = '';
     if (action === 'approve') {
-      const ok = await confirm('Approve update', `Publish version ${scan.version} to all users?`);
+      const ok = await confirm('Approve update', `Approve version ${scan.version}? If the plugin is public, all users get it.`);
       if (!ok) return;
     } else {
       reason = await prompt('Reason for rejection (sent to the developer)', { type: 'textarea' });
@@ -202,7 +204,8 @@ export function ReviewActions({ scan, onReviewed }) {
       });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || 'Review failed');
-      alert('Done', data.warning ? `${data.message} ${data.warning}` : data.message);
+      // Kept, because the page may load again now.
+      alert('Done', data.warning ? `${data.message} ${data.warning}` : data.message, null, true);
       onReviewed?.();
     } catch (error) {
       alert('ERROR', error.message);

@@ -40,8 +40,8 @@ afterEach(async () => {
 });
 
 /** A separate process with its own database connection, like a pm2 cluster worker. */
-async function startWorker() {
-  const child = fork(WORKER, [copy.root], { cwd: copy.root, env: ENV, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+async function startWorker(env = {}) {
+  const child = fork(WORKER, [copy.root], { cwd: copy.root, env: { ...ENV, ...env }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) {
     stream.on('data', (chunk) => {
@@ -105,6 +105,9 @@ async function startWorker() {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const isSettled = (promise) => Promise.race([promise.then(() => true), wait(700).then(() => false)]);
+const setStatus = (status) => db.prepare('UPDATE plugin SET status = ?').run(status);
+const pluginStatus = () => db.prepare('SELECT status FROM plugin WHERE id = ?').get(ID).status;
+const pendingScan = () => db.prepare("SELECT id FROM plugin_scan WHERE status = 'pending'").get().id;
 const rowVersion = (id = ID) => db.prepare('SELECT version FROM plugin WHERE id = ?').get(id)?.version;
 const scans = () => db.prepare("SELECT version, status FROM plugin_scan WHERE kind = 'update' ORDER BY id").all();
 const backups = () => fs.readdirSync(path.join(copy.root, 'data/plugins')).filter((name) => name.endsWith('.previous'));
@@ -113,6 +116,284 @@ async function zipVersion(id = ID) {
   const zip = await JSZip.loadAsync(fs.readFileSync(path.join(copy.root, `data/plugins/${id}.zip`)));
   return JSON.parse(await zip.file('plugin.json').async('string')).version;
 }
+
+/** A worker whose scanner answers with `recommendation`. With `status`, an admin gives the plugin that status during the scan. */
+function startScanningWorker(recommendation, status) {
+  const [scanner, script] = ['scanner', 'scanner.cjs'].map((name) => path.join(copy.root, name));
+  const report = JSON.stringify({ schema_version: 2, verdict: { recommendation, complete: true }, recommendation });
+  const review = `require('better-sqlite3')('data/db.sqlite3').prepare('UPDATE plugin SET status = ?').run(${status});`;
+  fs.writeFileSync(script, `${status === undefined ? '' : review}\nconsole.log(${JSON.stringify(report)});\n`);
+  // Not with node in the first line, because its path may contain a space.
+  fs.writeFileSync(scanner, `#!/bin/sh\nexec "${process.execPath}" "${script}"\n`, { mode: 0o755 });
+  return startWorker({ PLUGIN_SCANNER_BIN: scanner });
+}
+
+describe('the answer to an update', () => {
+  const HIDDEN = [
+    ['pending', 0, /not public yet.*admin approves/],
+    ['rejected', 2, /was rejected.*admin approves/],
+  ];
+
+  it.each(HIDDEN)('says that a %s plugin is not public, also in the email about an API key', async (_case, status, message) => {
+    setStatus(status);
+    await workers[0].run('useApiKey', ID);
+    const { status: code, body } = await workers[0].run('update', { id: ID, version: '2.0.0' });
+    expect(code).toBe(200);
+    // No `reasons`: the scan didn't hold this update, the plugin itself isn't approved.
+    expect(body).toEqual({ message: expect.stringMatching(message), review: true });
+    expect(rowVersion()).toBe('2.0.0');
+    expect(scans()).toEqual([{ version: '2.0.0', status: 'applied' }]);
+    expect((await workers[0].run('emails')).at(-1)).toEqual({
+      subject: expect.stringMatching(/2\.0\.0 uploaded with an API key/),
+      html: expect.stringMatching(message),
+    });
+  });
+
+  it('says that a new plugin is not public', async () => {
+    const { body } = await workers[0].run('create', { id: 'acode.other', version: '1.0.0' });
+    expect(body).toEqual({ message: expect.stringMatching(/submitted.*not public yet.*admin approves/), review: true });
+  });
+
+  it('reports success without review when an approved plugin goes live', async () => {
+    const worker = await startScanningWorker('pass');
+    setStatus(1);
+    await worker.run('useApiKey', ID);
+    expect(await worker.run('update', { id: ID, version: '2.0.0' })).toEqual({ status: 200, body: { message: 'Plugin updated successfully' } });
+    expect(rowVersion()).toBe('2.0.0');
+    expect((await worker.run('emails')).at(-1).subject).toMatch(/2\.0\.0 published with an API key/);
+  });
+
+  it('does not call a finished update failed if the status cannot be read afterwards', async () => {
+    const worker = await startScanningWorker('pass');
+    setStatus(1);
+    await worker.run('useApiKey', ID);
+    await worker.run('statusCannotBeRead');
+    expect(await worker.run('update', { id: ID, version: '2.0.0' })).toEqual({ status: 200, body: { message: 'Plugin updated successfully' } });
+    expect(rowVersion()).toBe('2.0.0');
+    expect((await worker.run('emails')).at(-1).subject).toMatch(/2\.0\.0 published with an API key/);
+  });
+
+  it('says that an update of an approved plugin was held by the scan, with the reasons', async () => {
+    setStatus(1);
+    const { body } = await workers[0].run('update', { id: ID, version: '2.0.0' });
+    expect(body).toMatchObject({ message: expect.stringMatching(/submitted for review and will go live/), review: true, reasons: expect.any(Array) });
+    expect(rowVersion()).toBe('1.0.0');
+  });
+
+  it.each([
+    ['rejected', 2, 'pass', /was rejected/],
+    ['rejected', 2, 'review', /submitted for review\. .*was rejected/],
+    ['deleted', 3, 'pass', /was deleted/],
+  ])('says that the plugin is hidden if it is %s during the scan (status %d, scan: %s)', async (_case, status, recommendation, message) => {
+    setStatus(1);
+    const worker = await startScanningWorker(recommendation, status);
+    const { body } = await worker.run('update', { id: ID, version: '2.0.0' });
+    expect(body).toMatchObject({ message: expect.stringMatching(message), review: true });
+  });
+
+  it.each([
+    ['by a direct update', 0],
+    ['once a held update is approved', 1],
+  ])('saves the oldest version of the app that can run the plugin (%s)', async (_case, status) => {
+    const stored = () => db.prepare('SELECT min_version_code FROM plugin').get().min_version_code;
+    setStatus(status);
+    await workers[0].run('update', { id: ID, version: '2.0.0', minVersionCode: 954 });
+    if (status === 1) {
+      expect(stored()).toBe(-1);
+      await workers[0].run('review', pendingScan(), 'approve');
+    }
+    expect(stored()).toBe(954);
+    // Left as it is by a plugin that doesn't name one.
+    setStatus(0);
+    await workers[0].run('update', { id: ID, version: '3.0.0' });
+    expect(stored()).toBe(954);
+    expect(await workers[0].run('update', { id: ID, version: '4.0.0', minVersionCode: '960' })).toMatchObject({ status: 400 });
+  });
+
+  it('warns that an upload with the same version only updates the details', async () => {
+    setStatus(1);
+    const { body } = await workers[0].run('update', { id: ID, version: '1.0.0', readme: 'New' });
+    expect(body).toEqual({ message: 'Plugin updated successfully', warning: expect.stringMatching(/1\.0\.0.*only the details/) });
+  });
+});
+
+describe('the review of a held update', () => {
+  it('says that the plugin itself is hidden if it was rejected meanwhile', async () => {
+    setStatus(1);
+    await workers[0].run('update', { id: ID, version: '2.0.0' });
+    setStatus(2);
+    const { body } = await workers[0].run('review', pendingScan(), 'approve');
+    expect(body.message).toMatch(/^Version 2\.0\.0 was approved\. .*was rejected/);
+    expect(rowVersion()).toBe('2.0.0');
+    expect(pluginStatus()).toBe(2);
+    const { subject, html } = (await workers[0].run('emails')).at(-1);
+    expect(subject).toBe('Plugin update approved');
+    expect(html).toMatch(/was approved\. .*was rejected/);
+  });
+
+  it('is not needed any more after a newer upload went to a plugin that is not approved', async () => {
+    setStatus(1);
+    await workers[0].run('update', { id: ID, version: '2.0.0' });
+    setStatus(2);
+    await workers[0].run('update', { id: ID, version: '3.0.0' });
+    expect(scans()).toEqual([
+      { version: '2.0.0', status: 'superseded' },
+      { version: '3.0.0', status: 'applied' },
+    ]);
+    expect(fs.readdirSync(path.join(copy.root, 'data/plugins/pending'))).toEqual([]);
+  });
+});
+
+describe.each([
+  ['the plugin page', 'setStatus', 'approve', 'reject'],
+  ['the admin panel', 'setStatusInPanel', 1, 2],
+])('approving a plugin on %s', (_page, command, approve, reject) => {
+  /** The plugin as a page that is opened now gets it. */
+  const openPage = () =>
+    db
+      .prepare("SELECT version, created_at, CASE status WHEN 0 THEN 'pending' WHEN 2 THEN 'rejected' ELSE 'deleted' END AS status_text FROM plugin")
+      .get();
+  const HAS_CHANGED = { status: 409, body: { error: expect.stringMatching(/has changed/) } };
+
+  it('publishes what the admin reviewed', async () => {
+    expect(await workers[0].run(command, ID, approve, openPage())).toMatchObject({ status: 200 });
+    expect(pluginStatus()).toBe(1);
+  });
+
+  it.each([
+    ['a newer version was uploaded', 0, () => workers[0].run('update', { id: ID, version: '2.0.0' })],
+    ['another admin rejected the plugin', 2, () => workers[0].run(command, ID, reject)],
+    ['its owner deleted the plugin', 3, () => setStatus(3)],
+    [
+      'the plugin was deleted for good and submitted again',
+      0,
+      async () => {
+        await workers[0].run('remove', ID);
+        await workers[0].run('create', { id: ID, version: '1.0.0' });
+      },
+    ],
+  ])('refuses if %s after the page was opened, until it is opened again', async (_case, status, change) => {
+    db.prepare("UPDATE plugin SET created_at = '2026-01-01 00:00:00'").run();
+    const page = openPage();
+    await change();
+    expect(await workers[0].run(command, ID, approve, page)).toMatchObject(HAS_CHANGED);
+    expect(pluginStatus()).toBe(status);
+    expect(await workers[0].run(command, ID, approve, openPage())).toMatchObject({ status: 200 });
+    expect(pluginStatus()).toBe(1);
+  });
+
+  it.each([
+    ['the zip is replaced', 'swap', {}],
+    ['the price is set on Google Play', 'sku', { price: 100 }],
+  ])('refuses at once during an upload in another worker, also while %s', async (_case, step, changes) => {
+    const [first, second] = [workers[0], await startWorker()];
+    const uploading = await first.runUntil(step, 'update', { id: ID, version: '2.0.0', ...changes });
+    expect(await second.run(command, ID, approve, openPage())).toMatchObject({ status: 409, body: { error: expect.stringMatching(/right now/) } });
+    first.resume();
+    expect(await uploading.result).toMatchObject({ status: 200, body: { review: true } });
+    expect(pluginStatus()).toBe(0);
+  });
+
+  it('does not undo a rejection that comes at the same moment', async () => {
+    const [first, second] = [workers[0], await startWorker()];
+    const approving = await first.runUntil('compare', command, ID, approve, openPage());
+    expect(await second.run(command, ID, reject)).toMatchObject({ status: 200 });
+    first.resume();
+    expect(await approving.result).toMatchObject({ status: 409 });
+    expect(pluginStatus()).toBe(2);
+  });
+
+  it.each([['rejecting', reject], ...(command === 'setStatusInPanel' ? [['making it pending', 0]] : [])])(
+    'keeps a deletion that the page did not show when %s',
+    async (_case, status) => {
+      const page = openPage();
+      setStatus(3);
+      for (const outdated of [page, undefined]) {
+        expect(await workers[0].run(command, ID, status, outdated)).toMatchObject({
+          status: 409,
+          body: { error: expect.stringMatching(/was deleted/) },
+        });
+      }
+      expect(pluginStatus()).toBe(3);
+      // An admin who sees that it was deleted can bring it back for a review.
+      expect(await workers[0].run(command, ID, status, openPage())).toMatchObject({ status: 200 });
+      expect(pluginStatus()).toBe(status === 0 ? 0 : 2);
+    },
+  );
+
+  it('refuses if the zip of a stopped upload cannot be put back', async () => {
+    const second = await startWorker();
+    await workers[0].runUntil('swap', 'update', { id: ID, version: '2.0.0' });
+    await workers[0].kill();
+    for (const name of backups()) fs.rmSync(path.join(copy.root, 'data/plugins', name));
+    // The row has the version that the page shows, but the zip is the new one.
+    expect([rowVersion(), await zipVersion()]).toEqual(['1.0.0', '2.0.0']);
+    expect(await second.run(command, ID, approve, openPage())).toMatchObject({ status: 500 });
+    expect(pluginStatus()).toBe(0);
+  });
+
+  it('needs what the page showed, and one plugin that exists', async () => {
+    const page = openPage();
+    for (const missing of [undefined, { ...page, version: undefined }, { ...page, status_text: undefined }, { ...page, created_at: undefined }]) {
+      expect(await workers[0].run(command, ID, approve, missing)).toMatchObject({ status: 400 });
+    }
+    expect(await workers[0].run(command, 'acode.missing', approve, page)).toMatchObject({ status: 404 });
+    await workers[0].run('create', { id: 'acode.other', version: '9.0.0' });
+    expect(await workers[0].run(command, [ID, 'acode.other'], approve, page)).toMatchObject({ status: 400 });
+    expect(db.prepare('SELECT DISTINCT status FROM plugin').all()).toEqual([{ status: 0 }]);
+  });
+
+  it('rejects at once, even during an upload', async () => {
+    const second = await startWorker();
+    const uploading = await workers[0].runUntil('swap', 'update', { id: ID, version: '2.0.0' });
+    expect(await second.run(command, ID, reject)).toMatchObject({ status: 200 });
+    expect(pluginStatus()).toBe(2);
+    workers[0].resume();
+    expect(await uploading.result).toMatchObject({ body: { message: expect.stringMatching(/was rejected/), review: true } });
+  });
+});
+
+describe('the reason of a rejection', () => {
+  const REASON = 'Remove the <script> tag & "eval" from main.js.';
+  const storedReason = () => db.prepare('SELECT status_change_message AS reason FROM plugin').get().reason;
+  const page = () => ({ ...db.prepare('SELECT version, created_at FROM plugin').get(), status_text: 'rejected' });
+
+  beforeEach(async () => {
+    expect(await workers[0].run('setStatus', ID, 'reject', undefined, REASON)).toMatchObject({ status: 200 });
+  });
+
+  it('is kept for the profile of the developer as it was written, and escaped in the email', async () => {
+    expect(storedReason()).toBe(REASON);
+    const { html } = (await workers[0].run('emails')).at(-1);
+    expect(html).toContain('Remove the &lt;script&gt; tag &amp; &quot;eval&quot; from main.js.');
+    expect(html).not.toContain('<script>');
+    // Still true after an update, until an admin looks at it again.
+    await workers[0].run('update', { id: ID, version: '2.0.0' });
+    expect(storedReason()).toBe(REASON);
+  });
+
+  it.each([
+    ['approval on the page', 'setStatus', 'approve'],
+    ['approval in the panel', 'setStatusInPanel', 1],
+    ['change to pending', 'setStatusInPanel', 0],
+    ['rejection without a reason', 'setStatus', 'reject'],
+  ])('goes with a later %s', async (_case, command, status) => {
+    expect(await workers[0].run(command, ID, status, page())).toMatchObject({ status: 200 });
+    expect(storedReason()).toBeNull();
+  });
+});
+
+it('does not take the name of a missing changelog file for the changelog', async () => {
+  db.prepare("UPDATE plugin SET changelogs = 'Old'").run();
+  await workers[0].run('update', { id: ID, version: '2.0.0', changelogs: 'CHANGELOG.md' });
+  expect(db.prepare('SELECT version, changelogs FROM plugin').get()).toEqual({ version: '2.0.0', changelogs: 'Old' });
+});
+
+it('does not reject a plugin for an unknown status', async () => {
+  setStatus(1);
+  expect(await workers[0].run('setStatus', ID, 'approved')).toMatchObject({ status: 400 });
+  expect(pluginStatus()).toBe(1);
+});
 
 describe('plugin publishes in two workers', () => {
   it('waits for the other worker, so the zip and the row stay in step', async () => {
@@ -133,6 +414,18 @@ describe('plugin publishes in two workers', () => {
     ]);
     expect(backups()).toEqual([]);
     expect(heldLocks()).toEqual([]);
+  });
+
+  it('does not write the details of an older upload over a newer version', async () => {
+    const [first, second] = [workers[0], await startWorker()];
+    const publishing = await first.runUntil('swap', 'update', { id: ID, version: '2.0.0', readme: 'New' });
+    const late = second.run('update', { id: ID, version: '1.0.0', readme: 'Old' });
+    expect(await isSettled(late)).toBe(false);
+
+    first.resume();
+    expect(await publishing.result).toMatchObject({ status: 200 });
+    expect(await late).toMatchObject({ status: 409 });
+    expect(db.prepare('SELECT description FROM plugin').get().description).toBe('New');
   });
 
   it('does not delete a plugin while another worker publishes it', async () => {
@@ -159,6 +452,34 @@ describe('plugin publishes in two workers', () => {
   });
 });
 
+it('compares the name and the price with the upload that finished before', async () => {
+  const [first, second] = [workers[0], await startWorker()];
+  const name = 'Right name';
+  await first.run('update', { id: ID, version: '1.1.0', name, price: 100 });
+  const typo = await first.runUntil('swap', 'update', { id: ID, version: '2.0.0', name: 'Typo name', price: 1000 });
+  // It has been checked against version 1.1.0 already, and waits for the lock.
+  const fixed = second.run('update', { id: ID, version: '3.0.0', name, price: 100 });
+  expect(await isSettled(fixed)).toBe(false);
+  first.resume();
+  expect(await typo.result).toMatchObject({ status: 200 });
+  expect(await fixed).toMatchObject({ status: 200 });
+  expect(db.prepare('SELECT version, name, price FROM plugin').get()).toEqual({ version: '3.0.0', name, price: 100 });
+  expect(await second.run('googleCalls')).toHaveLength(1);
+});
+
+it('does not change a price with an API key that was the same when the upload started', async () => {
+  const [first, second] = [workers[0], await startWorker()];
+  await first.run('update', { id: ID, version: '1.1.0', price: 100 });
+  const website = await first.runUntil('swap', 'update', { id: ID, version: '2.0.0', price: 1000 });
+  await second.run('useApiKey', ID);
+  const ci = second.run('update', { id: ID, version: '3.0.0', price: 100 });
+  expect(await isSettled(ci)).toBe(false);
+  first.resume();
+  await website.result;
+  expect(await ci).toMatchObject({ status: 403, body: { error: expect.stringMatching(/Price changes/) } });
+  expect(db.prepare('SELECT version, price FROM plugin').get()).toEqual({ version: '2.0.0', price: 1000 });
+});
+
 describe('a worker starting', () => {
   it('leaves a plugin alone while another worker publishes it', async () => {
     const publishing = await workers[0].runUntil('swap', 'update', { id: ID, version: '2.0.0' });
@@ -179,10 +500,9 @@ describe('a worker starting', () => {
   });
 
   it('leaves an update alone while another worker approves it', async () => {
-    db.prepare('UPDATE plugin SET status = 1').run();
+    setStatus(1);
     expect(await workers[0].run('update', { id: ID, version: '2.0.0' })).toMatchObject({ body: { review: true } });
-    const { id: scanId } = db.prepare("SELECT id FROM plugin_scan WHERE status = 'pending'").get();
-    const approving = await workers[0].runUntil('swap', 'review', scanId, 'approve');
+    const approving = await workers[0].runUntil('swap', 'review', pendingScan(), 'approve');
 
     const starting = await startWorker();
     await starting.run('start');
@@ -252,7 +572,7 @@ describe('a worker that lost its lock while stalled', () => {
   const loseLock = () => db.prepare('UPDATE work_lock SET seen_at = 0').run();
 
   it('does not delete the files of a new plugin with the same id', async () => {
-    db.prepare('UPDATE plugin SET status = 1').run();
+    setStatus(1);
     expect(await workers[0].run('update', { id: ID, version: '2.0.0' })).toMatchObject({ body: { review: true } });
     const second = await startWorker();
     const removal = await workers[0].runUntil('discard', 'remove', ID);

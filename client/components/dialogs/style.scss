@@ -69,6 +69,8 @@
     .title {
       font-size: 1.2rem;
       padding: 0 10px;
+      // It can have the name of a plugin, which may be one long word.
+      overflow-wrap: anywhere;
       margin: 10px 0 0 10px;
     }
 
