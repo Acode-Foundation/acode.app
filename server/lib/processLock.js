@@ -70,7 +70,7 @@ async function hold(name, owner, task) {
     try {
       WorkLock.renew(name, owner);
     } catch (error) {
-      console.error(`Failed to renew the lock ${name}:`, error);
+      console.error('Failed to renew the lock:', name, error);
     }
   }, HEARTBEAT_MS);
   heartbeat.unref();
@@ -91,7 +91,7 @@ function release(name, owner, giveUpAt = Date.now() + WorkLock.STALE_MS) {
   try {
     WorkLock.release(name, owner);
   } catch (error) {
-    console.error(`Failed to release the lock ${name}:`, error);
+    console.error('Failed to release the lock:', name, error);
     if (Date.now() < giveUpAt) setTimeout(release, RELEASE_RETRY_MS, name, owner, giveUpAt).unref();
   }
 }

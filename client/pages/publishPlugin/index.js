@@ -4,7 +4,7 @@ import Input from 'components/input';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import JSZip from 'jszip';
-import { capitalize, getLoggedInUser, hideLoading, loadingEnd, loadingStart, showLoading } from 'lib/helpers';
+import { capitalize, getLoggedInUser, hideLoading, loadingEnd, loadingStart, showLoading, withRedirect } from 'lib/helpers';
 import Router from 'lib/Router';
 import './style.scss';
 
@@ -12,7 +12,8 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
   const user = await getLoggedInUser();
 
   if (!user) {
-    Router.loadUrl('/login?redirect=/publish');
+    // With the query, or an update would become the submission of a new plugin.
+    Router.loadUrl(withRedirect('/login', `${location.pathname}${location.search}`));
     return null;
   }
 
@@ -34,7 +35,7 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
         .join(', '),
   );
   const pluginAuthor = Reactive(plugin?.author || user.name);
-  const minVersionCode = Reactive(plugin?.minVersionCode);
+  const minVersionCode = Reactive(plugin?.min_version_code);
   const buttonText = Reactive(capitalize(mode));
 
   const submitButton = Ref();
@@ -180,11 +181,12 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
     }
 
     let message = 'Plugin published successfully.';
+    const warning = data.warning ? ` ${data.warning}` : '';
 
     if (data.review) {
-      // The security scan held this update; it goes live once an admin approves it.
-      alert('Submitted for review', data.message, null, true);
-      Router.loadUrl(`/plugin/${pluginId.value}/security`);
+      // With `reasons` the security scan held this update for a review. Otherwise the plugin itself isn't approved: it is new, pending or rejected.
+      alert(data.reasons ? 'Submitted for review' : 'Not public yet', data.message + warning, null, true);
+      Router.loadUrl(`/plugin/${pluginId.value}${data.reasons ? '/security' : ''}`);
       return;
     }
 
@@ -193,7 +195,7 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
       message = `Plugin updated to ${pluginVersion.value} (${updateType}) successfully.`;
     }
 
-    alert('Success', message, null, true);
+    alert('Success', message + warning, null, true);
     Router.loadUrl(`/plugin/${pluginId.value}`);
   }
 
@@ -238,7 +240,9 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
         const iconFileFromManifest = manifest?.icon || 'icon.png';
         const icon = await zip.file(iconFileFromManifest)?.async('base64');
 
-        if (id && id !== manifest.id) {
+        // The server stores ids in lower case.
+        const manifestId = String(manifest.id).toLowerCase();
+        if (id && plugin.id !== manifestId) {
           throw new Error('Plugin ID is not same as previous version.');
         }
 
@@ -250,7 +254,9 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
 
         if (!icon) errorText.value = 'Unable to load plugin icon: no icon was provided or the default icon (icon.png) is missing.';
 
-        const changelogs = (await zip.file('changelogs.md')?.async('string')) || (await zip.file('changelog.md')?.async('string'));
+        // The file that plugin.json names comes first, as on the server. This text replaces the one that the server finds.
+        const changelogsFile = [manifest.changelogs, 'changelogs.md', 'changelog.md'].map((name) => name && zip.file(name)).find(Boolean);
+        const changelogs = await changelogsFile?.async('string');
 
         if (changelogs) {
           changelogsInput.el.value = changelogs;
@@ -285,15 +291,18 @@ export default async function PublishPlugin({ mode = 'publish', id }) {
         }
 
         if (+manifest.price) {
-          pluginPrice.value = `₹${manifest.price || 0}`;
+          pluginPrice.value = `₹${manifest.price}`;
+        } else if (manifest.price === undefined && +plugin?.price) {
+          // Only `"price": 0` makes a paid plugin free, so that nobody does it by accident.
+          pluginPrice.value = `₹${plugin.price} (unchanged)`;
         } else {
           pluginPrice.value = 'Free';
         }
 
-        pluginId.value = manifest.id;
+        pluginId.value = manifestId;
         pluginName.value = manifest.name;
         pluginVersion.value = manifest.version;
-        minVersionCode.value = manifest.minVersionCode || -1;
+        minVersionCode.value = manifest.minVersionCode ?? plugin?.min_version_code ?? -1;
         // Checking for icon before rendering
         if (!icon) {
           submitButton.el.disabled = true;

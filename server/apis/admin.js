@@ -31,6 +31,7 @@ const earningsHoldDetails = require('../lib/earningsHoldDetails');
 const recalculateEarnings = require('../lib/recalculateEarnings');
 const { createInsights } = require('../lib/adminInsights');
 const db = require('../lib/db');
+const { approvePlugin, hidePlugin } = require('./plugin');
 
 const insights = createInsights(db, { tiers: Sponsor.SPONSOR_TIERS });
 
@@ -760,7 +761,7 @@ router.get('/plugins', async (req, res) => {
 
 router.patch('/plugin', async (req, res) => {
   try {
-    const { id, status, supported_editor, featured } = req.body;
+    const { id, status, shown, supported_editor, featured } = req.body;
 
     if (!id) {
       res.status(400).send({ error: 'Plugin ID is required' });
@@ -780,7 +781,11 @@ router.patch('/plugin', async (req, res) => {
         res.status(400).send({ error: 'Invalid status' });
         return;
       }
-      await plugin.update([plugin.STATUS, statusInt], where);
+      const refusal = statusInt === plugin.STATUS_APPROVED ? await approvePlugin(id, shown) : hidePlugin(id, statusInt, shown);
+      if (refusal) {
+        res.status(refusal.status).send({ error: refusal.error });
+        return;
+      }
     }
 
     if (supported_editor) {

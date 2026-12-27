@@ -21,6 +21,7 @@ const UPDATE_COLUMNS = new Set([
   'version',
   'name',
   'price',
+  'min_version_code',
 ]);
 
 /**

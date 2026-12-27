@@ -21,6 +21,8 @@ async function reach(step) {
 
 // Nothing here may contact Google or send an email.
 const googleCalls = [];
+// As { subject, html }.
+const emails = [];
 // Prices that were set, once per app.
 const patches = [];
 let playIsUp = false;
@@ -46,7 +48,11 @@ const androidpublisher = {
 const load = Module._load;
 Module._load = function (request, ...rest) {
   if (request === 'googleapis') return { google: { androidpublisher: () => androidpublisher, auth: {}, options() {} } };
-  if (request.endsWith('lib/sendEmail') || request === './sendEmail') return async () => {};
+  if (request.endsWith('lib/sendEmail') || request === './sendEmail') {
+    return async (_address, _name, subject, html) => {
+      emails.push({ subject, html });
+    };
+  }
   return load.call(this, request, ...rest);
 };
 global.fetch = async () => {
@@ -68,6 +74,8 @@ fs.promises.rm = async (file, options) => {
 
 const helpers = requireServer('./lib/helpers');
 helpers.getWebLoggedInUser = async () => ({ id: 1, name: 'Dev', email: 'dev@example.com', isAdmin: true });
+let apiKey = null;
+requireServer('./lib/apiKeyAuth').getApiKeyAuth = async () => apiKey;
 // main.js loads every API, which creates all tables.
 for (const file of fs.readdirSync(path.join(root, 'server/entities'))) {
   if (file.endsWith('.js')) requireServer(`./entities/${file}`);
@@ -75,8 +83,17 @@ for (const file of fs.readdirSync(path.join(root, 'server/entities'))) {
 const JSZip = requireServer('jszip');
 const api = requireServer('./apis/plugin');
 
-async function call(method, routePath, { body = {}, files, params = {}, query = {} } = {}) {
-  const { route } = api.stack.find((layer) => layer.route?.path === routePath && layer.route.methods[method]);
+// The moment an approval has read the plugin, but not changed its status yet.
+const plugins = requireServer('./entities/plugin');
+const { get } = plugins;
+plugins.get = async (columns, ...rest) => {
+  const rows = await get.call(plugins, columns, ...rest);
+  if (columns.includes('created_at')) await reach('compare');
+  return rows;
+};
+
+async function call(method, routePath, { body = {}, files, params = {}, query = {}, router = api } = {}) {
+  const { route } = router.stack.find((layer) => layer.route?.path === routePath && layer.route.methods[method]);
   const response = { status: 200, body: null };
   const res = {
     status(code) {
@@ -92,10 +109,10 @@ async function call(method, routePath, { body = {}, files, params = {}, query = 
   return response;
 }
 
-async function upload(method, { id, version, price }) {
+async function upload(method, { id, version, price, minVersionCode, changelogs, name = id, readme = 'Read me' }) {
   const zip = new JSZip();
-  zip.file('plugin.json', JSON.stringify({ id, name: id, version, main: 'main.js', ...(price && { price }) }));
-  zip.file('readme.md', 'Read me');
+  zip.file('plugin.json', JSON.stringify({ id, name, version, minVersionCode, changelogs, main: 'main.js', ...(price && { price }) }));
+  zip.file('readme.md', readme);
   zip.file('icon.png', 'icon');
   return call(method, '/', { files: { plugin: { data: await zip.generateAsync({ type: 'nodebuffer' }) } } });
 }
@@ -106,12 +123,30 @@ const commands = {
   update: (plugin) => upload('put', plugin),
   remove: (id) => call('delete', '/:id', { params: { id }, query: { mode: 'hard' } }),
   review: (scanId, action) => call('post', '/scans/:scanId/review', { params: { scanId }, body: { action } }),
+  // `shown` is the plugin as the page of the admin got it.
+  setStatus: (id, status, shown, reason) => call('patch', '/', { body: { id, status, shown, reason } }),
+  // The same from the list of the admin panel, with the number of the status.
+  setStatusInPanel: (id, status, shown) => call('patch', '/plugin', { body: { id, status, shown }, router: requireServer('./apis/admin') }),
   start: async () => {
     background = (await api.reconcilePublishingScans())?.background;
   },
   startFinished: () => background,
   pauseAt: (step) => {
     pauseAt = step;
+  },
+  // Uploads from now on come from a CI with a key for this plugin.
+  useApiKey: (id) => {
+    const key = { name: 'CI', token_prefix: 'acode_Ab12', scopes: ['plugin:publish'], plugin_ids: [id] };
+    apiKey = { key, user: { id: 1, name: 'Dev', email: 'dev@example.com' } };
+  },
+  emails: () => emails,
+  // Such as while another process keeps the database locked for longer than a query waits.
+  statusCannotBeRead: () => {
+    const read = plugins.get;
+    plugins.get = async (columns, ...rest) => {
+      if (String(columns) === 'status') throw new Error('database is locked');
+      return read(columns, ...rest);
+    };
   },
   googleCalls: () => googleCalls,
   playIsUp: () => {

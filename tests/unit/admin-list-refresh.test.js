@@ -25,10 +25,12 @@ const segments = compile('segments', 'components/ui');
 let lifecycle;
 let components;
 let insights;
+let select;
 const sponsor = { id: 1, name: 'Sponsor', tier: 1, email: 'sponsor@example.com', status: 0 };
 const plugin = {
   id: 'example.plugin',
   name: 'Example',
+  version: '1.2.0',
   author: 'Developer',
   status: 1,
   status_text: 'approved',
@@ -49,6 +51,7 @@ beforeEach(() => {
     }),
   );
   insights = vi.fn(async () => true);
+  select = vi.fn();
   const Input = ({ type, options, label: _label, inputRef, ...props }) => {
     if (type !== 'select') return tag('input', { type, ...props });
     const field = tag(
@@ -84,6 +87,7 @@ beforeEach(() => {
     'html-tag-js/reactive': Reactive,
     'components/refreshButton': createRefreshButton,
     'components/input': Input,
+    'components/dialogs/select': (...args) => select(...args),
     'lib/formatNumber': formatNumber,
     'lib/pluginIcon': pluginIcon,
     'components/ui/segments': run(segments, {}),
@@ -179,6 +183,28 @@ it('refreshes plugins with the current search, status, and page and keeps existi
   expect(root.querySelector('tbody tr')).toBe(row);
   finish(response({ plugins: [{ ...plugin, name: 'Updated plugin' }], pages: 2, total: 11 }));
   await vi.waitFor(() => expect(root.textContent).toContain('Updated plugin'));
+});
+
+it('names the plugin and its version, and sends the plugin as it is shown with a new status', async () => {
+  const shown = { version: '1.2.0', status_text: 'pending', created_at: '2026-01-01 00:00:00' };
+  fetch.mockResolvedValueOnce(response({ plugins: [{ ...plugin, ...shown, status: 0 }], pages: 1, total: 1 }));
+  const root = await mount('Plugins');
+  select.mockResolvedValue('Approved');
+  root.querySelector('[data-action="update-status"]').click();
+  await vi.waitFor(() => expect(fetch.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(true));
+  expect(select.mock.calls[0][0]).toBe('Status of Example v1.2.0');
+  const [url, { body }] = fetch.mock.calls.find(([, options]) => options?.method === 'PATCH');
+  expect(url).toBe('/api/admin/plugin');
+  expect(JSON.parse(body)).toEqual({ id: 'example.plugin', status: 1, shown });
+});
+
+it('shows the plugin as it is now after a refusal, so that the admin can go on', async () => {
+  const root = await mount('Plugins');
+  select.mockResolvedValue('Rejected');
+  fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'This plugin has changed' }) });
+  fetch.mockResolvedValueOnce(response({ plugins: [{ ...plugin, version: '2.0.0' }], pages: 1, total: 1 }));
+  root.querySelector('[data-action="update-status"]').click();
+  await vi.waitFor(() => expect(root.textContent).toContain('2.0.0'));
 });
 
 it('ignores a late plugin refresh after the filter changes', async () => {

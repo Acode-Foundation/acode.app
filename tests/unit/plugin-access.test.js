@@ -42,6 +42,7 @@ beforeEach(() => {
     DOWNLOADS: 'downloads',
     STATUS_PENDING: 0,
     STATUS_APPROVED: 1,
+    STATUS_REJECTED: 2,
     STATUS_DELETED: 3,
     get minColumns() {
       return ['id', 'price'];
@@ -1048,9 +1049,22 @@ describe('publishing with an API key', () => {
     Object.assign(plugin, { PRICE: 'price', DESCRIPTION: 'description', update: vi.fn() });
     helpers.getWebLoggedInUser.mockResolvedValue(owner);
     const res = await publish({ version: '1.0.0' }, { authorization: undefined });
-    expect(res.send.mock.calls[0][0]).toEqual({ message: 'Plugin updated successfully' });
+    expect(res.send.mock.calls[0][0]).toMatchObject({ message: 'Plugin updated successfully' });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['pending', 0, /not public yet.*admin approves/],
+    ['rejected', 2, /was rejected.*admin approves/],
+  ])('says that a %s plugin is not public when its details are updated', async (_case, status, message) => {
+    Object.assign(plugin, { PRICE: 'price', DESCRIPTION: 'description', update: vi.fn() });
+    plugin.get.mockResolvedValue([{ ...paidPlugin, status, version: '1.0.0', name: 'Test' }]);
+    apiKeyAuth = keyFor([paidPlugin.id]);
+    const res = await publish({ version: '1.0.0' });
+    expect(plugin.update).toHaveBeenCalledOnce();
+    expect(res.statusCode).toBe(200);
+    expect(res.send.mock.calls[0][0]).toMatchObject({ message: expect.stringMatching(message), review: true });
   });
 
   it.each([
@@ -1075,7 +1089,7 @@ describe('publishing with an API key', () => {
     plugin.get.mockResolvedValueOnce([]);
     const res = await publish({ price: 0 }, { method: 'post' });
     expect(apiKeyEntity.addPlugin).toHaveBeenCalledWith(1, paidPlugin.id, apiKeyLib.MAX_PLUGINS_PER_KEY);
-    expect(res.send.mock.calls[0][0]).toEqual({ message: 'Plugin uploaded successfully', ...(warning && { warning }) });
+    expect(res.send.mock.calls[0][0]).toEqual({ message: expect.stringMatching(/^Plugin submitted/), review: true, ...(warning && { warning }) });
   });
 
   it('needs the opt-in submit permission to create plugins', async () => {
@@ -1119,7 +1133,7 @@ describe('publishing with an API key', () => {
     const results = await Promise.all(['first.plugin', 'second.plugin'].map((id) => publish({ id, price: 0 }, { method: 'post' })));
     expect(rows.map((row) => row.id)).toEqual(['first.plugin']);
     expect(results.map((res) => res.send.mock.calls[0][0])).toEqual([
-      { message: 'Plugin uploaded successfully' },
+      { message: expect.stringMatching(/^Plugin submitted/), review: true },
       { error: `Plugin ID "second.plugin" can't be used. Please choose a different ID.` },
     ]);
   });
@@ -1158,7 +1172,7 @@ describe('publishing with an API key', () => {
       Object.assign(plugin, { PRICE: 'price', DESCRIPTION: 'description', REPOSITORY: 'repository', update: vi.fn() });
       apiKeyAuth = keyFor([paidPlugin.id]);
       const res = await publish({ version: '1.0.0', repository });
-      expect(res.send.mock.calls[0][0]).toEqual({ message: 'Plugin updated successfully' });
+      expect(res.send.mock.calls[0][0]).toMatchObject({ message: 'Plugin updated successfully' });
     });
   });
 

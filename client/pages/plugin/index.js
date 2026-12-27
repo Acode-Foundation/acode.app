@@ -65,6 +65,7 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
     user_id: userId,
     votes_up: votesUp,
     votes_down: votesDown,
+    created_at: createdAt,
     comment_count: commentCount,
     package_updated_at: updatedAt,
     author_verified: authorVerified,
@@ -289,7 +290,7 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
       <div className='info-container'>
         <div className='plugin-title'>
           {title}
-          <PluginStatus status={status_text} id={id} name={name} style='page' actions={statusActions} />
+          <PluginStatus status={status_text} id={id} version={version} createdAt={createdAt} name={name} style='page' actions={statusActions} />
         </div>
         {updatedAt && <small>Updated {since(updatedAt)}</small>}
         <div className='info'>
@@ -382,7 +383,16 @@ export default async function Plugin({ id: pluginId, section = 'description', ca
           {
             ...PLUGIN_TABS.security,
             visible: canSeeScans,
-            content: () => <PluginSecurity pluginId={pluginId} isAdmin={Boolean(user?.isAdmin)} />,
+            content: () => (
+              <PluginSecurity
+                pluginId={pluginId}
+                isAdmin={Boolean(user?.isAdmin)}
+                onReviewed={() => {
+                  // Not if another page was opened in the meantime.
+                  if (pluginSectionRef.el.isConnected) Router.reload({ id: pluginId, section: 'security' });
+                }}
+              />
+            ),
           },
         ]}
       />

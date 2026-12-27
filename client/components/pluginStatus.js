@@ -7,9 +7,9 @@ import Router from 'lib/Router';
 /**
  * Display a plugin's status, with a shared moderation dialog for administrators.
  * With `style='page'` the button of the dialog floats above the page. It goes in `actions`, an element outside of the cards:
- * a card with a blur would keep it inside.
+ * a card with a blur would keep it inside. The server approves a plugin only if `status`, `version` and `createdAt` are still true.
  */
-export default async function PluginStatus({ status, id, name = id, style = 'default', actions }) {
+export default async function PluginStatus({ status, id, version, createdAt, name = id, style = 'default', actions }) {
   if (!status) return null;
   const { isAdmin } = (await getLoggedInUser()) || {};
   const page = style === 'page';
@@ -94,7 +94,7 @@ export default async function PluginStatus({ status, id, name = id, style = 'def
       <dialog className='plugin-status-dialog' aria-label={`Manage status for ${name}`}>
         <form onsubmit={save}>
           <h2>Manage status</h2>
-          <p className='plugin-status-name'>{name}</p>
+          <p className='plugin-status-name'>{`${name} v${version}`}</p>
           <p className='plugin-status-current'>
             Current status: <strong>{capitalize(currentStatus)}</strong>
           </p>
@@ -169,7 +169,12 @@ export default async function PluginStatus({ status, id, name = id, style = 'def
         const res = await fetch('/api/plugin', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id, status: value, ...(value === 'reject' && { reason: reason.value.trim() }) }),
+          body: JSON.stringify({
+            id,
+            status: value,
+            shown: { version, status_text: currentStatus, created_at: createdAt },
+            ...(value === 'reject' && { reason: reason.value.trim() }),
+          }),
         });
         const data = await res.json();
         if (!res.ok || data.error) throw new Error(data.error || 'Could not update the status. Please try again.');

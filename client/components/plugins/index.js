@@ -145,6 +145,7 @@ function Plugin({
   downloads,
   currencySymbol,
   votes_up: upVotes,
+  created_at: createdAt,
   user_id: pluginUser,
   votes_down: downVotes,
   comment_count: comments,
@@ -163,7 +164,7 @@ function Plugin({
       <div className='plugin-facts'>
         <Price price={price} currencySymbol={currencySymbol} owned={owned} />
         <span>v{version}</span>
-        <PluginStatus status={status_text} id={id} name={name} />
+        <PluginStatus status={status_text} id={id} version={version} createdAt={createdAt} name={name} />
       </div>
       <div className='plugin-facts'>
         <Stat icon='download' title={`${formatExactNumber(downloads)} downloads`} text={formatCompactNumber(downloads)} />

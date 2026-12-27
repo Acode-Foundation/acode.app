@@ -128,6 +128,7 @@ async function saveGooglePurchase(columns, purchase, pluginId, existing) {
   }
 }
 const VERSION_REGEX = /^\d+\.\d+\.\d+$/;
+const PRICE_NEEDS_WEBSITE = 'Price changes cannot be published with an API key. Update the price from the website.';
 const ID_REGEX = /^[a-z][a-z0-9._]{3,49}$/i;
 // `downloads` is stored as TEXT, so it must be cast or "900" sorts above "21004".
 const DOWNLOADS_DESC = 'CAST(downloads AS INTEGER) DESC';
@@ -949,7 +950,7 @@ router.post('/', pluginUploadLimiter, async (req, res) => {
       }
     }
 
-    const response = { message: 'Plugin uploaded successfully' };
+    const response = { message: 'Plugin submitted. It is not public yet and will go live once an admin approves it.', review: true };
     if (skuErrors.length) {
       response.warning = 'Plugin created but Google Play SKU registration had errors';
       response.skuErrors = skuErrors;
@@ -1022,13 +1023,18 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
       return;
     }
 
-    const { name, price, version } = pluginJson;
+    const { name, price, version, minVersionCode } = pluginJson;
     const pluginId = pluginJson.id.toLowerCase();
 
     if (!VERSION_REGEX.test(version)) {
       res.status(400).send({
         error: 'Invalid version number, version should be in the format x.x.x',
       });
+      return;
+    }
+
+    if (minVersionCode !== undefined && typeof minVersionCode !== 'number') {
+      res.status(400).send({ error: `minVersionCode should be a number but got ${typeof minVersionCode}` });
       return;
     }
 
@@ -1040,7 +1046,7 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
       return;
     }
 
-    const [row] = await Plugin.get([Plugin.ID, Plugin.USER_ID, Plugin.VERSION, Plugin.NAME, Plugin.PRICE, Plugin.STATUS], [Plugin.ID, pluginId]);
+    const [row] = await Plugin.get([Plugin.ID, Plugin.USER_ID, Plugin.VERSION, Plugin.PRICE, Plugin.STATUS], [Plugin.ID, pluginId]);
 
     if (apiKey && !apiKey.key.plugin_ids.includes(pluginId)) {
       if (row) {
@@ -1058,8 +1064,9 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
     }
 
     // Pricing affects buyers and earnings, so it stays a signed-in, interactive change.
-    if (apiKey && price !== undefined && (Number(price) || 0) !== (Number(row.price) || 0)) {
-      res.status(403).send({ error: 'Price changes cannot be published with an API key. Update the price from the website.' });
+    const isRefusedPrice = (plugin) => apiKey && price !== undefined && (Number(price) || 0) !== (Number(plugin.price) || 0);
+    if (isRefusedPrice(row)) {
+      res.status(403).send({ error: PRICE_NEEDS_WEBSITE });
       return;
     }
 
@@ -1081,8 +1088,9 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
       updates.push([Plugin.REPOSITORY, pluginJson.repository]);
     }
 
-    if (pluginJson.changelogs) {
-      updates.push([Plugin.CHANGELOGS, pluginJson.changelogs]);
+    // The app offers a plugin only to versions that can run it.
+    if (minVersionCode !== undefined) {
+      updates.push([Plugin.MIN_VERSION_CODE, minVersionCode]);
     }
 
     if (changelogs) {
@@ -1108,25 +1116,28 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
       updates.push([Plugin.VERSION, version]);
     }
 
-    if (name !== row.name) {
-      updates.push([Plugin.NAME, name]);
-    }
-
-    if (row.price !== price) {
-      updates.push([Plugin.PRICE, price]);
-    }
+    // Checked and compared again under the lock: the plugin may have been deleted or transferred, or another upload may
+    // have changed its version, name or price, while this one waited.
+    const readCurrent = async () => {
+      const [current] = await Plugin.get([Plugin.USER_ID, Plugin.VERSION, Plugin.STATUS, Plugin.NAME, Plugin.PRICE], [Plugin.ID, pluginId]);
+      if (!current || current.status === Plugin.STATUS_DELETED || current.user_id !== user.id) return { refused: { missing: true } };
+      if (packageChanged ? !isVersionGreater(version, current.version) : version !== current.version)
+        return { refused: { conflict: current.version } };
+      if (isRefusedPrice(current)) return { refused: { priceChanged: true } };
+      if (name !== current.name) updates.push([Plugin.NAME, name]);
+      if (price !== current.price) updates.push([Plugin.PRICE, price]);
+      return { current };
+    };
 
     // Users install published plugins automatically, so new code for a published
     // plugin is scanned before it replaces the live zip. Unpublished plugins are
     // reviewed as a whole when an admin approves them.
-    let skuErrors;
+    let outcome;
     if (packageChanged) {
       // One publish per plugin at a time: file swaps and row updates must not interleave.
-      const outcome = await withPluginLock(pluginId, async (lock) => {
-        const [current] = await Plugin.get([Plugin.USER_ID, Plugin.VERSION, Plugin.STATUS], [Plugin.ID, pluginId]);
-        // The plugin may have been deleted, transferred, or another upload published, while this one waited.
-        if (!current || current.status === Plugin.STATUS_DELETED || current.user_id !== user.id) return { missing: true };
-        if (!isVersionGreater(version, current.version)) return { conflict: current.version };
+      outcome = await withPluginLock(pluginId, async (lock) => {
+        const { current, refused } = await readCurrent();
+        if (refused) return refused;
 
         const live = { ...row, version: current.version };
         if (current.status === Plugin.STATUS_APPROVED) {
@@ -1139,6 +1150,7 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
         try {
           const scan = await scanUpload({ uploadPath });
           lock.renew();
+          await discardHeldUpdates(pluginId);
           const record = {
             pluginId,
             userId: user.id,
@@ -1155,53 +1167,60 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
           await fs.promises.rm(uploadPath, { force: true });
         }
       });
-
-      if (outcome.missing) {
-        res.status(404).send({ error: 'Plugin not found' });
-        return;
-      }
-      if (outcome.conflict !== undefined) {
-        res.status(409).send({ error: `Version ${outcome.conflict} was published in the meantime; upload a version greater than it.` });
-        return;
-      }
-      if (outcome.held) {
-        res.send({
-          message: `Version ${version} was submitted for review and will go live once an admin approves it.`,
-          review: true,
-          reasons: outcome.decision.reasons,
-        });
-        notifyHeldUpdate({ pluginId, name, version, user, decision: outcome.decision, apiKeyHtml: apiKey ? apiKeyUseHtml(apiKey, req) : '' });
-        return;
-      }
-      skuErrors = outcome.skuErrors;
     } else {
-      // In the plugin's queue too, so a transfer accepted since the owner check above can't be overwritten.
-      const outcome = await withPluginLock(pluginId, async (lock) => {
-        const [current] = await Plugin.get([Plugin.USER_ID, Plugin.STATUS], [Plugin.ID, pluginId]);
-        if (!current || current.status === Plugin.STATUS_DELETED || current.user_id !== user.id) return { missing: true };
-        return { skuErrors: await applyPluginUpdate(lock, pluginId, updates, name) };
+      // In the plugin's queue too, so that nothing newer is overwritten.
+      outcome = await withPluginLock(pluginId, async (lock) => {
+        const { refused } = await readCurrent();
+        if (refused) return refused;
+        return { held: false, skuErrors: await applyPluginUpdate(lock, pluginId, updates, name) };
       });
-      if (outcome.missing) {
-        res.status(404).send({ error: 'Plugin not found' });
-        return;
-      }
-      skuErrors = outcome.skuErrors;
     }
 
-    const response = { message: 'Plugin updated successfully' };
+    if (outcome.missing) {
+      res.status(404).send({ error: 'Plugin not found' });
+      return;
+    }
+    if (outcome.conflict !== undefined) {
+      res.status(409).send({ error: `Version ${outcome.conflict} was uploaded in the meantime; upload a version greater than it.` });
+      return;
+    }
+    if (outcome.priceChanged) {
+      res.status(403).send({ error: PRICE_NEEDS_WEBSITE });
+      return;
+    }
+
+    const hidden = await hiddenReason(pluginId, row.status);
+    if (outcome.held) {
+      res.send({
+        message: `Version ${version} was submitted for review${hidden ? `. ${hidden}` : ' and will go live once an admin approves it.'}`,
+        review: true,
+        reasons: outcome.decision.reasons,
+      });
+      notifyHeldUpdate({ pluginId, name, version, user, decision: outcome.decision, apiKeyHtml: apiKey ? apiKeyUseHtml(apiKey, req) : '' });
+      return;
+    }
+
+    const { skuErrors } = outcome;
+    // `review` tells the website and the publish Action that the plugin is not live.
+    const response = hidden ? { message: `The update was saved. ${hidden}`, review: true } : { message: 'Plugin updated successfully' };
+    const warnings = [];
+    if (!packageChanged) {
+      warnings.push(`Version ${version} was uploaded before, so only the details were updated. Raise the version to publish new code.`);
+    }
     if (skuErrors.length) {
-      response.warning = 'Price updated on website but Google Play SKU sync had errors';
+      warnings.push('Price updated on website but Google Play SKU sync had errors');
       response.skuErrors = skuErrors;
       console.error('Google Play SKU registration had errors:', skuErrors);
     }
+    if (warnings.length) response.warning = warnings.join(' ');
     res.send(response);
     notifyApiKeyUse(
       apiKey,
       req,
       packageChanged
         ? {
-            subject: `"${name}" ${version} published with an API key`,
-            summary: `Version ${escapeHtml(version)} of ${pluginLink(pluginId, name)} was published.`,
+            subject: `"${name}" ${version} ${hidden ? 'uploaded' : 'published'} with an API key`,
+            summary: `Version ${escapeHtml(version)} of ${pluginLink(pluginId, name)} was ${hidden ? `uploaded. ${hidden}` : 'published.'}`,
           }
         : { subject: `"${name}" updated with an API key`, summary: `The details of ${pluginLink(pluginId, name)} were updated.` },
     );
@@ -1345,7 +1364,7 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
     }
 
     const pluginId = scan.plugin_id;
-    const [plugin] = await Plugin.get([Plugin.ID, Plugin.NAME, Plugin.USER_ID, Plugin.VERSION], [Plugin.ID, pluginId]);
+    const [plugin] = await Plugin.get([Plugin.ID, Plugin.NAME, Plugin.USER_ID, Plugin.VERSION, Plugin.STATUS], [Plugin.ID, pluginId]);
     if (!plugin) {
       res.status(404).send({ error: 'Plugin not found' });
       return;
@@ -1436,8 +1455,11 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
       return;
     }
 
+    // The plugin itself may have been rejected since the update was uploaded. That is a decision of its own.
+    const hidden = action === 'approve' ? await hiddenReason(pluginId, plugin.status) : '';
+    const approved = hidden ? `was approved. ${hidden}` : 'is now live.';
     res.send({
-      message: action === 'approve' ? `Version ${scan.version} is now live.` : `Version ${scan.version} was rejected.`,
+      message: `Version ${scan.version} ${action === 'approve' ? approved : 'was rejected.'}`,
       ...(skuErrors.length && { warning: 'Google Play SKU sync had errors', skuErrors }),
     });
 
@@ -1445,7 +1467,7 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
       subject: action === 'approve' ? 'Plugin update approved' : 'Plugin update rejected',
       html:
         action === 'approve'
-          ? `Version ${escapeHtml(scan.version)} of <a href='https://acode.app/plugin/${pluginId}'><strong>${escapeHtml(plugin.name)}</strong></a> was approved and is now available.`
+          ? `Version ${escapeHtml(scan.version)} of <a href='https://acode.app/plugin/${pluginId}'><strong>${escapeHtml(plugin.name)}</strong></a> was approved${hidden ? `. ${hidden}` : ' and is now available.'}`
           : `Version ${escapeHtml(scan.version)} of <a href='https://acode.app/plugin/${pluginId}'><strong>${escapeHtml(plugin.name)}</strong></a> was rejected after review.${
               reason ? `<br><em><strong>Reason</strong> ${escapeHtml(reason)}</em>` : ''
             }`,
@@ -1458,7 +1480,7 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
 
 router.patch('/', async (req, res) => {
   try {
-    const { id, status, reason } = req.body;
+    const { id, status, reason, shown } = req.body;
     const user = await getWebLoggedInUser(req);
 
     if (!user?.isAdmin) {
@@ -1470,23 +1492,38 @@ router.patch('/', async (req, res) => {
       res.status(400).send({ error: 'Missing required fields' });
       return;
     }
+    if (!['approve', 'reject'].includes(status)) {
+      res.status(400).send({ error: 'Status must be approve or reject' });
+      return;
+    }
 
-    const statusCode = status === 'approve' ? Plugin.STATUS_APPROVED : Plugin.STATUS_REJECTED;
-    await Plugin.update([Plugin.STATUS, statusCode], [Plugin.ID, id]);
+    if (status === 'approve') {
+      const refusal = await approvePlugin(id, shown);
+      if (refusal) {
+        res.status(refusal.status).send({ error: refusal.error });
+        return;
+      }
+    } else {
+      const refusal = hidePlugin(id, Plugin.STATUS_REJECTED, shown, reason);
+      if (refusal) {
+        res.status(refusal.status).send({ error: refusal.error });
+        return;
+      }
+    }
     res.send({ message: 'Plugin updated successfully' });
 
     try {
       const [{ user_id: userId, name: pluginName, id: pluginID }] = await Plugin.get([Plugin.USER_ID, Plugin.ID, Plugin.NAME], [Plugin.ID, id]);
       const [{ email, name }] = await User.get([User.EMAIL, User.NAME], [User.ID, userId]);
       const subject = status === 'approve' ? 'Plugin Approved' : 'Plugin Rejected';
-      let message = `Your <a href='https://acode.app/plugin/${pluginID}'><strong>${pluginName}</strong></a> plugin for Acode editor`;
+      let message = `Your ${pluginLink(pluginID, pluginName)} plugin for Acode editor`;
 
       if (status === 'approve') {
         message += ' has been approved, and is now available on the plugin store.';
       } else {
         message += ' has been rejected.';
         if (reason) {
-          message += `<br><em><strong>Reason</strong> ${reason}</em>`;
+          message += `<br><em><strong>Reason</strong> ${escapeHtml(reason)}</em>`;
         }
       }
 
@@ -2037,6 +2074,93 @@ function withPluginLock(pluginId, task) {
   });
 }
 
+/**
+ * Makes a plugin public, but only as the admin has seen it. It refuses if the plugin has another version or status by now,
+ * or was deleted for good and submitted again. So nobody can swap the code before an approval, and an outdated page can't
+ * undo a rejection or a deletion.
+ *
+ * The zip changes only under the plugin lock and together with the version, so this needs the lock too. It doesn't wait for
+ * it: a scan can take a minute, and after an upload the approval would be refused anyway.
+ * @param {string} pluginId
+ * @param {{ version: string, status_text: string, created_at: string }} shown the plugin as the page of the admin got it
+ * @returns {Promise<{ status: number, error: string } | null>} why it was refused, or null once it is approved
+ */
+async function approvePlugin(pluginId, shown) {
+  const compared = [Plugin.VERSION, Plugin.STATUS_TEXT, Plugin.CREATED_AT];
+  // Not a list of ids either: where clauses take them, so one plugin would be compared and all of them approved.
+  if (typeof pluginId !== 'string' || compared.some((column) => shown?.[column] === undefined)) {
+    return { status: 400, error: 'This page is outdated. Reload it and try again.' };
+  }
+
+  let refusal = { status: 409, error: 'This plugin is being updated or scanned right now. Reload the page in a minute and try again.' };
+  await pluginLock.ifFree(pluginId, async (lock) => {
+    // Unlike in `withPluginLock`, an error ends this: the zip of an interrupted upload may still be in place.
+    await reconcilePlugin(pluginId);
+    const [current] = await Plugin.get([Plugin.STATUS, ...compared], [Plugin.ID, pluginId]);
+    if (!current) {
+      refusal = { status: 404, error: 'Plugin not found' };
+      return;
+    }
+    lock.renew();
+    // Rejecting and deleting need no lock, so the write itself checks once more that the status is still the same.
+    const approved =
+      compared.every((column) => current[column] === shown[column]) &&
+      db
+        .prepare('UPDATE plugin SET status = ?, status_change_message = NULL WHERE id = ? AND status = ?')
+        .run(Plugin.STATUS_APPROVED, pluginId, current.status).changes;
+    refusal = approved
+      ? null
+      : {
+          status: 409,
+          error: `This plugin has changed since you opened the page. It is at version ${current.version} and ${current.status_text} now. Reload the page and review it again.`,
+        };
+  });
+  return refusal;
+}
+
+/**
+ * Rejects or deletes a plugin, or makes it pending. It takes no lock, so that a plugin can be hidden at once, whatever has
+ * changed since the page was opened. Only a deletion that the page didn't show stays, or the plugin would come back.
+ * @param {string} pluginId
+ * @param {number} status
+ * @param {{ status_text: string }} [shown] the plugin as the page of the admin got it
+ * @param {string} [reason] shown to the owner on the profile, as long as the plugin is rejected. Without one, an older reason goes.
+ * @returns {{ status: number, error: string } | null} why it was refused, or null once it is done
+ */
+function hidePlugin(pluginId, status, shown, reason) {
+  const { changes } = db
+    .prepare('UPDATE plugin SET status = ?, status_change_message = ? WHERE id = ? AND (status != ? OR ?)')
+    .run(status, reason || null, pluginId, Plugin.STATUS_DELETED, Number(shown?.status_text === 'deleted'));
+  return changes ? null : { status: 409, error: 'This plugin was deleted since you opened the page. Reload the page.' };
+}
+
+/**
+ * Why users can't see the plugin, or an empty string if it is public. Call it right before answering, because an admin
+ * or the owner can hide a plugin at any time, also while its update is scanned.
+ * @param {string} pluginId
+ * @param {number} status the last known one, for the case that it can't be read: what was saved must not be reported as failed
+ * @returns {Promise<string>}
+ */
+async function hiddenReason(pluginId, status) {
+  let current = status;
+  try {
+    const [plugin] = await Plugin.get([Plugin.STATUS], [Plugin.ID, pluginId]);
+    current = plugin?.status;
+  } catch (error) {
+    console.error(`Saved an update of ${pluginId} but could not read its status:`, error);
+  }
+  switch (current) {
+    case Plugin.STATUS_APPROVED:
+      return '';
+    case Plugin.STATUS_PENDING:
+      return 'The plugin is not public yet and will go live once an admin approves it.';
+    case Plugin.STATUS_REJECTED:
+      return 'The plugin was rejected in a review and stays hidden until an admin approves it.';
+    default:
+      return 'The plugin was deleted, so it is not public.';
+  }
+}
+
 const livePath = (id) => fileInDir(PLUGINS_DIR, `${id}.zip`);
 const liveIconPath = (id) => fileInDir(ICONS_DIR, `${id}.png`);
 // Keyed by the zip's hash so a newer upload can never replace the bytes an admin is reviewing.
@@ -2082,13 +2206,7 @@ async function scanPublishedUpdate({ lock, row, user, version, name, updates, zi
     };
 
     lock.renew();
-    // Whatever happens, older pending updates are replaced by this upload.
-    for (const superseded of supersedePendingScans(db, pluginId)) {
-      if (superseded.zip_sha256) {
-        await discardStaged({ zip: stagedZipPath(pluginId, superseded.zip_sha256), icon: stagedIconPath(pluginId, superseded.zip_sha256) });
-      }
-    }
-
+    await discardHeldUpdates(pluginId);
     if (decision.hold) {
       const hash = sha256(zipBuffer);
       await fs.promises.rename(uploadPath, stagedZipPath(pluginId, hash));
@@ -2101,6 +2219,13 @@ async function scanPublishedUpdate({ lock, row, user, version, name, updates, zi
     return { held: false, decision, skuErrors };
   } finally {
     await fs.promises.rm(uploadPath, { force: true });
+  }
+}
+
+/** An upload replaces the older updates that still wait for a review, whatever becomes of it. Call it under the plugin's lock. */
+async function discardHeldUpdates(pluginId) {
+  for (const { zip_sha256: hash } of supersedePendingScans(db, pluginId)) {
+    if (hash) await discardStaged({ zip: stagedZipPath(pluginId, hash), icon: stagedIconPath(pluginId, hash) });
   }
 }
 
@@ -2893,6 +3018,8 @@ function isVersionGreater(newV, oldV) {
 
 module.exports = router;
 module.exports.registerSKU = registerSKU;
+module.exports.approvePlugin = approvePlugin;
+module.exports.hidePlugin = hidePlugin;
 module.exports.reconcilePublishingScans = reconcilePublishingScans;
 module.exports.sweepStagedFiles = sweepStagedFiles;
 module.exports.isValidPrice = isValidPrice;

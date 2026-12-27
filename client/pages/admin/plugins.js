@@ -30,6 +30,7 @@ export default function Plugins({ signal }) {
   let statusFilter = '';
   let sort = '';
   let insights;
+  let rows = [];
   const statusRef = Ref();
   const listRef = Ref();
   const cards = createBoard({ signal, skeleton: BOARDS.plugins });
@@ -165,6 +166,7 @@ export default function Plugins({ signal }) {
         return true;
       }
 
+      rows = plugins;
       tblBody.el.innerHTML = '';
       tblBody.el.append(
         ...plugins.map((p) => (
@@ -195,13 +197,7 @@ export default function Plugins({ signal }) {
               </a>
             </td>
             <td>
-              <Badge
-                {...(STATUSES[p.status] || { text: p.status_text })}
-                menu={true}
-                data-action='update-status'
-                data-plugin-id={p.id}
-                data-status={p.status}
-              />
+              <Badge {...(STATUSES[p.status] || { text: p.status_text })} menu={true} data-action='update-status' data-plugin-id={p.id} />
               {p.status === 1 && (
                 <IconButton
                   className='feature-toggle'
@@ -281,22 +277,24 @@ export default function Plugins({ signal }) {
 
     if (action === 'update-status') {
       e.stopPropagation();
-      const currentStatus = target.dataset.status;
+      // Read now, because a refresh can replace the rows while the dialog is open.
+      const { name, version, status, status_text, created_at } = rows.find(({ id }) => id === pluginId);
       try {
-        const statusValue = await select('Change Status', ['Pending', 'Approved', 'Rejected', 'Deleted']);
+        const statusValue = await select(`Status of ${name} v${version}`, ['Pending', 'Approved', 'Rejected', 'Deleted']);
         if (!statusValue) return;
         const statusMap = { Pending: 0, Approved: 1, Rejected: 2, Deleted: 3 };
         const newStatus = statusMap[statusValue];
-        if (String(newStatus) === currentStatus) return;
+        if (newStatus === status) return;
 
         const res = await fetch('/api/admin/plugin', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: pluginId, status: newStatus }),
+          body: JSON.stringify({ id: pluginId, status: newStatus, shown: { version, status_text, created_at } }),
         });
         const data = await res.json();
+        // Also after a refusal, because then the row is outdated, such as after an update was approved in another tab.
+        fetchPlugins(currentPage.value, true);
         if (data.error) throw new Error(data.error);
-        fetchPlugins(currentPage.value);
         loadInsights();
       } catch (err) {
         alert('ERROR', err.message || err);
