@@ -50,7 +50,11 @@ function applyChanges(document, changes) {
   for (const section of SECTIONS) {
     const values = new Map(Object.entries(document?.[section] ?? {}));
     if (Object.hasOwn(changes, section)) applySection(section, values, changes[section]);
-    if (values.size > LIMITS.keys) throw new SettingsError(413, `Only ${LIMITS.keys} entries can be synced per section.`);
+    if (values.size > LIMITS.keys) {
+      // The last one is always new, because only new settings are added at the end.
+      const key = `${section}.${[...values.keys()].at(-1)}`;
+      throw new SettingsError(413, `Only ${LIMITS.keys} entries can be synced per section.`, key);
+    }
     result[section] = Object.fromEntries(values);
   }
   return result;

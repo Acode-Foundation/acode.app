@@ -354,6 +354,15 @@ describe('validation', () => {
     expect(body.error).not.toContain('file:');
   });
 
+  it('names a new setting, not a stored one, when there are too many', async () => {
+    const stored = Object.fromEntries(Array.from({ length: LIMITS.keys }, (_, index) => [`key${index}`, 1]));
+    const { revision } = (await save(0, stored)).body;
+    const { status, body } = await save(revision, { key0: 2, added: 1 });
+    expect({ status, key: body.key }).toEqual({ status: 413, key: 'settings.added' });
+    // So the app can sync the rest.
+    expect((await save(revision, { key0: 2 })).status).toBe(200);
+  });
+
   it('refuses documents that are only small when compressed', async () => {
     expect((await save(0, { a: 'a'.repeat(LIMITS.bytes - 100) })).status).toBe(200);
     const { revision } = (await request('GET')).body;
