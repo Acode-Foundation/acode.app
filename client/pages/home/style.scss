@@ -1417,15 +1417,6 @@
         @media screen and (min-width: 521px) {
           grid-row: span 2;
         }
-
-        // A higher card would stretch the thin ones beside it. The sponsors page shows all of the text.
-        .sponsor-name,
-        .sponsor-tagline {
-          display: -webkit-box;
-          overflow: hidden;
-          -webkit-box-orient: vertical;
-          -webkit-line-clamp: 2;
-        }
       }
 
       &.sponsor-card-expired {
@@ -1572,6 +1563,15 @@
           margin-top: 2px;
           word-break: break-word;
         }
+      }
+
+      // A higher card would stretch the thin ones beside it. The sponsors page shows all of the text.
+      // After the styles of the name, whose `display` would turn this off.
+      &:has(.sponsor-avatar) :is(.sponsor-name, .sponsor-tagline) {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
       }
     }
   }
