@@ -7,6 +7,7 @@
  * @typedef {object} BoardShape
  * @property {number} [cards] Cards with a number
  * @property {boolean} [note] Whether these cards have a line below their number
+ * @property {boolean} [text] Whether the charts and lists have a line below their title
  * @property {number} [charts] Wide panels with a chart
  * @property {number} [chartPanels] Panels with a small chart
  * @property {number | number[]} [panels] Panels with a list, or the rows of each
@@ -14,7 +15,15 @@
 
 /** The boards that load, from top to bottom. The page skeleton and the page itself use the same ones. */
 export const BOARDS = {
-  dashboard: [{ cards: 6 }, { charts: 2 }, { cards: 12 }, { charts: 2 }, { panels: [8, 8, 10] }, { chartPanels: 1 }, { panels: [4, 3, 3, 6, 6, 5] }],
+  dashboard: [
+    { cards: 6 },
+    { charts: 2, text: true },
+    { cards: 12 },
+    { charts: 2, text: true },
+    { panels: [8, 8, 10], text: true },
+    { chartPanels: 1, text: true },
+    { panels: [4, 3, 3, 6, 6, 5], text: true },
+  ],
   traffic: [{ cards: 6 }, { chartPanels: 5 }, { panels: 1 }],
   payments: { cards: 6 },
   holds: { cards: 3, note: false },
@@ -23,7 +32,7 @@ export const BOARDS = {
   plugins: { cards: 8 },
   updates: { cards: 3, note: false },
   modes: { cards: 4 },
-  users: [{ cards: 6 }, { charts: 1 }],
+  users: [{ cards: 6 }, { charts: 1, text: true }],
   verification: { cards: 4, note: false },
   settings: { cards: 4 },
   profile: [{ cards: 4 }, { charts: 2 }, { panels: [10, 10] }],
@@ -33,11 +42,11 @@ export const BOARDS = {
 export function skeletonItems(shapes) {
   const items = [shapes]
     .flat()
-    .flatMap(({ cards = 0, note = true, charts = 0, chartPanels = 0, panels = 0 }) => [
+    .flatMap(({ cards = 0, note = true, charts = 0, chartPanels = 0, panels = 0, text = false }) => [
       ...repeat(cards, () => card(note)),
-      ...repeat(charts, () => chart('panel board-wide')),
-      ...repeat(chartPanels, () => chart('panel')),
-      ...(Array.isArray(panels) ? panels : repeat(panels, () => 6)).map((rows) => shape('panel', heading(), list(rows))),
+      ...repeat(charts, () => chart('panel board-wide', text)),
+      ...repeat(chartPanels, () => chart('panel', text)),
+      ...(Array.isArray(panels) ? panels : repeat(panels, () => 6)).map((rows) => shape('panel', heading(text), list(rows))),
     ]);
   items[0]?.prepend(loadingText());
   return items;
@@ -49,8 +58,18 @@ const card = (note) =>
     group('span', 'card-header', skeletonText('Total users', 'title'), element('span', 'card-icon')),
     group('span', 'content card-values', skeletonText('4.4K', 'primary-value'), ...(note ? [skeletonText('36 today', 'secondary-currency')] : [])),
   );
-const chart = (className) => shape(className, heading(), group('div', 'chart-container', element('span', 'skeleton-chart')));
-const heading = () => group('div', 'panel-heading', group('h3', '', skeletonText('Downloads per day')));
+const chart = (className, text) => shape(className, heading(text), group('div', 'chart-container', element('span', 'skeleton-chart')));
+const heading = (text) =>
+  group(
+    'div',
+    'panel-heading',
+    group(
+      'div',
+      '',
+      group('h3', '', skeletonText('Downloads per day')),
+      ...(text ? [group('p', '', skeletonText('Plugins of all developers'))] : []),
+    ),
+  );
 const list = (rows) =>
   group(
     'ul',

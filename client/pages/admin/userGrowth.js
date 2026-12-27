@@ -31,6 +31,7 @@ export default function createUserGrowth({ board, days, tab }) {
   );
   return (latest) => {
     growth = latest;
-    return { id, wide: true, chart: { title: 'User growth', tab, controls, config: (view) => growthConfig(growth, metric, { days, view }) } };
+    const config = (view) => growthConfig(growth, metric, { days, view });
+    return { id, wide: true, chart: { title: 'User growth', text: 'People who created an Acode account', tab, controls, config } };
   };
 }
