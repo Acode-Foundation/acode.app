@@ -683,9 +683,11 @@
     }
   }
 
-  // Its columns come from masonry.js.
+  // Equal cards. With `auto-fill`, they keep their width when a search leaves only a few.
   .manage-grid {
-    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+    gap: var(--ui-gap);
 
     &:empty {
       display: none;
