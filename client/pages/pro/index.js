@@ -49,6 +49,7 @@ export default async function Pro({ redirect }) {
           <Benefit icon='advertisement' text='No ads, permanently' />
           <Benefit icon='palette' text={`${themes.length} more app themes, plus your own custom theme`} />
           <Benefit icon='star' text='The Acode Pro app icon, and all other icons without ads' />
+          <Benefit icon='published_with_changes' text='Settings and key bindings backed up to your Acode account' />
           <Benefit icon='verified' text='A Pro badge on your profile' />
           <Benefit icon='favorite' text='Support the open source Acode project' />
         </ul>

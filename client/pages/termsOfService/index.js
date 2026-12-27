@@ -37,8 +37,8 @@ export default function TermsOfService() {
       </p>
       <h3>Acode Pro</h3>
       <p>
-        Acode Pro is a one-time purchase that unlocks an ad-free experience and exclusive themes. Acode Pro payments are processed through{' '}
-        <strong>Razorpay</strong>. The price of Acode Pro is set by Foxbiz Software Pvt. Ltd. and may be updated from time to time. The price
+        Acode Pro is a one-time purchase that unlocks an ad-free experience, exclusive themes and settings sync. Acode Pro payments are processed
+        through <strong>Razorpay</strong>. The price of Acode Pro is set by Foxbiz Software Pvt. Ltd. and may be updated from time to time. The price
         displayed at the time of purchase is the amount you will be charged.
       </p>
       <h3>Refunds</h3>
