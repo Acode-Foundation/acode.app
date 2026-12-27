@@ -79,7 +79,8 @@ function checkKey(section, key) {
   if (typeof key !== 'string') throw new SettingsError(400, 'Names of settings must be text.');
   // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the ones to refuse
   if (!key || key.length > LIMITS.keyLength || key === FORBIDDEN_KEY || /[\u0000-\u001f\u007f]/.test(key)) {
-    throw new SettingsError(400, 'Invalid name of a setting.', `${section}.${key.slice(0, LIMITS.keyLength)}`);
+    // The whole name, however long, so that the app finds the setting it has to leave out.
+    throw new SettingsError(400, 'Invalid name of a setting.', `${section}.${key}`);
   }
 }
 
@@ -94,22 +95,25 @@ function checkValue(value, key, depth = 1) {
 
 /**
  * @param {string} json the whole document
- * @param {object} document
+ * @param {object} changes that led to it, already applied
  */
-function checkSize(json, document) {
-  if (Buffer.byteLength(json) > LIMITS.bytes) throw tooLarge(document);
+function checkSize(json, changes) {
+  if (Buffer.byteLength(json) > LIMITS.bytes) throw tooLarge(changes);
 }
 
 /** For content that is small enough as JSON, but not once it is compressed. */
-function checkStoredSize(content, document) {
-  if (content.length > LIMITS.storedBytes) throw tooLarge(document);
+function checkStoredSize(content, changes) {
+  if (content.length > LIMITS.storedBytes) throw tooLarge(changes);
 }
 
-/** Names the largest setting, which is most likely the one to leave out. */
-function tooLarge(document) {
+/**
+ * Names the largest setting that was sent, which is most likely the one to leave out. Never one that is only stored:
+ * the app can't leave that out, so it would send the same changes again.
+ */
+function tooLarge(changes) {
   let largest = { size: -1 };
   for (const section of SECTIONS) {
-    for (const [key, value] of Object.entries(document[section])) {
+    for (const [key, value] of Object.entries(changes[section]?.set ?? {})) {
       const size = JSON.stringify(value).length;
       if (size > largest.size) largest = { size, key: `${section}.${key}` };
     }

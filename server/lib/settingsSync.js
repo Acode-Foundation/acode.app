@@ -31,9 +31,9 @@ function write(userId, baseRevision, changes) {
   const json = JSON.stringify(next);
   if (current.data && json === JSON.stringify(current.data)) return { revision: current.revision };
 
-  checkSize(json, next);
+  checkSize(json, changes);
   const encoded = encode(json);
-  checkStoredSize(encoded.content, next);
+  checkStoredSize(encoded.content, changes);
 
   const revision = UserSettings.replace(userId, stored, encoded);
   return revision === null ? { conflict: true, ...read(userId) } : { revision };

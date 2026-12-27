@@ -336,6 +336,24 @@ describe('validation', () => {
     expect(body.error).not.toContain('my.files');
   });
 
+  it.each([
+    ['as JSON', 'a'.repeat(200_000), 'b'.repeat(70_000)],
+    ['once compressed', crypto.randomBytes(20_000).toString('base64'), crypto.randomBytes(15_000).toString('base64')],
+  ])('names a setting that was sent, not a larger stored one, when both are too large %s', async (_label, stored, added) => {
+    const { revision } = (await save(0, { stored })).body;
+    const { status, body } = await save(revision, { tabSize: 4, added });
+    expect({ status, key: body.key }).toEqual({ status: 413, key: 'settings.added' });
+    // So the app can sync the rest.
+    expect((await save(revision, { tabSize: 4 })).status).toBe(200);
+  });
+
+  it('gives the whole name of a setting it refuses, so that the app can leave it out', async () => {
+    const name = `file:///${'a'.repeat(LIMITS.keyLength)}`;
+    const { status, body } = await save(0, { [name]: 1 });
+    expect({ status, key: body.key }).toEqual({ status: 400, key: `settings.${name}` });
+    expect(body.error).not.toContain('file:');
+  });
+
   it('refuses documents that are only small when compressed', async () => {
     expect((await save(0, { a: 'a'.repeat(LIMITS.bytes - 100) })).status).toBe(200);
     const { revision } = (await request('GET')).body;

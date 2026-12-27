@@ -55,7 +55,7 @@ An account has one app session, so signing in on another device signs the first 
    - **Don't keep**: apply the received settings.
 5. On `412`, stop syncing: another account signed in.
 6. `data: null` for a known base means that the copy was deleted on another device: stop syncing instead of uploading it again.
-7. On `413`, show the setting named by `key`. Everything saved before stays.
+7. On `413`, show the setting named by `key`, the largest one that was sent, and sync the others without it. Everything saved before stays.
 8. To go back to an earlier version, load it, apply it locally and let step 3 send the difference. After "Keep" in step 4, the replaced settings are usually there too, unless another version was kept in the 10 minutes before them. After "Don't keep", the settings of this device are not, because they were never sent.
 
 ## Limits
