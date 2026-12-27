@@ -124,4 +124,6 @@ module.exports = {
   pluginTransferLimiter: limiter(10, 15),
   // Scan history reads several plugin_scan rows (with full reports for admins).
   pluginScanReadLimiter: limiter(300, 15),
+  // The app checks at start and collects changes for a few seconds before it sends them.
+  settingsSyncLimiter: limiter(120, 15),
 };

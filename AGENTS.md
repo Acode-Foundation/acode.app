@@ -103,13 +103,16 @@ All under /api prefix:
 - /api/promotions — active promotions; `POST /api/promotions/impressions` (`{ id }`) counts one shown on screen
 - /api/sponsor(s) — sponsor management
 - /api/razorpay — payment processing. `create-sponsor-order` and `verify-sponsor` work without an account (see Sponsorships of guests)
+- /api/settings-sync — settings and key bindings of Pro users, only for app sessions (`docs/settings-sync.md`)
 
 Other routes: /oauth/* (OAuth callbacks), /schema/:type/v:version.json (JSON schemas), /plugin/:id (server-rendered plugin page), /plugin-icon/:id (plugin icon PNG)
 
 `/.well-known/assetlinks.json` always associates `acode.app` with `com.foxdebug.acodefree`. The paid package (`com.foxdebug.acode`) is included only when `ACODE_PAID_APP_LINKS_ENABLED=true`. Keep this unset while rolling out the Android HTTP(S) routing fix: older paid releases claim every site path and reject web URLs as files, and Digital Asset Links cannot select by app version. Enabling the flag is an explicit rollout decision with remaining old-client impact; deploying this server change alone must not activate the paid association. Keep each package's Play App Signing SHA-256 fingerprint from Play Console; the two apps have different certificates.
 
 ## Database Tables (SQLite)
-user, plugin, plugin_scan, plugin_transfer, plugin_transfer_request, plugin_transfer_refusal, comment, login, otp, payment, payment_method, purchase_order, download, sponsor, user_earnings, app_config, promotion, promotion_click_day, promotion_view_day, work_lock, promotion_request_day
+user, plugin, plugin_scan, plugin_transfer, plugin_transfer_request, plugin_transfer_refusal, comment, login, otp, payment, payment_method, purchase_order, download, sponsor, user_earnings, app_config, promotion, promotion_click_day, promotion_view_day, work_lock, promotion_request_day, user_settings, user_settings_history
+
+Synced settings are compressed with the defaults in `server/settingsDictionaries/<n>.json` as the dictionary. Never change or remove such a file, because stored rows need it: add the next number instead (`server/lib/settingsCodec.js`). The server must not depend on which settings exist, and errors must not contain names or values of settings, since reasons are kept in the failure log. `main.js` mounts this route itself, before the body parsers, because it checks the account before it reads a body.
 
 Promotion analytics are daily totals per origin, device and OS, with no user data. `promotion_click_day` counts `/p/:id` redirects. `promotion_request_day` counts `GET /api/promotions` requests once for all promotions, because every request returns the whole list; the `requests` column of `promotion_view_day` is no longer written. `promotion_view_day` counts `impressions` (reported by the website banner and by the app when a promotion scrolls into view in Settings). App versions before impression reporting still add requests and clicks. The iOS app's proxy sends Android's origin, so the app adds `?source=app_acode`; older versions are recognized by user agent (`promotionSource`).
 

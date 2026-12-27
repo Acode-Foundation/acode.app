@@ -80,16 +80,9 @@ async function getWebLoggedInUser(req) {
 }
 
 function getToken(req) {
-  let { token } = req.cookies;
-
-  if (!token) {
-    token = req.headers['x-auth-token'];
-
-    if (!token) {
-      return null;
-    }
-  }
-  return token;
+  const token = req.cookies.token || req.headers['x-auth-token'];
+  // cookie-parser turns a cookie that starts with `j:` into any JSON value, which a query would take as a list or fail on.
+  return typeof token === 'string' && token ? token : null;
 }
 
 function getPluginSKU(id) {

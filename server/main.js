@@ -28,6 +28,7 @@ const { TOPICS } = require('./lib/adminTopics');
 const { createAdminLive } = require('./lib/adminLive');
 const apis = require('./routes/apis');
 const oauth = require('./apis/oauth');
+const settingsSync = require('./apis/settingsSync');
 const aiOAuthCallback = require('./lib/aiOAuthCallback');
 const setAuth = require('./lib/gapis');
 const migrationRunner = require('./lib/migrationRunner');
@@ -180,6 +181,8 @@ async function main() {
   });
 
   app.use(cookieParser());
+  // Before the body parsers, because it checks the account first and has a much lower limit.
+  app.use('/api/settings-sync', settingsSync);
   app.get(['/', '/index.html'], storeRedirect);
   app.get('/docs/run-python', (_req, res) => res.redirect(301, 'https://docs.acode.app/tutorials/python-language-server'));
   app.get(['/login', '/register'], redirectSignedIn);
