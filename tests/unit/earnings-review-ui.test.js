@@ -4,6 +4,8 @@ import vm from 'node:vm';
 import { transformAsync } from '@babel/core';
 import { JSDOM } from 'jsdom';
 import moment from 'moment';
+import * as pluginIcon from '../../client/lib/pluginIcon';
+import * as relativeTime from '../../client/lib/relativeTime';
 import * as paymentMethods from '../../shared/paymentMethods';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -56,6 +58,8 @@ function mount(fetch) {
     },
     'chart.js/auto': Chart,
     'lib/efficiency': { reducedMotion: () => false, scrollBehavior: () => 'smooth' },
+    'lib/pluginIcon': pluginIcon,
+    'lib/relativeTime': relativeTime,
     'lib/theme': { themeColor: (name) => name, onThemeChange() {} },
   };
   function evaluate(code) {

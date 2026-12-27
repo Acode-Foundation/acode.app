@@ -1,5 +1,4 @@
 import 'html-tag-js/dist/polyfill';
-import 'core-js';
 
 import './main.scss';
 import './common.scss';
@@ -16,6 +15,9 @@ import { applyRouteMetadata } from 'lib/pageMetadata';
 import Router from 'lib/Router';
 import { setupTheme } from 'lib/theme';
 import View, { addProButton, updateAccountButton } from './main.view';
+
+/** When the page was last reloaded because its files were gone. */
+const RELOAD_KEY = 'chunk-reload';
 
 document.addEventListener('DOMContentLoaded', () => {
   showLoading();
@@ -149,6 +151,8 @@ document.addEventListener('DOMContentLoaded', () => {
       hideLoading();
     } catch (error) {
       if (window.location.pathname !== path) return;
+      if (!detail && (await reloadForNewVersion(error))) return;
+      if (window.location.pathname !== path) return;
       hideLoading();
       if (detail?.isConnected) {
         if (detail.parentNode !== main) main.content = detail;
@@ -166,6 +170,28 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       detail?.querySelector('.plugin-preview-body')?.removeAttribute('hidden');
     }
+  }
+
+  /**
+   * After a deploy, a tab that was open for longer than the old files are kept (dev/buildOutput.cjs) can't load other pages.
+   * The page before is gone already, so a reload loses nothing. Only once a minute, in case the file is really missing.
+   * @returns {Promise<boolean>} Whether the page is reloaded
+   */
+  async function reloadForNewVersion(error) {
+    if (error?.name !== 'ChunkLoadError' || !error.request) return false;
+    const path = window.location.pathname;
+    try {
+      // Without a storage it could go on forever.
+      if (Date.now() - Number(sessionStorage.getItem(RELOAD_KEY)) < 60 * 1000) return false;
+      // The error is the same when the connection failed, and then a reload would leave the site for an error of the browser.
+      const { status } = await fetch(error.request, { method: 'HEAD', cache: 'no-store' });
+      if (status !== 404 || window.location.pathname !== path) return false;
+      sessionStorage.setItem(RELOAD_KEY, Date.now());
+    } catch {
+      return false;
+    }
+    window.location.reload();
+    return true;
   }
 
   async function logout() {

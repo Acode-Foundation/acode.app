@@ -35,6 +35,17 @@ it('needs many slow frames, not one', () => {
   expect(isSlow(new Array(60).fill(35))).toBe(false);
 });
 
+it('notices frames that are skipped between others, but not a screen with fewer frames', () => {
+  const repeat = (times, length = 90) => Array.from({ length }, (_, index) => times[index % times.length]);
+  expect(isSlow(repeat([16.7, 33.3]))).toBe(true);
+  expect(isSlow(repeat([16.7, 33.3, 33.3]))).toBe(true);
+  expect(isSlow(repeat([8.3, 8.3, 33.3]))).toBe(true);
+  // One of five, energy saving, and a screen that changes between 120 and 60 Hz.
+  expect(isSlow(repeat([16.7, 16.7, 16.7, 16.7, 33.3]))).toBe(false);
+  expect(isSlow(repeat([33.3]))).toBe(false);
+  expect(isSlow(repeat([8.3, 16.7]))).toBe(false);
+});
+
 it('bends only the rim, towards the middle', () => {
   expect(bend(0, 0, 100, 30, 20, 10)).toEqual([0, 0]);
   const [x, y] = bend(99.5, 0, 100, 30, 20, 10);

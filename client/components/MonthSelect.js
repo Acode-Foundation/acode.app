@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { MONTHS } from 'lib/relativeTime';
 
 /**
  * Component for selecting month
@@ -8,10 +8,10 @@ import moment from 'moment';
  * @returns {HTMLSelectElement}
  */
 export default function MonthSelect({ onChange, ref }) {
-  const currentMonth = moment().month();
+  const currentMonth = new Date().getMonth();
   return (
     <select ref={ref} attr-name='month' onchange={onChange} title='Month'>
-      {moment.months().map((month, i) => (
+      {MONTHS.map((month, i) => (
         <option selected={currentMonth === i} value={i}>
           {month}
         </option>

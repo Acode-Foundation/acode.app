@@ -24,6 +24,11 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
   let selectedCategory = '';
   let currentSearch = '';
   let searchTimeout;
+  /** Answers of closed questions, which are rendered while the page is idle: all at once they keep phones busy. */
+  let waiting = [];
+  let filling = false;
+  /** The question that the page is opened for. Open from the start, so that its answer is there when the page scrolls to it. */
+  let openedFaq = null;
 
   const single = qHash && !isUpdate && !fromIOS;
   let partialList = false;
@@ -105,6 +110,7 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
   document.addEventListener('keydown', onKeydown);
   const offNavigate = () => {
     document.removeEventListener('keydown', onKeydown);
+    waiting = [];
     Router.off('navigate', offNavigate);
   };
   Router.on('navigate', offNavigate);
@@ -114,15 +120,10 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
   }
 
   const faqForm = isAdmin ? await FAQForm() : null;
+  openedFaq = linkedFaq;
   render();
-  if (linkedFaq) {
-    setTimeout(() => {
-      const item = list.querySelector(`#faqs-${qHash}`);
-      if (!item) return;
-      item.open = true;
-      item.scrollIntoView({ block: 'start' });
-    }, 100);
-  }
+  openedFaq = null;
+  if (linkedFaq) setTimeout(() => list.querySelector(`#faqs-${qHash}`)?.scrollIntoView({ block: 'start' }), 100);
 
   return (
     <section id='faqs'>
@@ -185,7 +186,21 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
     return platformOk && (!currentSearch || `${faq.q}\n${faq.a}`.toLowerCase().includes(currentSearch));
   }
 
+  function fillLater(fill) {
+    waiting.push(fill);
+    if (!filling) whenIdle(fillWaiting);
+    filling = true;
+  }
+
+  function fillWaiting() {
+    const end = Date.now() + 8;
+    while (waiting.length && Date.now() < end) waiting.shift()();
+    filling = waiting.length > 0;
+    if (filling) whenIdle(fillWaiting);
+  }
+
   function render() {
+    waiting = [];
     const visible = categories.map((category) => ({ ...category, faqs: category.faqs.filter(matches) }));
     // A search can empty the selected topic; fall back to all topics rather than showing nothing.
     if (selectedCategory && !visible.some((category) => category.id === selectedCategory && category.faqs.length)) selectedCategory = '';
@@ -235,7 +250,7 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
             {category.description && <p>{category.description}</p>}
           </div>
           {category.faqs.map((faq) => (
-            <FAQ faq={faq} category={category} open={!!currentSearch && total <= 5} />
+            <FAQ faq={faq} category={category} open={faq === openedFaq || (!!currentSearch && total <= 5)} />
           ))}
         </div>
       )),
@@ -245,8 +260,10 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
   function FAQ({ faq, category, open, detail }) {
     const id = hashString(faq.q);
     const platform = faq.platform || 'both';
-    const answer = <div className='faq-answer' innerHTML={renderAnswer(faq.a)} />;
-    handleAnchorLinks(answer);
+    const answer = <div className='faq-answer' />;
+    let filled = false;
+    if (detail || open) fill();
+    else fillLater(fill);
     return detail ? (
       <article className='faq-item'>
         <p>Platform: {platform === 'both' ? 'Android and iOS' : platformLabels[platform]}</p>
@@ -254,8 +271,8 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
         {actions()}
       </article>
     ) : (
-      <details className='faq-item' id={`faqs-${id}`} open={open}>
-        <summary>
+      <details className='faq-item' id={`faqs-${id}`} open={open} ontoggle={fill}>
+        <summary onclick={fill}>
           <h3 id={id}>{faq.q}</h3>
           <span className='icon keyboard_arrow_down' aria-hidden='true' />
         </summary>
@@ -263,6 +280,13 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
         {actions()}
       </details>
     );
+
+    function fill() {
+      if (filled) return;
+      filled = true;
+      answer.innerHTML = renderAnswer(faq.a);
+      handleAnchorLinks(answer);
+    }
 
     function actions() {
       return (
@@ -432,6 +456,11 @@ export default async function FAQs({ initialDetail, mode, oldQ, a, qHash, oldCat
       alert('Error', error.message);
     }
   }
+}
+
+function whenIdle(callback) {
+  if (window.requestIdleCallback) window.requestIdleCallback(callback, { timeout: 2000 });
+  else setTimeout(callback, 50);
 }
 
 /** FAQ answers keep GitHub-style links for plain URLs. */

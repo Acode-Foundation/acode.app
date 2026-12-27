@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { transformSync } from '@babel/core';
 import tag from 'html-tag-js';
 import * as formatNumber from '../../client/lib/formatNumber';
+import * as pluginIcon from '../../client/lib/pluginIcon';
 
 const compile = (file) =>
   transformSync(fs.readFileSync(file, 'utf8'), {
@@ -57,6 +58,7 @@ async function cards(user, extra) {
     'components/pluginStatus': () => tag('i'),
     'lib/formatNumber': formatNumber,
     'lib/helpers': { calcRating: () => '90%', getLoggedInUser: async () => user, showLoading: vi.fn(), hideLoading: vi.fn() },
+    'lib/pluginIcon': pluginIcon,
     'lib/relativeTime': { since: () => '3 months ago' },
     'lib/Router': router,
   });

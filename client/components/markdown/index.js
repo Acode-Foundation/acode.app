@@ -56,9 +56,16 @@ function highlightCode($md) {
 
   // Syntax highlighting should not hold the plugin content behind its large
   // language bundle. Keep the readable code visible while it loads.
-  import('highlight.js')
-    .then(({ default: highlighter }) => {
+  loadHighlighter([...codeBlocks])
+    .then((highlighter) => {
       for (const code of codeBlocks) highlighter.highlightElement(code);
     })
     .catch((error) => console.error('Failed to load syntax highlighting:', error));
+}
+
+/** The common languages are a tenth of all of them, so the rest is only loaded for a readme that names another one. */
+async function loadHighlighter(codeBlocks) {
+  const { default: common } = await import('highlight.js/lib/common');
+  const known = codeBlocks.every((code) => common.getLanguage(/language-([^\s]+)/.exec(code.className)?.[1] || ''));
+  return known ? common : (await import('highlight.js')).default;
 }

@@ -1,6 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+/** Lazy scripts and styles and the media they show, which webpack names after their content. */
+const HASHED = /\.[a-f0-9]{8}\.(css|chunk\.js|mp4|webp)$/;
+
+function isHashed(filename) {
+  return HASHED.test(filename);
+}
+
 function sendPublicAsset(req, res, file, next) {
   // Companions are an internal delivery detail, not standalone assets.
   if (/\.(br|gz)$/.test(file)) return res.sendStatus(404);
@@ -27,10 +34,7 @@ function sendPublicAsset(req, res, file, next) {
     }
   }
   res.type(path.extname(file));
-  res.setHeader(
-    'Cache-Control',
-    /\.[a-f0-9]{8}\.(mp4|webp)$/.test(file) ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate',
-  );
+  res.setHeader('Cache-Control', isHashed(file) ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate');
   res.sendFile(selected, { cacheControl: false }, (error) => {
     // sendFile has already supplied Content-Range. Keep the protocol response
     // instead of letting the application's generic error handler turn it into 500.
@@ -39,17 +43,25 @@ function sendPublicAsset(req, res, file, next) {
   });
 }
 
+/** The hashed files of the last production build (dev/buildOutput.cjs), because those of earlier ones are kept for a while. */
+function currentFiles(directory) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(directory, '.hashed.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 // Webpack adds content hashes to these images. Use the deployed files so the
 // preload and the responsive image resolve to the same request.
 function homePosterSrcset(directory) {
   let files;
   try {
-    files = fs.readdirSync(directory);
+    files = currentFiles(directory) || fs.readdirSync(directory);
   } catch (error) {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return '';
     throw error;
   }
-  // Production builds clean the output directory and restart the server.
   // Skip ambiguous widths rather than preloading a stale build's asset.
   return [480, 800, 1024]
     .flatMap((width) => {
@@ -59,4 +71,4 @@ function homePosterSrcset(directory) {
     .join(', ');
 }
 
-module.exports = { sendPublicAsset, homePosterSrcset };
+module.exports = { sendPublicAsset, isHashed, homePosterSrcset };
