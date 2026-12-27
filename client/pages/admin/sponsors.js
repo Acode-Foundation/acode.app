@@ -149,8 +149,11 @@ export default function Sponsors({ signal }) {
 
     if (!ref.el.childElementCount) ref.append(...skeletonRows({ columns: 10 }));
 
+    const query = filter && `&status=${filter}`;
+    pagination.start(page, query);
+
     try {
-      const res = await fetch(`/api/admin/sponsors?page=${page}&limit=${limit}${filter && `&status=${filter}`}`, { signal: requestSignal });
+      const res = await fetch(`/api/admin/sponsors?page=${page}&limit=${limit}${query}`, { signal: requestSignal });
       if (!res.ok) throw new Error('Failed to load sponsors');
       const { sponsors, pages } = await res.json();
       if (requestSignal.aborted) return false;
@@ -161,56 +164,49 @@ export default function Sponsors({ signal }) {
 
       if (pageCount === 0) {
         currentPage.value = 0;
-        ref.innerHTML = '<tr><td colspan="10" class="empty-cell">No sponsors here yet</td></tr>';
+        pagination.show(() => {
+          ref.innerHTML = '<tr><td colspan="10" class="empty-cell">No sponsors here yet</td></tr>';
+        });
         return true;
       }
 
       currentPage.value = page;
-      ref.innerHTML = '';
-      ref.append(
-        ...sponsors.map((s) => {
-          const expired = s.status === 0 && s.expires_at && new Date(s.expires_at) < new Date();
-          let status = { text: 'Pending', tone: 'warning' };
-          if (expired) {
-            status = { text: 'Expired', tone: 'bad' };
-          } else if (s.status === 0 && s.expires_at) {
-            status = { text: 'Active', tone: 'good' };
-          } else if (s.status === 1) {
-            status = { text: 'Canceled' };
-          }
-          return (
-            <tr id={`sponsor-${s.id}`}>
-              <td>{s.id}</td>
-              <td>{s.name}</td>
-              <td>{s.tier}</td>
-              <td>{s.email}</td>
-              <td>
-                <Badge {...status} />
-              </td>
-              <td className={s.reason ? '' : 'no-value'}>
-                {s.reason === 'APPLE_REFUND_OR_REVOCATION' ? 'Refunded or revoked by Apple' : s.reason || '—'}
-              </td>
-              <td>{moment(s.created_at).format('DD-MM-YY')}</td>
-              <td>{s.expires_at ? moment(s.expires_at).format('DD-MM-YY') : '—'}</td>
-              <td className='amount-cell'>{s.amount ? `${s.estimated ? '≈ ' : ''}${formatRupees(s.amount)}` : '—'}</td>
-              <td style={{ textAlign: 'center' }}>
-                <IconButton data-action='delete' data-sponsor-id={s.id} icon='delete' className='delete' label={`Delete ${s.name}`} />
-              </td>
-            </tr>
-          );
-        }),
-      );
+      const rows = sponsors.map((s) => {
+        const expired = s.status === 0 && s.expires_at && new Date(s.expires_at) < new Date();
+        let status = { text: 'Pending', tone: 'warning' };
+        if (expired) {
+          status = { text: 'Expired', tone: 'bad' };
+        } else if (s.status === 0 && s.expires_at) {
+          status = { text: 'Active', tone: 'good' };
+        } else if (s.status === 1) {
+          status = { text: 'Canceled' };
+        }
+        return (
+          <tr id={`sponsor-${s.id}`}>
+            <td>{s.id}</td>
+            <td>{s.name}</td>
+            <td>{s.tier}</td>
+            <td>{s.email}</td>
+            <td>
+              <Badge {...status} />
+            </td>
+            <td className={s.reason ? '' : 'no-value'}>
+              {s.reason === 'APPLE_REFUND_OR_REVOCATION' ? 'Refunded or revoked by Apple' : s.reason || '—'}
+            </td>
+            <td>{moment(s.created_at).format('DD-MM-YY')}</td>
+            <td>{s.expires_at ? moment(s.expires_at).format('DD-MM-YY') : '—'}</td>
+            <td className='amount-cell'>{s.amount ? `${s.estimated ? '≈ ' : ''}${formatRupees(s.amount)}` : '—'}</td>
+            <td style={{ textAlign: 'center' }}>
+              <IconButton data-action='delete' data-sponsor-id={s.id} icon='delete' className='delete' label={`Delete ${s.name}`} />
+            </td>
+          </tr>
+        );
+      });
+      pagination.show(() => ref.el.replaceChildren(...rows));
       return true;
     } catch (error) {
       if (requestSignal.aborted) return false;
-      for (const row of ref.el.querySelectorAll('.skeleton-row, [data-load-error]')) row.remove();
-      ref.append(
-        <tr data-load-error>
-          <td colSpan='10' className='error-cell' role='alert'>
-            Failed to load sponsors. Refresh to try again.
-          </td>
-        </tr>,
-      );
+      pagination.fail('Failed to load sponsors. Refresh to try again.');
       console.error('Failed to load sponsors', error);
       return false;
     }

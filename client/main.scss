@@ -354,7 +354,7 @@ html:not(.optional-ads-enabled) [data-acode-ad] {
   }
 
   *:not(.circle, .dot, .refresh-button-loader, .is-loading .icon),
-  *:not(#main-header, .home-demo *)::before,
+  *:not(#main-header, .home-demo *, .pagination *)::before,
   *:not(#main-header, .home-demo *)::after {
     animation: none !important;
   }

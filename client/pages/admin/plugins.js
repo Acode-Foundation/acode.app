@@ -29,6 +29,9 @@ export default function Plugins({ signal }) {
   let searchQuery = '';
   let statusFilter = '';
   let sort = '';
+  let shownQuery;
+  /** The rows are from before a change, or of another search. Until others are shown, so also if a refresh replaces the reload. */
+  let outdated = false;
   let insights;
   let rows = [];
   const statusRef = Ref();
@@ -121,7 +124,12 @@ export default function Plugins({ signal }) {
     { once: true },
   );
 
-  async function fetchPlugins(page, keepContent = false) {
+  /**
+   * @param {number} page
+   * @param {boolean} [keepContent] Keeps the rows if it fails. Not after a change, because they would show the state before it
+   * @param {string} [message] Shown below the kept rows
+   */
+  async function fetchPlugins(page, keepContent = false, message) {
     if (!tblBody.el || signal.aborted) return false;
     if (debounceTimer !== undefined) {
       clearTimeout(debounceTimer);
@@ -133,111 +141,116 @@ export default function Plugins({ signal }) {
     abortController = new AbortController();
     const requestSignal = abortController.signal;
 
-    const preserveRows = keepContent && Boolean(tblBody.el.querySelector('tr[id], .empty-cell'));
-    if (!preserveRows) tblBody.el.replaceChildren(...skeletonRows({ columns: 6 }));
+    const hasRows = Boolean(tblBody.el.querySelector('tr[id], .empty-cell'));
+    if (!hasRows) tblBody.el.replaceChildren(...skeletonRows({ columns: 6 }));
 
-    let url = `/api/admin/plugins?page=${page}&limit=${limit}`;
-    if (statusFilter !== '') {
-      url += `&status=${encodeURIComponent(statusFilter)}`;
-    }
-    if (sort) url += `&sort=${sort}`;
-    if (searchQuery) {
-      url += `&search=${encodeURIComponent(searchQuery)}`;
-    }
+    let query = '';
+    if (statusFilter !== '') query += `&status=${encodeURIComponent(statusFilter)}`;
+    if (sort) query += `&sort=${sort}`;
+    if (searchQuery) query += `&search=${encodeURIComponent(searchQuery)}`;
+    if (!keepContent || query !== shownQuery) outdated = true;
+    pagination.start(page, query);
 
     try {
-      const res = await fetch(url, { signal: requestSignal });
+      const res = await fetch(`/api/admin/plugins?page=${page}&limit=${limit}${query}`, { signal: requestSignal });
       if (!res.ok) throw new Error(`Server error (${res.status})`);
       const data = await res.json();
       if (requestSignal.aborted) return false;
       if (data.error) throw new Error(data.error);
 
       const { plugins, pages, total } = data;
-      if (pages > 0 && page > pages) return fetchPlugins(pages, keepContent);
+      if (pages > 0 && page > pages) return fetchPlugins(pages, keepContent, message);
       currentPage.value = pages > 0 ? page : 0;
       totalPages.value = pages;
+      shownQuery = query;
+      outdated = false;
 
       const start = total === 0 ? 0 : (page - 1) * limit + 1;
       const end = Math.min(page * limit, total);
       pagination.summary.textContent = `Showing ${start}–${end} of ${total} plugins`;
 
       if (!total) {
-        tblBody.el.innerHTML = '<tr><td colspan="6" class="empty-cell">No plugins found</td></tr>';
+        pagination.show(() => {
+          tblBody.el.innerHTML = '<tr><td colspan="6" class="empty-cell">No plugins found</td></tr>';
+        });
         return true;
       }
 
-      rows = plugins;
-      tblBody.el.innerHTML = '';
-      tblBody.el.append(
-        ...plugins.map((p) => (
-          <tr id={`plugin-${p.id}`}>
-            <td>
-              <a className='plugin-cell' href={`/plugin/${p.id}`}>
-                <img {...pluginIcon(p.id, 40)} alt='' width='40' height='40' loading='lazy' />
-                <strong>{p.name}</strong>
-                <span className='plugin-id' title={p.id}>
-                  {p.id}
-                </span>
-                <span className='plugin-stats'>
-                  {p.version && <span>v{p.version}</span>}
-                  {Number(p.price) > 0 && <span>&#8377;{Number(p.price).toLocaleString()}</span>}
-                  {pluginStat('download', 'Downloads', p.downloads)}
-                  {Boolean(p.votes_up || p.votes_down) && (
-                    <span className='plugin-votes'>
-                      {pluginStat('thumb_up', 'Recommended', p.votes_up)}
-                      {pluginStat('thumb_down', 'Not recommended', p.votes_down)}
-                    </span>
-                  )}
-                </span>
-              </a>
-            </td>
-            <td>
-              <a className='plugin-owner' title={p.author} href={`/profile/${p.user_id}`}>
-                {p.author}
-              </a>
-            </td>
-            <td>
-              <Badge {...(STATUSES[p.status] || { text: p.status_text })} menu={true} data-action='update-status' data-plugin-id={p.id} />
-              {p.status === 1 && (
-                <IconButton
-                  className='feature-toggle'
-                  icon={p.featured ? 'star' : 'star_outline'}
-                  label={p.featured ? 'Unfeature plugin' : 'Feature plugin (maximum 3)'}
-                  aria-pressed={String(Boolean(p.featured))}
-                  data-action='toggle-featured'
-                  data-plugin-id={p.id}
-                />
-              )}
-            </td>
-            <td>
-              <Badge
-                text={EDITORS[p.supported_editor] || p.supported_editor}
-                menu={true}
-                data-action='update-editor'
+      const shown = plugins.map((p) => (
+        <tr id={`plugin-${p.id}`}>
+          <td>
+            <a className='plugin-cell' href={`/plugin/${p.id}`}>
+              <img {...pluginIcon(p.id, 40)} alt='' width='40' height='40' loading='lazy' />
+              <strong>{p.name}</strong>
+              <span className='plugin-id' title={p.id}>
+                {p.id}
+              </span>
+              <span className='plugin-stats'>
+                {p.version && <span>v{p.version}</span>}
+                {Number(p.price) > 0 && <span>&#8377;{Number(p.price).toLocaleString()}</span>}
+                {pluginStat('download', 'Downloads', p.downloads)}
+                {Boolean(p.votes_up || p.votes_down) && (
+                  <span className='plugin-votes'>
+                    {pluginStat('thumb_up', 'Recommended', p.votes_up)}
+                    {pluginStat('thumb_down', 'Not recommended', p.votes_down)}
+                  </span>
+                )}
+              </span>
+            </a>
+          </td>
+          <td>
+            <a className='plugin-owner' title={p.author} href={`/profile/${p.user_id}`}>
+              {p.author}
+            </a>
+          </td>
+          <td>
+            <Badge {...(STATUSES[p.status] || { text: p.status_text })} menu={true} data-action='update-status' data-plugin-id={p.id} />
+            {p.status === 1 && (
+              <IconButton
+                className='feature-toggle'
+                icon={p.featured ? 'star' : 'star_outline'}
+                label={p.featured ? 'Unfeature plugin' : 'Feature plugin (maximum 3)'}
+                aria-pressed={String(Boolean(p.featured))}
+                data-action='toggle-featured'
                 data-plugin-id={p.id}
-                data-editor={p.supported_editor}
               />
-            </td>
-            <td>{moment(p.created_at).format('DD-MM-YY')}</td>
-            <td>
-              <IconButton data-action='download-zip' data-plugin-id={p.id} icon='download' label={`Download ${p.name}`} />
-              <IconButton data-action='delete' data-plugin-id={p.id} icon='delete' className='delete' label={`Delete ${p.name}`} />
-            </td>
-          </tr>
-        )),
-      );
+            )}
+          </td>
+          <td>
+            <Badge
+              text={EDITORS[p.supported_editor] || p.supported_editor}
+              menu={true}
+              data-action='update-editor'
+              data-plugin-id={p.id}
+              data-editor={p.supported_editor}
+            />
+          </td>
+          <td>{moment(p.created_at).format('DD-MM-YY')}</td>
+          <td>
+            <IconButton data-action='download-zip' data-plugin-id={p.id} icon='download' label={`Download ${p.name}`} />
+            <IconButton data-action='delete' data-plugin-id={p.id} icon='delete' className='delete' label={`Delete ${p.name}`} />
+          </td>
+        </tr>
+      ));
+      pagination.show(() => {
+        rows = plugins;
+        tblBody.el.replaceChildren(...shown);
+      });
       return true;
     } catch (err) {
       if (requestSignal.aborted || err?.name === 'AbortError') return false;
-      if (preserveRows) {
-        console.error('Failed to refresh plugins', err);
+      if (hasRows && !outdated) {
+        console.error('Failed to load plugins', err);
+        pagination.fail(message);
         return false;
       }
       currentPage.value = 1;
       totalPages.value = 0;
       pagination.summary.textContent = '';
-      tblBody.el.innerHTML = '<tr><td colspan="6" class="error-cell"></td></tr>';
-      tblBody.el.querySelector('.error-cell').textContent = err.message || 'Failed to load plugins';
+      pagination.show(() => {
+        tblBody.el.innerHTML = '<tr><td colspan="6" class="error-cell"></td></tr>';
+        tblBody.el.querySelector('.error-cell').textContent = err.message || 'Failed to load plugins';
+      });
       return false;
     }
   }
@@ -293,7 +306,7 @@ export default function Plugins({ signal }) {
         });
         const data = await res.json();
         // Also after a refusal, because then the row is outdated, such as after an update was approved in another tab.
-        fetchPlugins(currentPage.value, true);
+        fetchPlugins(currentPage.value);
         if (data.error) throw new Error(data.error);
         loadInsights();
       } catch (err) {
@@ -344,7 +357,7 @@ export default function Plugins({ signal }) {
   const goTo = (page) => {
     if (page < 1 || (totalPages.value > 0 && page > totalPages.value)) return;
     if (totalPages.value < 1) return;
-    fetchPlugins(page);
+    fetchPlugins(page, true, 'Failed to load plugins. Try again.');
   };
 
   const root = (
