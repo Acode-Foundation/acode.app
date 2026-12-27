@@ -70,6 +70,11 @@ it('refuses requests that another site can make a browser send', async () => {
   expect(preflight.headers.get('access-control-allow-origin')).toBeNull();
 });
 
+it.each(['true', '{"a":1}', '["pro"]', '[["pro"]]'])('takes a cookie with the JSON value %s as signed out', async (value) => {
+  const headers = { cookie: `token=${encodeURIComponent(`j:${value}`)}` };
+  expect((await send('/api/settings-sync', { method: 'GET', headers })).status).toBe(401);
+});
+
 it('syncs, and leaves the bodies of other routes to their parser', async () => {
   const body = JSON.stringify({ baseRevision: 0, changes: { settings: { set: { tabSize: 4 } } } });
   const { revision } = await (await send('/api/settings-sync', { headers: { ...json, 'x-auth-token': 'pro' }, body })).json();
