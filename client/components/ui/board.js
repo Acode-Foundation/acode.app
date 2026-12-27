@@ -6,7 +6,7 @@ import { skeletonItems } from './skeleton';
 
 /**
  * Cards, charts and lists in a masonry layout. An item has an `id` and either a `node`, or a `chart`:
- * `{ title, config, size?: 'small' | 'tall', controls?, note?, tab?, href? }`, where `config` returns the Chart.js configuration for
+ * `{ title, config, text?, size?: 'small' | 'tall', controls?, note?, tab?, href? }`, where `config` returns the Chart.js configuration for
  * the part that is shown (see `drawChart`).
  * `wide` items get more room. Updating keeps the charts, so an update doesn't close a tooltip.
  * @param {object} options
@@ -65,11 +65,11 @@ export default function createBoard({ signal, layout, skeleton = { cards: 4 } })
     return element;
   }
 
-  function createChart(id, { title, size, controls, note, tab, href }) {
+  function createChart(id, { title, text, size, controls, note, tab, href }) {
     const canvas = <canvas role='img' aria-label={title} />;
     charts.set(id, { canvas, title });
     return (
-      <Panel title={title} tab={tab} href={href} controls={controls}>
+      <Panel title={title} text={text} tab={tab} href={href} controls={controls}>
         <div className={`chart-container${size ? ` chart-container--${size}` : ''}`}>{canvas}</div>
         {note && <p className='panel-note'>{note}</p>}
       </Panel>
@@ -92,12 +92,13 @@ function replace(shown, node) {
 /**
  * Names with their share of the largest value.
  * @param {object} props
+ * @param {string} [props.text] What is counted, below the title
  * @param {{ name: string, value: number, text: string, note?: string, href?: string, image?: string }[]} props.rows
  */
-export function barList({ title, rows, tab, note }) {
+export function barList({ title, text: about, rows, tab, note }) {
   const most = Math.max(...rows.map(({ value }) => value), 1);
   return (
-    <Panel title={title} tab={tab}>
+    <Panel title={title} text={about} tab={tab}>
       <ul className='bar-list'>
         {rows.map(({ name, value, text, note: detail, href, image }) => (
           <li>
@@ -120,9 +121,9 @@ export function barList({ title, rows, tab, note }) {
 }
 
 /** The latest events, newest first. */
-export function feed({ title, rows, tab, empty }) {
+export function feed({ title, text: about, rows, tab, empty }) {
   return (
-    <Panel title={title} tab={tab}>
+    <Panel title={title} text={about} tab={tab}>
       <ul className='feed'>
         {rows.map(({ name, href, text, time, icon }) => (
           <li>

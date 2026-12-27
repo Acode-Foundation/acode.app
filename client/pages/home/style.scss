@@ -1384,6 +1384,8 @@
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
       grid-auto-flow: dense;
+      // Two thin cards are as high as a large one beside them. sponsorGrid.js hides what needs a third row.
+      grid-auto-rows: minmax(46px, auto);
       gap: 10px;
     }
 
@@ -1402,6 +1404,20 @@
       padding: 14px 16px;
       text-align: left;
       transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+
+      box-sizing: border-box;
+
+      // Thin, with the name just below the tier in the corner.
+      &:not(:has(.sponsor-avatar)) {
+        padding-block: 16px 10px;
+      }
+
+      &:has(.sponsor-avatar) {
+        // In the single column of phones no card is beside another.
+        @media screen and (min-width: 521px) {
+          grid-row: span 2;
+        }
+      }
 
       &.sponsor-card-expired {
         opacity: 0.48;
@@ -1547,6 +1563,15 @@
           margin-top: 2px;
           word-break: break-word;
         }
+      }
+
+      // A higher card would stretch the thin ones beside it. The sponsors page shows all of the text.
+      // After the styles of the name, whose `display` would turn this off.
+      &:has(.sponsor-avatar) :is(.sponsor-name, .sponsor-tagline) {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
       }
     }
   }
@@ -1728,6 +1753,10 @@
   }
 
   @media screen and (max-width: 520px) {
+    .sponsors-section .sponsors-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
     .home-actions {
       width: 100%;
 

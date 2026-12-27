@@ -42,7 +42,7 @@ const insights = {
   },
   plugins: {
     added: { count: 1, previous: 0 },
-    status: { pending: 1 },
+    status: { pending: 1, approved: 9 },
     downloads: { month: { count: 5, previous: 10 }, daily: [{ day: '2026-12-01', count: 5 }] },
     reviews: { total: 2, month: { count: 1, previous: 0 } },
     trending: [{ id: 'a', name: '<b>Plugin</b>', count: 5 }],
@@ -188,6 +188,17 @@ it('adds up the revenue of all sources and compares with the period before', () 
   expect(value('revenue')).toBe('₹600');
   expect(card('newUsers').querySelector('.card-trend').textContent.trim()).toBe('▲ 20%');
   expect(card('downloads').querySelector('.card-trend').textContent.trim()).toBe('▼ 50%');
+});
+
+it('says what every card, chart and list is about', () => {
+  for (const item of root.children) {
+    const about = item.matches('.card')
+      ? item.querySelector('.card-values > :last-child:not(.primary-value)')
+      : item.querySelector('.panel-heading p');
+    expect({ item: item.dataset.item, about: Boolean(about?.textContent.trim()) }).toEqual({ item: item.dataset.item, about: true });
+  }
+  expect(card('downloads').textContent).toContain('Last 30 days vs 30 before');
+  expect(root.querySelector('[data-item="downloads"] h3').textContent).toBe('Plugin downloads per day');
 });
 
 it('shows names as text', () => {

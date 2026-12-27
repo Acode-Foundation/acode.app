@@ -2,25 +2,42 @@
 
 import { HOME_MIN_SPONSORS, selectSponsorCards, setupSponsorGrid } from '../../client/pages/home/sponsorGrid';
 
-describe('home sponsor row filling', () => {
-  it('fills the screenshot layout from six to ten cards across five columns', () => {
-    expect([...selectSponsorCards(Array(18).fill(1), 5)]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+const thin = { columns: 1, rows: 1 };
+const logo = { columns: 1, rows: 2 };
+const large = { columns: 2, rows: 2 };
+const shown = (cards, columns) => [...selectSponsorCards(cards, columns).keys()];
+
+describe('home sponsor selection', () => {
+  it('fills two rows, with two thin cards in each column beside a large one', () => {
+    expect(shown([large, ...Array(14).fill(thin)], 5)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(shown([large, logo, ...Array(14).fill(thin)], 5)).toEqual([0, 1, 2, 3, 4, 5]);
+    for (const columns of [2, 3, 4, 5]) expect(shown(Array(18).fill(thin), columns)).toHaveLength(columns * 2);
   });
 
-  it('does not add a row when the first six cards already fit evenly', () => {
-    for (const columns of [1, 2, 3, 6]) {
-      expect([...selectSponsorCards(Array(18).fill(1), columns)]).toEqual([0, 1, 2, 3, 4, 5]);
-    }
+  it('makes a large card narrower rather than leaving it out for a lower tier', () => {
+    expect([...selectSponsorCards([large, large, thin, thin], 3)]).toEqual([
+      [0, 2],
+      [1, 1],
+    ]);
+    expect([...selectSponsorCards([large, large, large, large, thin], 5)]).toEqual([
+      [0, 2],
+      [1, 2],
+      [2, 1],
+    ]);
   });
 
-  it('accounts for wide premium cards and skips fillers that cannot fit', () => {
-    expect([...selectSponsorCards([2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1], 5)]).toEqual([0, 1, 2, 3, 4, 5, 7, 8, 9]);
-    expect([...selectSponsorCards([2, 1, 1, 1, 1, 1, 2, 1, 1], 5)]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  it('skips cards that no longer fit and fills the space with thin ones', () => {
+    expect(shown([large, thin, large, large, logo, thin, thin], 5)).toEqual([0, 1, 2, 5]);
   });
 
-  it('keeps available cards when there are too few sponsors to complete a row', () => {
-    expect([...selectSponsorCards([1, 1, 1], 5)]).toEqual([0, 1, 2]);
-    expect([...selectSponsorCards([], 5)]).toEqual([]);
+  it('shows six cards in a single column', () => {
+    expect(shown([large, ...Array(17).fill(thin)], 1)).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it('keeps all cards when there are few, also ones wider than the grid', () => {
+    expect(shown([thin, thin, thin], 5)).toEqual([0, 1, 2]);
+    expect(shown([{ columns: 3, rows: 2 }], 2)).toEqual([0]);
+    expect(shown([], 5)).toEqual([]);
   });
 });
 
@@ -46,7 +63,9 @@ describe('home sponsor grid lifecycle', () => {
       },
     );
     vi.stubGlobal('getComputedStyle', (element) =>
-      element === grid ? { gridTemplateColumns: columns, columnGap: '10px' } : { gridColumnStart: `span ${element.dataset.span}` },
+      element === grid
+        ? { gridTemplateColumns: columns, columnGap: '10px' }
+        : { gridColumnStart: `span ${element.dataset.span}`, gridRowStart: element.dataset.span === '2' ? 'span 2' : 'auto' },
     );
     grid = document.createElement('div');
     Object.defineProperty(grid, 'clientWidth', { get: () => width });
@@ -92,7 +111,9 @@ describe('home sponsor grid lifecycle', () => {
       card.dataset.span = '2';
     }
     setupSponsorGrid(grid, new AbortController().signal);
-    expect(visibleCount()).toBe(9);
+    // Two large cards, and a narrower one in the last column.
+    expect(visibleCount()).toBe(3);
+    expect([...grid.children].slice(0, 3).map((card) => card.style.gridColumn)).toEqual(['', '', 'span 1']);
   });
 
   it('waits for a detached or hidden grid to have a measurable layout', () => {
