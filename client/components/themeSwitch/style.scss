@@ -3,17 +3,69 @@
   width: fit-content;
 }
 
-#user-menu .theme-switch {
-  width: auto;
-  padding: 8px 10px 10px;
+// Looks like the links around it, with the choices at the end.
+#user-menu .theme-row {
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  font-size: 14px;
 
-  .segments {
+  .palette {
+    // As in the links, which have a space after their icon.
+    margin-right: 13px;
+  }
+
+  .theme-choices {
     display: flex;
-    width: 100%;
+    margin-left: auto;
+    padding-right: 5px;
+  }
 
-    button {
-      flex: 1;
-      padding: 0;
+  button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 37px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--page-muted);
+    cursor: pointer;
+
+    &::before {
+      content: '';
+      width: 16px;
+      height: 16px;
+      background: currentColor;
+      mask: var(--choice) center / contain no-repeat;
     }
+
+    &:hover {
+      color: var(--page-text);
+    }
+
+    &[aria-pressed='true'] {
+      color: var(--page-accent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--page-accent);
+      outline-offset: -4px;
+      border-radius: 10px;
+    }
+  }
+
+  [data-theme-choice='system'] {
+    --choice: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 3a9 9 0 0 1 0 18z' fill='%23000'/%3E%3C/svg%3E");
+  }
+
+  [data-theme-choice='light'] {
+    --choice: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/%3E%3C/svg%3E");
+  }
+
+  [data-theme-choice='dark'] {
+    --choice: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z'/%3E%3C/svg%3E");
   }
 }
