@@ -246,8 +246,15 @@ describe('paid plugin download access', () => {
     expect(order.update).toHaveBeenCalledWith([['state', 1]], ['id', 10]);
   });
 
-  it('retains Google Play token validation without a user session', async () => {
-    const res = await downloadPlugin({ token: 'valid', package: 'com.foxdebug.acode' });
+  it.each([
+    ['a header', { query: {}, headers: { 'x-purchase-token': 'valid' } }],
+    ['the URL, as released versions of the app do', { query: { token: 'valid' }, headers: {} }],
+  ])('validates a Google Play token from %s without a user session', async (_name, { query, headers }) => {
+    const res = await request('/download/:id', {
+      params: { id: paidPlugin.id },
+      query: { ...query, package: 'com.foxdebug.acode' },
+      headers,
+    });
     expect(res.sendFile).toHaveBeenCalledOnce();
     expect(googlePurchase).toHaveBeenCalledWith({ packageName: 'com.foxdebug.acode', productId: paidPlugin.sku, token: 'valid' });
     expect(order.insert).toHaveBeenCalledOnce();
