@@ -24,6 +24,7 @@ const { getAdminExchangeRateResponse } = require('../lib/adminExchangeRate');
 const { summarizeEvents } = require('../lib/proEvents');
 const { TOPICS, getDashboardStats } = require('../lib/adminTopics');
 const { traffic } = require('../lib/traffic');
+const { getLogDb, newestLine, readLines } = require('../lib/logDb');
 const { setPluginFeatured } = require('../lib/featuredPlugins');
 const { isPluginStatusFilter } = require('../lib/pluginSearch');
 const { getSponsorWhereClause } = require('../lib/sponsorScope');
@@ -37,9 +38,10 @@ const { getTrafficDb } = require('../lib/trafficDb');
 const UserSettingsHistory = require('../entities/userSettingsHistory');
 const { LIMITS } = require('../lib/settingsDocument');
 const db = require('../lib/db');
+const createLog = require('../lib/log');
 const { approvePlugin, hidePlugin, escapeHtml } = require('./plugin');
 
-const log = require('../lib/log')('admin');
+const log = createLog('admin');
 const DATA_DIR = path.resolve(__dirname, '../../data');
 
 const insights = createInsights(db, { tiers: Sponsor.SPONSOR_TIERS });
@@ -631,6 +633,29 @@ router.get('/failed-requests', (req, res) => {
   const data = traffic.failed(range, kind);
   if (!data) return res.status(400).json({ error: 'Invalid range or kind' });
   res.json(data);
+});
+
+const LOG_LINES = 100;
+
+/** Lines of the server log, the latest first, for the Logs tab. `from` and `to` are in ms, `before` and `after` are ids. */
+router.get('/logs', async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { level = '', area = '', text = '', ...rest } = req.query;
+    const numbers = ['from', 'to', 'before', 'after'].filter((name) => rest[name] !== undefined).map((name) => [name, Number(rest[name])]);
+    const valid =
+      (level === '' || createLog.LEVELS.includes(level)) &&
+      [area, text].every((value) => typeof value === 'string' && value.length <= 100) &&
+      numbers.every(([, value]) => Number.isSafeInteger(value) && value >= 0);
+    if (!valid) return res.status(400).json({ error: 'Invalid filter' });
+    const logDb = getLogDb();
+    // Before reading, so that a line that is saved meanwhile is not taken for a known one.
+    const newest = newestLine(logDb);
+    const found = await readLines(logDb, { level, area, text, ...Object.fromEntries(numbers) }, LOG_LINES);
+    res.json({ ...found, newest, areas: createLog.areas() });
+  } catch (error) {
+    next(error);
+  }
 });
 
 /** Work waiting for an admin, shown as badges in the admin menu. */

@@ -32,6 +32,7 @@ export const ADMIN_TABS = {
   verification: { id: 'verification', group: 'People', icon: 'verified', label: 'Verification' },
   email: { id: 'email', group: 'People', icon: 'mail', label: 'Email' },
   sync: { id: 'sync', group: 'System', icon: 'save', label: 'Settings sync' },
+  logs: { id: 'logs', group: 'System', icon: 'menu', label: 'Logs' },
   settings: { id: 'settings', group: 'System', icon: 'settings', label: 'Settings' },
 };
 

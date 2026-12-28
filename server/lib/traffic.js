@@ -37,7 +37,7 @@ const RANGES = {
   '30d': { step: 360 * MINUTE, length: 30 * DAY, align: DAY },
 };
 /** The admin panel's own updates, so counting them would measure the measurement. */
-const OWN_PATH = /^\/api\/admin\/(?:live|failed-requests)(?:[/?]|$)/i;
+const OWN_PATH = /^\/api\/admin\/(?:live|failed-requests|logs)(?:[/?]|$)/i;
 const SYNC_PATH = /^\/api\/settings-sync(?:[/?]|$)/i;
 
 function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = createLoadSampler(), worker } = {}) {

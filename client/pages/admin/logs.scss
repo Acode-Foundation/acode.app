@@ -1,0 +1,149 @@
+@use '../../mixins' as *;
+
+#admin .logs {
+  text-align: left;
+
+  .log-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+
+    .custom-input {
+      margin: 8px 0 0;
+    }
+
+    @media (max-width: 700px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+
+      > :is(:first-child, :last-child) {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+
+  .notice {
+    margin-bottom: 14px;
+  }
+
+  .log-list:not(:empty):has(> .log-line) {
+    @include card;
+
+    overflow: hidden;
+  }
+
+  .log-list + .ui-button {
+    display: flex;
+    margin: 14px auto 0;
+  }
+
+  .log-line {
+    border-top: 1px solid var(--page-line);
+
+    &:first-child {
+      border-top: 0;
+    }
+
+    > summary {
+      display: flex;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 14px;
+
+      // Inside of the card, which cuts off what is around it.
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+    }
+
+    &[open] > summary {
+      margin-bottom: 0;
+    }
+
+    // Long details are cut off until the line is opened.
+    .log-text > span {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+
+    &[open] .log-text > span {
+      display: block;
+    }
+  }
+
+  .log-summary {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 124px 82px 70px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 2px 10px;
+    min-width: 0;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+
+    .ui-badge {
+      justify-self: start;
+    }
+
+    @media (max-width: 700px) {
+      grid-template-columns: auto auto 1fr auto;
+
+      time {
+        order: 1;
+        justify-self: end;
+        font-size: 0.76rem;
+      }
+
+      .log-text {
+        grid-column: 1 / -1;
+        order: 3;
+      }
+
+      .log-count {
+        order: 2;
+      }
+    }
+  }
+
+  .log-text {
+    overflow-wrap: anywhere;
+
+    strong {
+      color: var(--page-text);
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+  }
+
+  .log-count {
+    color: var(--page-text);
+    font-weight: 600;
+  }
+
+  .log-more {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+    padding: 4px 14px 14px;
+    color: var(--page-muted);
+    font-size: 0.8rem;
+
+    p {
+      margin: 0;
+    }
+
+    code {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 12px;
+      border-radius: var(--ui-radius-small);
+      background: rgb(var(--ink) / 0.04);
+      color: var(--page-text);
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+}
