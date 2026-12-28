@@ -106,7 +106,7 @@ All under /api prefix:
 - /api/promotions — active promotions; `POST /api/promotions/impressions` (`{ id }`) counts one shown on screen
 - /api/store-notifications — webhooks for purchases, refunds and other events of the stores: `POST /app-store` (signed by Apple) and `POST /google-play` (Pub/Sub push with a token of Google). They check who sent it and log what happened, never the order or the buyer, and acknowledge purchases on Google Play, see `docs/store-notifications.md`. `main.js` mounts this route itself, before the body parsers, because its limit is much lower
 - /api/sponsor(s) — sponsor management
-- /api/razorpay — payment processing. `create-sponsor-order` and `verify-sponsor` work without an account (see Sponsorships of guests)
+- /api/razorpay — payment processing. `create-sponsor-order` and `verify-sponsor` work without an account (see Sponsorships of guests). The check every 15 minutes (`server/lib/updateRazorpayOrders.js`) marks an order `paid` or `refunded` only after the purchase was saved or cancelled, so that the next run repeats what failed, and never cancels an order because of an API error: Razorpay answers 400 also for wrong API keys
 - /api/settings-sync — settings and key bindings of Pro users, only for app sessions (`docs/settings-sync.md`)
 
 Other routes: /oauth/* (OAuth callbacks), /schema/:type/v:version.json (JSON schemas), /plugin/:id (server-rendered plugin page), /plugin-icon/:id (plugin icon PNG)
