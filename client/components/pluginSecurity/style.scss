@@ -190,6 +190,39 @@
     }
   }
 
+  .scan-checklist {
+    display: grid;
+    gap: 6px;
+    padding-left: 18px;
+    font-size: 0.88rem;
+    line-height: 1.45;
+
+    li {
+      list-style: disc;
+    }
+  }
+
+  .scan-checklist-intro {
+    margin: 8px 0;
+    color: var(--page-muted);
+    font-size: 0.88rem;
+  }
+
+  .scan-claude {
+    display: grid;
+    gap: 6px;
+
+    small {
+      color: var(--page-muted);
+    }
+  }
+
+  .scan-claude-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .scan-history {
     li {
       display: grid;

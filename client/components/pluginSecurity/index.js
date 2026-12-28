@@ -7,14 +7,24 @@ import { emptyState } from 'components/ui/empty';
 import { skeletonPanels } from 'components/ui/skeleton';
 import { downloadFile } from 'lib/helpers';
 import { since } from 'lib/relativeTime';
+import { claudeLink, reviewPrompt, zipOf } from './claudeReview';
 
 /** What the scanner made of a version. */
 const RESULTS = {
-  pass: { label: 'Passed', title: 'Passed the security scan', icon: 'verified', tone: 'good' },
+  pass: { label: 'Passed', title: 'No high-risk behavior found', icon: 'verified', tone: 'good' },
   review: { label: 'Needs review', title: 'Needs a closer look', icon: 'warning', tone: 'warning' },
   block: { label: 'Blocked', title: 'Dangerous code found', icon: 'warning', tone: 'bad' },
   error: { label: 'Scan failed', title: 'The scan could not finish', icon: 'warning', tone: 'bad' },
 };
+/** What the scan can't tell. */
+const CHECKLIST = [
+  'It installs and starts in Acode, and its main feature works.',
+  'It uninstalls cleanly: its commands, pages and styles are gone.',
+  'The findings and network hosts fit what the description says.',
+  'The repository has the source of this version, under the license in plugin.json.',
+];
+const WASM_CHECK = 'The source of the WebAssembly file is published, because the scan can only check its imports and texts.';
+
 const UNKNOWN_RESULT = { label: 'Unknown', title: 'No result', icon: 'info', tone: undefined };
 
 const SEVERITY_TONES = { critical: 'bad', high: 'bad', medium: 'warning', low: 'info' };
@@ -270,8 +280,55 @@ export function ScanDetails({ scan }) {
         </Section>
       )}
       <ChangedFiles files={scan.changedFiles} />
+      <Disclosure summary='Check before you approve'>
+        <p className='scan-checklist-intro'>The scan looks for risky code. It doesn't run the plugin.</p>
+        <ul className='scan-checklist'>
+          {[...CHECKLIST, ...(scan.shipsWasm ? [WASM_CHECK] : [])].map((text) => (
+            <li>{text}</li>
+          ))}
+        </ul>
+      </Disclosure>
+      {zipOf(scan) && <ClaudeReview scan={scan} />}
     </div>
   );
+}
+
+/** Hands the zip and the results of the scan to Claude Code on the computer of the admin. */
+function ClaudeReview({ scan }) {
+  const $open = <Button small={true} icon='verified' label='Review with Claude Code' onclick={open} />;
+  const $copied = <span>Copy prompt</span>;
+  return (
+    <div className='scan-claude'>
+      <div className='scan-claude-actions'>
+        {$open}
+        <Button small={true} icon='content_copy' label={$copied} onclick={copy} />
+      </div>
+      <small>Downloads the zip and opens Claude Code with a prompt. If nothing opens, copy the prompt and paste it there.</small>
+    </div>
+  );
+
+  async function open() {
+    $open.disabled = true;
+    try {
+      // A link can't carry a file, so the prompt names the downloaded one.
+      // Another version may have been uploaded since the page was opened.
+      await downloadFile(zipOf(scan), scan.zipSha256);
+      window.location.assign(claudeLink(reviewPrompt(scan)));
+    } catch (error) {
+      alert('ERROR', error.message);
+    } finally {
+      $open.disabled = false;
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(reviewPrompt(scan));
+      $copied.textContent = 'Copied';
+    } catch {
+      alert('ERROR', 'Could not copy the prompt.');
+    }
+  }
 }
 
 function Section({ title, total }, children) {
@@ -337,10 +394,11 @@ function Hosts({ endpoints }) {
       items={endpoints}
       limit={VISIBLE_HOSTS}
       className='scan-codes'
-      render={({ host, tags, example }) => (
+      render={({ host, tags, example, metadata }) => (
         <li title={example || host}>
           <code>{host}</code>
           {!!tags?.length && <Badge tone='warning' text={tags.join(', ')} />}
+          {metadata && <Badge text='Link in plugin.json' />}
         </li>
       )}
     />

@@ -1161,8 +1161,17 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
             decision: decideUpdate(scan),
             zipBuffer: pluginZip.data,
           };
-          const published = await publishWithScanRecord(record, () => publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon }));
-          return { held: false, skuErrors: published };
+          let resubmitted = null;
+          // A plugin that is rejected only during this upload stays rejected.
+          const onResubmitted =
+            current.status === Plugin.STATUS_REJECTED &&
+            ((reason) => {
+              resubmitted = { reason, decision: record.decision };
+            });
+          const published = await publishWithScanRecord(record, () =>
+            publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon, onResubmitted }),
+          );
+          return { held: false, skuErrors: published, resubmitted };
         } finally {
           await fs.promises.rm(uploadPath, { force: true });
         }
@@ -1214,6 +1223,15 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
     }
     if (warnings.length) response.warning = warnings.join(' ');
     res.send(response);
+    if (outcome.resubmitted) {
+      const { reason, decision } = outcome.resubmitted;
+      notifyAdmins(
+        'Rejected plugin waiting for approval again',
+        `Version ${escapeHtml(version)} of ${pluginLink(pluginId, name)} was uploaded after a rejection and is waiting for approval.${
+          reason ? `<br><em><strong>Rejected before because</strong> ${escapeHtml(reason)}</em>` : ''
+        }${scanSummaryHtml(decision)}`,
+      );
+    }
     notifyApiKeyUse(
       apiKey,
       req,
@@ -2237,9 +2255,10 @@ async function discardHeldUpdates(pluginId) {
  * @param {string} pluginId
  * @param {Array<[string, any]>} updates
  * @param {string} name plugin name to register the SKU under
- * @param {{ zipFrom: string, icon?: string, iconFrom?: string }} source
+ * @param {{ zipFrom: string, icon?: string, iconFrom?: string, onResubmitted?: false | ((reason: string | null) => void) }} source
+ *   `onResubmitted` makes a rejected plugin pending again and gets the reason of the rejection
  */
-async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom }) {
+async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom, onResubmitted }) {
   const skuErrors = await registerPriceChange(lock, pluginId, updates, name);
   lock.renew();
   await replaceWithRollback({
@@ -2253,7 +2272,20 @@ async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, ico
       if (!db.prepare('SELECT 1 FROM plugin WHERE id = ?').get(pluginId)) {
         throw new Error(`Plugin ${pluginId} no longer exists`);
       }
-      await Plugin.update(updates, [Plugin.ID, pluginId]);
+      // A fixed version of a rejected plugin goes back to the admins, in the same write as its version, so that a rejection
+      // of this version stays. The reason is kept until an admin decides again.
+      let rejection;
+      let saved;
+      // Status changes don't take the plugin's lock, so nothing may change the status between the two statements.
+      // Plugin.update runs its SQL before it returns, so it is inside the transaction.
+      db.transaction(() => {
+        rejection =
+          onResubmitted &&
+          db.prepare('SELECT status_change_message AS reason FROM plugin WHERE id = ? AND status = ?').get(pluginId, Plugin.STATUS_REJECTED);
+        saved = Plugin.update(rejection ? [...updates, [Plugin.STATUS, Plugin.STATUS_PENDING]] : updates, [Plugin.ID, pluginId]);
+      }).immediate();
+      await saved;
+      if (rejection) onResubmitted(rejection.reason);
     },
   });
 
