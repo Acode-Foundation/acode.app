@@ -128,6 +128,10 @@ module.exports = {
   pluginTransferLimiter: limiter(10, 15),
   // Scan history reads several plugin_scan rows (with full reports for admins).
   pluginScanReadLimiter: limiter(300, 15),
+  // Only the stores send these, from few addresses. They send again later what was refused.
+  storeNotificationLimiter: limiter(600, 1, {
+    keyGenerator: (req) => ipKeyGenerator(req.ip),
+  }),
   // The app checks at start and collects changes for a few seconds before it sends them.
   settingsSyncLimiter: limiter(120, 15),
 };

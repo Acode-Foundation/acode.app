@@ -1,0 +1,292 @@
+import express from 'express';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import createAppStoreSigner from './fixtures/appStoreSigner.cjs';
+import loadWithDb from './fixtures/loadWithDb.cjs';
+
+const fs = require('node:fs');
+
+const AUDIENCE = 'https://acode.app/api/store-notifications/google-play';
+const EMAIL = 'play-push@acode.iam.gserviceaccount.com';
+const GPA = 'GPA.1234-5678-9012-34567';
+const REFUND_TIME = Date.UTC(2026, 11, 20);
+
+const realFetch = globalThis.fetch;
+const keys = await generateKeyPair('RS256');
+const strangerKeys = await generateKeyPair('RS256');
+const apple = await createAppStoreSigner();
+const stranger = await createAppStoreSigner();
+
+let server;
+let origin;
+let googleKeys;
+
+beforeEach(async () => {
+  vi.stubEnv('GOOGLE_PLAY_PUSH_AUDIENCE', AUDIENCE);
+  vi.stubEnv('GOOGLE_PLAY_PUSH_EMAIL', EMAIL);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+
+  const jwk = { ...(await exportJWK(keys.publicKey)), kid: 'google', alg: 'RS256', use: 'sig' };
+  googleKeys = vi.fn(async () => Response.json({ keys: [jwk] }));
+  vi.stubGlobal('fetch', (url, options) => (String(url).startsWith('https://www.googleapis.com/') ? googleKeys() : realFetch(url, options)));
+
+  apple.ocsp.answer = 'good';
+  const { readFileSync } = fs;
+  vi.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) =>
+    String(file).endsWith('AppleRootCA-G3.cer') ? apple.root : readFileSync(file, ...args),
+  );
+
+  // Fresh modules for every test, because they keep the keys of Google and the certificates of Apple that were checked.
+  const loaded = loadWithDb(':memory:');
+  const app = express();
+  app.use(express.json());
+  app.use('/api/store-notifications', loaded.load('apis/storeNotifications.js'));
+  app.use(loaded.load('lib/errorHandler.js'));
+  await new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', resolve);
+  });
+  origin = `http://127.0.0.1:${server.address().port}/api/store-notifications`;
+});
+
+afterEach(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+afterAll(() => Promise.all([apple.close(), stranger.close()]));
+
+function post(route, body, headers) {
+  return realFetch(`${origin}/${route}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+}
+
+/** Everything that was printed. */
+const printed = () => [console.log, console.warn, console.error].flatMap(({ mock }) => mock.calls);
+
+it('limits the requests', async () => {
+  const { headers } = await post('google-play', {});
+  expect([...headers.keys()].join()).toMatch(/ratelimit/);
+});
+
+it('answers a body that isn’t valid JSON without printing it', async () => {
+  for (const route of ['google-play', 'app-store']) {
+    const response = await post(route, '{"secret": buyer@example.com');
+    expect([response.status, await response.json()]).toEqual([400, { error: 'Bad Request' }]);
+  }
+  expect(printed()).toEqual([]);
+});
+
+describe('Google Play', () => {
+  function pushToken({
+    email = EMAIL,
+    verified = true,
+    audience = AUDIENCE,
+    issuer = 'https://accounts.google.com',
+    expires = '1h',
+    key = keys,
+  } = {}) {
+    return new SignJWT({ email, email_verified: verified })
+      .setProtectedHeader({ alg: 'RS256', kid: 'google' })
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setIssuedAt()
+      .setExpirationTime(expires)
+      .sign(key.privateKey);
+  }
+  const envelope = (notification) => ({
+    message: { data: Buffer.from(JSON.stringify(notification)).toString('base64'), messageId: '1' },
+    subscription: 'projects/acode/subscriptions/play',
+  });
+  const voided = (orderId = GPA, change = {}) => ({
+    version: '1.0',
+    packageName: 'com.foxdebug.acodefree',
+    eventTimeMillis: String(REFUND_TIME),
+    voidedPurchaseNotification: { purchaseToken: 'token', orderId, productType: 2, refundType: 1, ...change },
+  });
+  async function push(body, token) {
+    return (await post('google-play', body, { authorization: `Bearer ${token ?? (await pushToken())}` })).status;
+  }
+
+  it.each([
+    ['of an order that nobody linked', voided('GPA.9999-9999-9999-99999')],
+    ['of another app', { ...voided(), packageName: 'com.example' }],
+    ['of a part of an order', voided(GPA, { refundType: 2 })],
+    ['without an order', voided(undefined, { orderId: undefined })],
+    ['that is a test', { version: '1.0', packageName: 'com.foxdebug.acodefree', testNotification: { version: '1.0' } }],
+    [
+      'about a purchase',
+      { ...voided(), voidedPurchaseNotification: undefined, oneTimeProductNotification: { notificationType: 1, sku: 'acode_pro_new' } },
+    ],
+    ['that is empty', null],
+  ])('accepts a notification %s', async (_name, notification) => {
+    expect(await push(envelope(notification))).toBe(204);
+  });
+
+  it.each([
+    ['purchased acode_pro_new', { oneTimeProductNotification: { notificationType: 1, purchaseToken: 'token', sku: 'acode_pro_new' } }],
+    ['cancelled plugin_1', { oneTimeProductNotification: { notificationType: 2, purchaseToken: 'token', sku: 'plugin_1' } }],
+    ['type 9 plugin_1', { oneTimeProductNotification: { notificationType: 9, purchaseToken: 'token', sku: 'plugin_1' } }],
+    ['refunded', { voidedPurchaseNotification: { purchaseToken: 'token', orderId: GPA, refundType: 1 } }],
+    ['partly refunded', { voidedPurchaseNotification: { purchaseToken: 'token', orderId: GPA, refundType: 2 } }],
+    ['test', { testNotification: { version: '1.0' } }],
+    ['refunded (type 9)', { voidedPurchaseNotification: { purchaseToken: 'token', orderId: GPA, refundType: 9 } }],
+    ['subscriptionNotification', { subscriptionNotification: { purchaseToken: 'token' } }],
+    ['pendingRefundReviewNotification', { pendingRefundReviewNotification: { purchaseToken: 'token', orderId: GPA } }],
+    ['unknown', {}],
+  ])('logs "%s" without the order', async (event, content) => {
+    const notification = { packageName: 'com.foxdebug.acodefree', eventTimeMillis: String(REFUND_TIME), ...content };
+    expect(await push(envelope(notification))).toBe(204);
+    expect(console.log.mock.calls).toEqual([[`Google Play event: ${event}, com.foxdebug.acodefree, 2026-12-20T00:00:00.000Z`]]);
+  });
+
+  it('still handles a refund without a time, and logs nothing that Google did not send', async () => {
+    expect(await push(envelope(voided()), await pushToken({ key: strangerKeys }))).toBe(401);
+    expect(console.log).not.toHaveBeenCalled();
+    expect(await push(envelope({ ...voided(), eventTimeMillis: undefined }))).toBe(204);
+    expect(console.log.mock.calls[0][0]).toBe('Google Play event: refunded, com.foxdebug.acodefree, unknown time');
+  });
+
+  it('does not ask again for a message that can’t be read', async () => {
+    for (const body of [{ message: {} }, { message: { data: 'e30' } }, { message: { data: Buffer.from('{').toString('base64') } }]) {
+      expect(await push(body)).toBe(204);
+    }
+  });
+
+  it('asks to send everything again if the subscription sends no messages of Pub/Sub', async () => {
+    for (const body of [{}, voided()]) expect(await push(body)).toBe(503);
+    expect(console.error).toHaveBeenCalledWith('Not a message of Pub/Sub. Is payload unwrapping turned on?', '');
+  });
+
+  it.each([
+    ['signed by someone else', { key: strangerKeys }, 'Not sent by Google Play.'],
+    ['of another service account', { email: 'stranger@evil.iam.gserviceaccount.com' }, 'Signed by Google, but not for this webhook (email).'],
+    ['with an address that isn’t verified', { verified: false }, 'Signed by Google, but not for this webhook (email).'],
+    ['for another website', { audience: 'https://example.com' }, 'Signed by Google, but not for this webhook (aud).'],
+    ['of another issuer', { issuer: 'https://example.com' }, 'Signed by Google, but not for this webhook (iss).'],
+    ['that has expired', { expires: '-6m' }, 'Signed by Google, but not for this webhook (exp).'],
+  ])('refuses a token %s', async (_name, options, error) => {
+    const response = await post('google-play', envelope(voided()), { authorization: `Bearer ${await pushToken(options)}` });
+    expect([response.status, await response.json()]).toEqual([401, { error }]);
+    expect(printed()).toEqual([]);
+  });
+
+  it('accepts a token that expired a moment ago, like the libraries of Google', async () => {
+    expect(await push(envelope(voided()), await pushToken({ expires: '-1m' }))).toBe(204);
+  });
+
+  it('refuses a request without a token, or with one that isn’t signed', async () => {
+    const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const claims = { iss: 'https://accounts.google.com', aud: AUDIENCE, email: EMAIL, email_verified: true, exp: 9999999999 };
+    expect((await post('google-play', envelope(voided()))).status).toBe(401);
+    expect(await push(envelope(voided()), `${encode({ alg: 'none' })}.${encode(claims)}.`)).toBe(401);
+    expect(await push(envelope(voided()), 'nonsense')).toBe(401);
+  });
+
+  it('asks Google to send it again while it can’t be checked, and accepts it then', async () => {
+    googleKeys.mockResolvedValueOnce(new Response('', { status: 500 }));
+    expect(await push(envelope(voided()))).toBe(503);
+    googleKeys.mockResolvedValueOnce(Response.json({ error: 'try again' }));
+    expect(await push(envelope(voided()))).toBe(503);
+    googleKeys.mockRejectedValueOnce(new TypeError('fetch failed', { cause: Object.assign(new Error(), { code: 'ECONNREFUSED' }) }));
+    expect(await push(envelope(voided()))).toBe(503);
+    expect(console.error).toHaveBeenLastCalledWith('The keys of Google can’t be loaded right now.', 'TypeError ECONNREFUSED');
+    vi.stubEnv('GOOGLE_PLAY_PUSH_EMAIL', '');
+    expect(await push(envelope(voided()))).toBe(503);
+    vi.stubEnv('GOOGLE_PLAY_PUSH_EMAIL', EMAIL);
+    expect(await push(envelope(voided()))).toBe(204);
+  });
+});
+
+describe('App Store', () => {
+  const PURCHASE = '2000000123456789';
+  const APP = { bundleId: 'app.acode', appAppleId: 6815644799 };
+
+  function payload(notificationType, { environment = 'Production', signer = apple, transactionSigner = signer, app, transaction } = {}) {
+    const signedTransactionInfo = transactionSigner.sign({
+      productId: 'acode_pro_new',
+      transactionId: PURCHASE,
+      originalTransactionId: PURCHASE,
+      bundleId: 'app.acode',
+      environment,
+      ...transaction,
+    });
+    const data = { ...APP, environment, ...app, ...(notificationType !== 'TEST' && { signedTransactionInfo }) };
+    return signer.sign({ notificationType, notificationUUID: '1', version: '2.0', signedDate: REFUND_TIME, data });
+  }
+  async function send(signedPayload) {
+    const response = await post('app-store', { signedPayload });
+    return response.status === 204 ? 204 : [response.status, (await response.json()).error];
+  }
+  const FORGED = [401, 'Not signed by the App Store.'];
+  const NOT_FOR_US = [401, 'Signed by the App Store, but for another app or environment.'];
+  const UNCHECKED = [503, 'The certificates of the App Store can’t be checked right now.'];
+
+  it.each([
+    ['ONE_TIME_CHARGE', 'ONE_TIME_CHARGE acode_pro_new'],
+    ['REFUND', 'REFUND acode_pro_new'],
+    ['REFUND_DECLINED', 'REFUND_DECLINED acode_pro_new'],
+    ['TEST', 'TEST'],
+  ])('logs %s in production and the sandbox without the purchase', async (type, event) => {
+    expect(await send(payload(type))).toBe(204);
+    expect(await send(payload(type, { environment: 'Sandbox' }))).toBe(204);
+    expect(printed()).toEqual([
+      [`App Store event: ${event}, Production, 2026-12-20T00:00:00.000Z`],
+      [`App Store event: ${event}, Sandbox, 2026-12-20T00:00:00.000Z`],
+    ]);
+  });
+
+  it('tells a purchase that is shared with the family from one that was paid', async () => {
+    expect(await send(payload('ONE_TIME_CHARGE', { transaction: { inAppOwnershipType: 'FAMILY_SHARED' } }))).toBe(204);
+    expect(console.log.mock.calls[0][0]).toMatch(/^App Store event: ONE_TIME_CHARGE acode_pro_new \(family sharing\), /);
+  });
+
+  it.each([
+    ['appData', { appData: { ...APP, environment: 'Sandbox' } }],
+    ['summary', { summary: { ...APP, environment: 'Sandbox' } }],
+    ['externalPurchaseToken', { externalPurchaseToken: { ...APP, externalPurchaseId: 'SANDBOX_1' } }],
+  ])('accepts one of the sandbox that is about its %s', async (_name, content) => {
+    expect(await send(apple.sign({ notificationType: 'OTHER', signedDate: REFUND_TIME, ...content }))).toBe(204);
+    expect(printed()).toEqual([['App Store event: OTHER, Sandbox, 2026-12-20T00:00:00.000Z']]);
+  });
+
+  it('still logs a genuine one if its transaction can’t be read', async () => {
+    expect(await send(payload('REFUND', { transactionSigner: stranger }))).toBe(204);
+    expect(printed()).toEqual([['App Store event: REFUND (unreadable transaction), Production, 2026-12-20T00:00:00.000Z']]);
+  });
+
+  it('refuses what Apple has not signed', async () => {
+    const [header, , signature] = payload('TEST').split('.');
+    const changed = Buffer.from(JSON.stringify({ notificationType: 'REFUND', data: { ...APP, environment: 'Production' } })).toString('base64url');
+    const forged = [payload('REFUND', { signer: stranger }), `${header}.${changed}.${signature}`, 'a.b.c', `e30.${changed}.sig`];
+    for (const signedPayload of [...forged, undefined, '', 7, ['a'], 'a'.repeat(100_001)]) expect(await send(signedPayload)).toEqual(FORGED);
+    expect(printed()).toEqual([]);
+  });
+
+  it('refuses what Apple has signed for another app, or without a signature check', async () => {
+    expect(await send(payload('REFUND', { app: { bundleId: 'com.example' } }))).toEqual(NOT_FOR_US);
+    expect(await send(payload('REFUND', { app: { appAppleId: 1 } }))).toEqual(NOT_FOR_US);
+    expect(await send(payload('REFUND', { environment: 'Xcode' }))).toEqual(NOT_FOR_US);
+    expect(printed()).toEqual([]);
+  });
+
+  it.each(['error', 'html', 'tryLater'])('asks Apple to send it again while its certificates can’t be checked (%s)', async (answer) => {
+    apple.ocsp.answer = answer;
+    expect(await send(payload('REFUND'))).toEqual(UNCHECKED);
+    expect(console.error.mock.calls).toEqual([[UNCHECKED[1], expect.stringMatching(/^(RETRYABLE_)?VERIFICATION_FAILURE/)]]);
+    expect(await send(payload('REFUND', { signer: stranger }))).toEqual(FORGED);
+    expect(console.log).not.toHaveBeenCalled();
+    apple.ocsp.answer = 'good';
+    expect(await send(payload('REFUND'))).toBe(204);
+  });
+
+  it('refuses a certificate that Apple has revoked', async () => {
+    apple.ocsp.answer = 'revoked';
+    expect(await send(payload('REFUND'))).toEqual(FORGED);
+  });
+});
