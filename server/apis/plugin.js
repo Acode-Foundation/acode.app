@@ -1162,7 +1162,14 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
             zipBuffer: pluginZip.data,
           };
           const published = await publishWithScanRecord(record, () => publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon }));
-          return { held: false, skuErrors: published };
+          // A fixed version of a rejected plugin goes back to the admins. The reason stays until one of them decides again.
+          // Only from rejected: the owner or an admin may have deleted the plugin during the scan.
+          const resubmitted =
+            current.status === Plugin.STATUS_REJECTED &&
+            db
+              .prepare('UPDATE plugin SET status = ? WHERE id = ? AND status = ? RETURNING status_change_message AS reason')
+              .get(Plugin.STATUS_PENDING, pluginId, Plugin.STATUS_REJECTED);
+          return { held: false, skuErrors: published, resubmitted: resubmitted && { ...resubmitted, decision: record.decision } };
         } finally {
           await fs.promises.rm(uploadPath, { force: true });
         }
@@ -1214,6 +1221,15 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
     }
     if (warnings.length) response.warning = warnings.join(' ');
     res.send(response);
+    if (outcome.resubmitted) {
+      const { reason, decision } = outcome.resubmitted;
+      notifyAdmins(
+        'Rejected plugin waiting for approval again',
+        `Version ${escapeHtml(version)} of ${pluginLink(pluginId, name)} was uploaded after a rejection and is waiting for approval.${
+          reason ? `<br><em><strong>Rejected before because</strong> ${escapeHtml(reason)}</em>` : ''
+        }${scanSummaryHtml(decision)}`,
+      );
+    }
     notifyApiKeyUse(
       apiKey,
       req,

@@ -131,7 +131,7 @@ function startScanningWorker(recommendation, status) {
 describe('the answer to an update', () => {
   const HIDDEN = [
     ['pending', 0, /not public yet.*admin approves/],
-    ['rejected', 2, /was rejected.*admin approves/],
+    ['rejected', 2, /not public yet.*admin approves/],
   ];
 
   it.each(HIDDEN)('says that a %s plugin is not public, also in the email about an API key', async (_case, status, message) => {
@@ -143,7 +143,7 @@ describe('the answer to an update', () => {
     expect(body).toEqual({ message: expect.stringMatching(message), review: true });
     expect(rowVersion()).toBe('2.0.0');
     expect(scans()).toEqual([{ version: '2.0.0', status: 'applied' }]);
-    expect((await workers[0].run('emails')).at(-1)).toEqual({
+    expect(await workers[0].run('emails')).toContainEqual({
       subject: expect.stringMatching(/2\.0\.0 uploaded with an API key/),
       html: expect.stringMatching(message),
     });
@@ -370,6 +370,35 @@ describe('the reason of a rejection', () => {
     // Still true after an update, until an admin looks at it again.
     await workers[0].run('update', { id: ID, version: '2.0.0' });
     expect(storedReason()).toBe(REASON);
+  });
+
+  const AGAIN = 'Rejected plugin waiting for approval again';
+  const sentAgain = async () => (await workers[0].run('emails')).filter(({ subject }) => subject === AGAIN);
+
+  it('goes to the admins once a new version is uploaded, and the plugin is pending again', async () => {
+    await workers[0].run('update', { id: ID, version: '2.0.0' });
+    expect(pluginStatus()).toBe(0);
+    await vi.waitFor(async () => expect(await sentAgain()).toHaveLength(1));
+    const [{ html }] = await sentAgain();
+    expect(html).toContain('Version 2.0.0');
+    expect(html).toContain('Remove the &lt;script&gt; tag');
+    // It waits already, so further versions send nothing.
+    await workers[0].run('update', { id: ID, version: '3.0.0' });
+    await wait(200);
+    expect(await sentAgain()).toHaveLength(1);
+  });
+
+  it('still counts after an upload with the same version, because the code is the same', async () => {
+    await workers[0].run('update', { id: ID, version: '1.0.0', readme: 'New' });
+    expect(pluginStatus()).toBe(2);
+    await wait(200);
+    expect(await sentAgain()).toEqual([]);
+  });
+
+  it('does not bring back a plugin that is deleted during the scan', async () => {
+    const worker = await startScanningWorker('pass', 3);
+    await worker.run('update', { id: ID, version: '2.0.0' });
+    expect(pluginStatus()).toBe(3);
   });
 
   it.each([
