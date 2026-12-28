@@ -1,7 +1,7 @@
 const PurchaseOrder = require('../entities/purchaseOrder');
 const Plugin = require('../entities/plugin');
 const moment = require('moment');
-const { googlePurchaseCompletion } = require('./googlePurchase');
+const { googlePurchaseCompletion, purchaseErrorReason } = require('./googlePurchase');
 const checkGooglePurchaseAccounting = require('./checkGooglePurchaseAccounting');
 
 const args = process.argv.slice(2);
@@ -95,7 +95,7 @@ async function updateOrder(startDate, endDate, google) {
         ]);
       }
     } catch (error) {
-      console.error('Error updating order %s: %s', order.order_id, error.message);
+      console.error('Error updating order %s: %s', order.id, purchaseErrorReason(error));
       if (error.code === 'GOOGLE_PURCHASE_REVIEW_REQUIRED') heldOrders.push(order.id);
       else failedOrders.push(order.id);
     }
