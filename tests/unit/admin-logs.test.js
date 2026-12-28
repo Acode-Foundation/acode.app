@@ -44,6 +44,7 @@ let saved;
 let fetch;
 let live;
 let abort;
+let checkExpiry;
 let root;
 const answer = (url) => {
   const { before = Number.POSITIVE_INFINITY, after = 0, level } = Object.fromEntries(new URL(url, 'http://x').searchParams);
@@ -79,7 +80,13 @@ beforeEach(async () => {
       },
       './liveControls': compile('client/pages/admin/liveControls.js', { 'components/ui': ui }),
     },
-    { fetch },
+    {
+      fetch,
+      clearInterval,
+      setInterval: (check) => {
+        checkExpiry = check;
+      },
+    },
   );
   root = Logs({ signal: abort.signal });
   document.body.replaceChildren(root);
@@ -261,4 +268,43 @@ it('goes on after the ids started again', async () => {
   saved.unshift(line(4));
   await push();
   expect(texts()[0]).toBe('Message 4');
+});
+
+it('loads the list again when the ids are lower than before', async () => {
+  saved = [6, 5, 4].map((id) => line(id));
+  await push();
+  saved = [line(1, { key: 'new', message: 'After the restart' })];
+  await push();
+  expect(texts()).toEqual(['After the restart']);
+  const { length } = fetch.mock.calls;
+  await push();
+  expect(fetch).toHaveBeenCalledTimes(length);
+  saved.unshift(line(2));
+  await push();
+  expect(texts()).toEqual(['Message 2', 'After the restart']);
+});
+
+it('removes lines that became too old for the period, also when nothing new comes', async () => {
+  const hour = 3600000;
+  const now = vi.spyOn(Date, 'now').mockReturnValue(100 * hour);
+  saved = [4, 3, 2, 1].map((id) => line(id, { lastAt: (96 + id) * hour }));
+  checkExpiry();
+  expect(texts()).toHaveLength(3);
+  const period = root.querySelectorAll('select')[1];
+  period.value = '24';
+  period.onchange({ target: period });
+  await flush();
+  now.mockReturnValue(123.5 * hour);
+  button('Pause').click();
+  checkExpiry();
+  expect(texts()).toEqual(['Message 4', 'Message 3', 'Message 2']);
+  button('Resume').click();
+  await flush();
+  checkExpiry();
+  expect(texts()).toEqual(['Message 4']);
+  expect(button('Load older').hidden).toBe(true);
+  now.mockReturnValue(125 * hour);
+  checkExpiry();
+  expect(texts()).toEqual([]);
+  expect(root.querySelector('.empty-state').textContent).toContain('No lines');
 });

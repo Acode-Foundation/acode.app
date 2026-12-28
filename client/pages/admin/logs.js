@@ -24,6 +24,8 @@ const PERIODS = [
   { value: '168', label: '7 days' },
 ];
 const HOUR = 3600000;
+/** How often lines that are too old for the period are removed, in ms. */
+const EXPIRY_CHECK = 60000;
 /** How long to wait for more, in ms. */
 const TYPING = 400;
 /** Live lines come at the top, so the oldest of a long list are dropped. They can be loaded again. */
@@ -84,13 +86,18 @@ export default function Logs({ signal }) {
     isActive: () => !controls.paused && !filter.until && root.isConnected,
     onData: (data) => {
       newest = data.newest;
-      update();
+      // Lower if the file was deleted and the ids start again. Then what is shown is gone too.
+      if (loaded && newest < seen) load();
+      else update();
     },
     signal,
   });
+  // Not with the updates, because there are none while the server has nothing to log.
+  const expiryTimer = setInterval(dropExpired, EXPIRY_CHECK);
   signal.addEventListener(
     'abort',
     () => {
+      clearInterval(expiryTimer);
       clearTimeout(debounceTimer);
       controller?.abort();
     },
@@ -212,13 +219,23 @@ export default function Logs({ signal }) {
       // A line that came again moves to the top.
       const again = new Map(data.lines.map((line) => [line.key, line]));
       for (const { key, row } of lines) if (row?.open && again.has(key)) again.get(key).open = true;
-      const start = filter.period ? Date.now() - filter.period * HOUR : 0;
-      const all = [...data.lines, ...lines.filter(({ key, lastAt }) => !again.has(key) && lastAt >= start)];
+      const all = [...data.lines, ...lines.filter(({ key }) => !again.has(key))];
       more ||= all.length > limit;
       lines = all.slice(0, limit);
       render();
     }
     update();
+  }
+
+  function dropExpired() {
+    if (!loaded || !filter.period || filter.until || controls.paused) return;
+    const start = Date.now() - filter.period * HOUR;
+    const recent = lines.filter(({ lastAt }) => lastAt >= start);
+    if (recent.length === lines.length) return;
+    lines = recent;
+    // The oldest were shown last, so what was not loaded is too old as well.
+    more = false;
+    render();
   }
 
   /** Changes only the rows that are different, so that a selection or an open line stays. */

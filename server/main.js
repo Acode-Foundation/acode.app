@@ -23,7 +23,7 @@ const Plugin = require('./entities/plugin');
 const User = require('./entities/user');
 const { getLoggedInUser, getWebLoggedInUser } = require('./lib/helpers');
 const { redirectPromotionHost } = require('./lib/promotionHost');
-const { promotionRedirectLimiter, sponsorImageLimiter, ogImageLimiter, pluginIconLimiter } = require('./lib/rateLimits');
+const { promotionRedirectLimiter, sponsorImageLimiter, ogImageLimiter, pluginIconLimiter, manifestLimiter } = require('./lib/rateLimits');
 const { redirectSignedIn } = require('./lib/guestOnly');
 const storeRedirect = require('./lib/storeRedirect');
 const { traffic } = require('./lib/traffic');
@@ -343,7 +343,7 @@ async function main() {
 
   app.get('/sponsor/image/:filename', sponsorImageLimiter, sendSponsorImage());
 
-  app.get('/manifest.json', (_req, res) => {
+  app.get('/manifest.json', manifestLimiter, (_req, res) => {
     res.sendFile('manifest.json', { root: __dirname });
   });
 
