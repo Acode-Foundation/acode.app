@@ -1,4 +1,5 @@
 const moment = require('moment');
+const Entity = require('../entities/entity');
 const RazorpayOrder = require('../entities/razorpayOrder');
 const Order = require('../entities/purchaseOrder');
 const User = require('../entities/user');
@@ -7,6 +8,11 @@ const getRazorpay = require('./razorpay');
 const ensurePurchaseOwnership = require('./ensurePurchaseOwnership');
 const notifyRefund = require('./notifyRefund');
 
+/**
+ * Both checks leave an order as it is after an error, and the next run tries again. Never cancel it then: Razorpay also
+ * answers 400 `BAD_REQUEST_ERROR` for wrong API keys, keys of the other mode and too many requests, so the order can be
+ * paid.
+ */
 async function syncPendingOrders() {
   const fifteenMinAgo = moment().subtract(15, 'minutes').format('YYYY-MM-DD HH:mm:ss');
 
@@ -24,18 +30,32 @@ async function syncPendingOrders() {
 
       if (rzpOrder.status === RazorpayOrder.STATUS_PAID) {
         const payments = await getRazorpay().orders.fetchPayments(order.razorpay_order_id);
-        const capturedPayment = payments.items?.find((p) => p.status === 'captured');
-        const paymentId = capturedPayment?.id;
+        // The order stays 'paid' at Razorpay after a refund, only its payment changes.
+        const payment = payments.items?.find((p) => p.status === 'captured') ?? payments.items?.find((p) => p.status === 'refunded');
+        if (!payment) throw new Error('The order is paid, but no payment of it was found');
+        // Webhooks can record a refund at any time meanwhile, and a new checkout can use the row for another order.
+        const refundStates = [RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED];
+        const thisOrder = [RazorpayOrder.RAZORPAY_ORDER_ID, order.razorpay_order_id];
+        const unlessRefunded = [thisOrder, [RazorpayOrder.STATUS, refundStates, 'NOT IN']];
 
+        // Not 'paid' until the purchase is saved, so that the next run tries again if that fails. The purchase email
+        // finds the order by its payment, so that is stored first.
         await RazorpayOrder.update(
           [
-            [RazorpayOrder.STATUS, RazorpayOrder.STATUS_PAID],
-            [RazorpayOrder.RAZORPAY_PAYMENT_ID, paymentId],
+            [RazorpayOrder.STATUS, payment.status === 'refunded' ? RazorpayOrder.STATUS_REFUNDING : RazorpayOrder.STATUS_PENDING],
+            [RazorpayOrder.RAZORPAY_PAYMENT_ID, payment.id],
           ],
-          [RazorpayOrder.ID, order.id],
+          unlessRefunded,
         );
+        const [current] = await RazorpayOrder.get([RazorpayOrder.STATUS], thisOrder);
+        // syncRefundsOnPaidOrders does the rest.
+        if (refundStates.includes(current?.status)) continue;
 
-        await ensurePurchaseOwnership(order.razorpay_order_id, paymentId);
+        await ensurePurchaseOwnership(order.razorpay_order_id, payment.id);
+        await RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_PAID]], unlessRefunded);
+        const [saved] = await RazorpayOrder.get([RazorpayOrder.STATUS], thisOrder);
+        // The webhook may have come before there was a purchase to cancel.
+        if (saved?.status === RazorpayOrder.STATUS_REFUNDED) await cancelPurchase(order.product_type, payment.id);
         console.log(`Synced paid razorpay order ${order.razorpay_order_id}`);
       } else {
         // rzpOrder is 'attempted' or still 'created' — check individual payment statuses.
@@ -71,10 +91,6 @@ async function syncPendingOrders() {
     } catch (error) {
       const errDesc = error?.error?.description || error?.message || String(error);
       console.error(`Error syncing pending razorpay order ${order.razorpay_order_id}: ${errDesc}`);
-
-      if (error?.statusCode === 400 || error?.error?.code === 'BAD_REQUEST_ERROR') {
-        await RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_CANCELLED]], [RazorpayOrder.ID, order.id]).catch(() => {});
-      }
     }
   }
 }
@@ -99,43 +115,58 @@ async function syncRefundsOnPaidOrders() {
       if (payment.status === 'refunded') {
         console.log(`Found refunded payment ${order.razorpay_payment_id} for order ${order.razorpay_order_id}`);
 
-        await RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDED]], [RazorpayOrder.ID, order.id]);
+        // Not 'refunded' until the purchase is cancelled, so that the next run tries again if that fails. Not 'paid'
+        // either, because opening the checkout again activates a paid order.
+        await RazorpayOrder.update(
+          [[RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDING]],
+          [
+            [RazorpayOrder.ID, order.id],
+            [RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDED, '<>'],
+          ],
+        );
 
-        if (order.product_type === RazorpayOrder.PRODUCT_SPONSOR) {
-          await Sponsor.update([[Sponsor.STATUS, Sponsor.STATE_CANCELED]], [Sponsor.TOKEN, order.razorpay_payment_id]);
-        } else {
-          await Order.update(
-            [
-              [Order.STATE, Order.STATE_CANCELED],
-              [Order.AMOUNT, 0],
-            ],
-            [Order.TOKEN, order.razorpay_payment_id],
-          );
+        await cancelPurchase(order.product_type, order.razorpay_payment_id);
 
-          await User.update(
-            [
-              [User.ACODE_PRO, 0],
-              [User.PRO_PURCHASE_TOKEN, null],
-              [User.PRO_PURCHASED_AT, null],
-            ],
-            [
-              [User.PRO_PURCHASE_TOKEN, order.razorpay_payment_id],
-              [User.ACODE_PRO, 1],
-            ],
-          );
-        }
-
-        notifyRefund(order.razorpay_payment_id).catch((err) => console.error('Failed to send refund email via cron:', err));
+        // A webhook may have recorded the refund since the orders were selected, and sent the email.
+        const [marked] = await Entity.execSql(
+          'UPDATE razorpay_order SET status = ? WHERE id = ? AND status <> ? RETURNING id',
+          [RazorpayOrder.STATUS_REFUNDED, order.id, RazorpayOrder.STATUS_REFUNDED],
+          RazorpayOrder,
+        );
+        if (marked) notifyRefund(order.razorpay_payment_id).catch((err) => console.error('Failed to send refund email via cron:', err));
       }
     } catch (error) {
       const errDesc = error?.error?.description || error?.message || String(error);
       console.error(`Error checking refund for payment ${order.razorpay_payment_id}: ${errDesc}`);
-
-      if (error?.statusCode === 400 || error?.error?.code === 'BAD_REQUEST_ERROR') {
-        await RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_CANCELLED]], [RazorpayOrder.ID, order.id]).catch(() => {});
-      }
     }
   }
+}
+
+/** Does nothing if it is already cancelled. */
+async function cancelPurchase(productType, paymentId) {
+  if (productType === RazorpayOrder.PRODUCT_SPONSOR) {
+    await Sponsor.update([[Sponsor.STATUS, Sponsor.STATE_CANCELED]], [Sponsor.TOKEN, paymentId]);
+    return;
+  }
+
+  await Order.update(
+    [
+      [Order.STATE, Order.STATE_CANCELED],
+      [Order.AMOUNT, 0],
+    ],
+    [Order.TOKEN, paymentId],
+  );
+  await User.update(
+    [
+      [User.ACODE_PRO, 0],
+      [User.PRO_PURCHASE_TOKEN, null],
+      [User.PRO_PURCHASED_AT, null],
+    ],
+    [
+      [User.PRO_PURCHASE_TOKEN, paymentId],
+      [User.ACODE_PRO, 1],
+    ],
+  );
 }
 
 async function updateRazorpayOrders() {
