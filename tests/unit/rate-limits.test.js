@@ -155,3 +155,26 @@ it.each([
   expect(await allowed(1)).toBe(1);
   vi.useRealTimers();
 });
+
+it.each([
+  ['is made up', { status: 401, error: 'Invalid API key.' }],
+  ['belongs to another account', { key: { user_id: 8 } }],
+])('counts reviews of the signed-in account, also with an API key that %s', async (_name, apiKeyAuth) => {
+  const [limiter] = module.exports.reviewLimiter;
+  getLoginSession.mockResolvedValue({ user_id: 7 });
+  const send = async () => {
+    const res = { setHeader: vi.fn(), append: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+    const next = vi.fn();
+    await limiter({ ip: '203.0.113.80', method: 'POST', headers: {}, path: '/' }, res, next);
+    return next.mock.calls.length === 1;
+  };
+  try {
+    for (let i = 0; i < 30; i++) expect(await send()).toBe(true);
+    getApiKeyAuth.mockResolvedValue(apiKeyAuth);
+    expect(await send()).toBe(false);
+  } finally {
+    limiter.resetKey('user:7');
+    getLoginSession.mockResolvedValue(null);
+    getApiKeyAuth.mockResolvedValue(null);
+  }
+});
