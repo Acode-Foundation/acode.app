@@ -1,0 +1,66 @@
+const { InAppOwnershipType, VerificationException, VerificationStatus } = require('@apple/app-store-server-library');
+const { tokenEnvironment, verifier } = require('./appleSponsorPurchase');
+const StoreNotificationError = require('./storeNotificationError');
+const storeEventTime = require('./storeEventTime');
+
+const MAX_LENGTH = 100_000;
+
+module.exports = { readAppStoreNotification };
+
+/**
+ * Checks that Apple signed a notification for this app, and logs it.
+ * @param {unknown} signedPayload
+ * @throws {StoreNotificationError}
+ */
+async function readAppStoreNotification(signedPayload) {
+  if (typeof signedPayload !== 'string' || !signedPayload || signedPayload.length > MAX_LENGTH) {
+    throw new StoreNotificationError(401, 'Not signed by the App Store.');
+  }
+  const environment = tokenEnvironment(signedPayload);
+  const notification = await verifyNotification(signedPayload, environment);
+  const { notificationType, subtype, data, signedDate } = notification;
+  // Never the transaction id, as for Google Play. `ONE_TIME_CHARGE` is a purchase.
+  const event = [notificationType, subtype, await readProduct(data?.signedTransactionInfo, environment)].filter(Boolean).join(' ');
+  console.log(`App Store event: ${event}, ${environment}, ${storeEventTime(signedDate)}`);
+}
+
+async function verifyNotification(signedPayload, environment) {
+  try {
+    return await verifier(environment).verifyAndDecodeNotification(signedPayload);
+  } catch (error) {
+    const status = error instanceof VerificationException ? error.status : undefined;
+    if (status === VerificationStatus.INVALID_APP_IDENTIFIER || status === VerificationStatus.INVALID_ENVIRONMENT) {
+      throw new StoreNotificationError(401, 'Signed by the App Store, but for another app or environment.', error);
+    }
+    // The second status is also that of a wrong signature.
+    const unchecked = status === VerificationStatus.RETRYABLE_VERIFICATION_FAILURE || status === VerificationStatus.VERIFICATION_FAILURE;
+    if (unchecked && (await isSigned(signedPayload, environment))) {
+      throw new StoreNotificationError(503, 'The certificates of the App Store can’t be checked right now.', error);
+    }
+    throw new StoreNotificationError(401, 'Not signed by the App Store.', error);
+  }
+}
+
+/**
+ * Checks without asking Apple whether the certificates were revoked, so this only tells what could not be checked from what is
+ * forged. Nothing may be accepted because of it.
+ */
+async function isSigned(signedPayload, environment) {
+  try {
+    await verifier(environment, false).verifyAndDecodeNotification(signedPayload);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The notification is already known to be genuine here, so it must not get lost if only its transaction can't be read. */
+async function readProduct(signedTransaction, environment) {
+  if (!signedTransaction) return '';
+  try {
+    const { productId, inAppOwnershipType } = await verifier(environment).verifyAndDecodeTransaction(signedTransaction);
+    return inAppOwnershipType === InAppOwnershipType.FAMILY_SHARED ? `${productId} (family sharing)` : productId;
+  } catch {
+    return '(unreadable transaction)';
+  }
+}

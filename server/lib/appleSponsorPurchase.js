@@ -7,7 +7,7 @@ const { bundleId, purchaseExpiry, invalidPurchase } = require('./sponsorPurchase
 const roots = [fs.readFileSync(path.join(__dirname, '../certificates/AppleRootCA-G3.cer'))];
 const verifiers = new Map();
 
-module.exports = { verifyAppleSponsorPurchase, refreshAppleSponsorPurchase, askAppStore, verifier };
+module.exports = { verifyAppleSponsorPurchase, refreshAppleSponsorPurchase, askAppStore, verifier, tokenEnvironment };
 
 async function verifyAppleSponsorPurchase(token, tier) {
   const purchase = await verifyTransaction(token, tier);
@@ -81,16 +81,20 @@ function tokenEnvironment(token) {
   // environment, bundle, certificate chain and signature before we use any data.
   try {
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
-    if (payload.environment === Environment.SANDBOX) return Environment.SANDBOX;
+    // Notifications have it next to what they are about.
+    const { environment } = payload.data ?? payload.summary ?? payload.appData ?? payload;
+    if (environment === Environment.SANDBOX || payload.externalPurchaseToken?.externalPurchaseId?.startsWith('SANDBOX')) {
+      return Environment.SANDBOX;
+    }
   } catch {
     // Malformed JWS is rejected by the production verifier below.
   }
   return Environment.PRODUCTION;
 }
 
-function verifier(environment) {
-  if (!verifiers.has(environment)) {
-    verifiers.set(environment, new SignedDataVerifier(roots, true, environment, bundleId, 6815644799));
-  }
-  return verifiers.get(environment);
+/** Without `online`, a certificate that Apple has revoked is accepted, so nothing may be trusted because of that. */
+function verifier(environment, online = true) {
+  const key = `${environment} ${online}`;
+  if (!verifiers.has(key)) verifiers.set(key, new SignedDataVerifier(roots, online, environment, bundleId, 6815644799));
+  return verifiers.get(key);
 }
