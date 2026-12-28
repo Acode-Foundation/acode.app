@@ -1,11 +1,26 @@
+const { STATUS_CODES } = require('node:http');
+
 function errorHandler(err, _req, res, next) {
   if (res.headersSent) return next(err);
   if (err.message === 'Unexpected end of form') {
     res.status(400).send({ error: 'Upload was interrupted. Please try again.' });
     return;
   }
+  if (isRequestError(err)) {
+    // Not logged, and without its message: errors of the body parser contain the body, such as a password.
+    res.status(err.status).send({ error: STATUS_CODES[err.status] || 'Bad Request' });
+    return;
+  }
   console.error('Unhandled error:', err);
   res.status(500).send({ error: 'Internal server error' });
+}
+
+/**
+ * Whether Express refused the request itself, such as a body that is not JSON or a URL that can't be decoded.
+ * A `status` alone doesn't say that: errors of Google and Apple have the status of their answer to us.
+ */
+function isRequestError({ status, expose, name }) {
+  return status >= 400 && status < 500 && (expose === true || name === 'URIError');
 }
 
 module.exports = errorHandler;
