@@ -843,7 +843,7 @@ describe('the status of a developer', () => {
     const owner = () => db.prepare("SELECT user_id FROM plugin WHERE id = 'other.live'").get().user_id;
     await worker.run('signInAs', 3);
     const refused = await worker.run('answerTransfer', body.requestId, 'accept');
-    expect(refused.status).toBe(409);
+    expect(refused).toMatchObject({ status: 409, body: { code: 'transfer_restricted' } });
     // The reason is not for the new owner.
     expect(refused.body.error).not.toContain(REASON);
     expect(owner()).toBe(DEVELOPER);

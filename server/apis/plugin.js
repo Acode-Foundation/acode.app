@@ -1909,7 +1909,7 @@ router.post('/transfer-requests/:requestId/:action', pluginTransferLimiter, asyn
     }
     if (outcome === 'restricted') {
       // Why is between the owner and the admins.
-      res.status(409).send({ error: "The current owner can't transfer plugins at the moment." });
+      sendRefusal(res, { httpStatus: 409, code: 'transfer_restricted', error: "The current owner can't transfer plugins at the moment." });
       return;
     }
     if (outcome === 'held') {
