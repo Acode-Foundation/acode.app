@@ -14,6 +14,7 @@ const plugin = require('../entities/plugin');
 const RazorpayOrder = require('../entities/razorpayOrder');
 const Sponsor = require('../entities/sponsor');
 const PluginScan = require('../entities/pluginScan');
+const DeveloperStatus = require('../entities/developerStatus');
 const downloadSalesReportCsv = require('../lib/downloadSalesCsv');
 const sendEmail = require('../lib/sendEmail');
 const { validateModeRegex } = require('../lib/modeRegex');
@@ -35,7 +36,7 @@ const { getTrafficDb } = require('../lib/trafficDb');
 const UserSettingsHistory = require('../entities/userSettingsHistory');
 const { LIMITS } = require('../lib/settingsDocument');
 const db = require('../lib/db');
-const { approvePlugin, hidePlugin } = require('./plugin');
+const { approvePlugin, hidePlugin, escapeHtml } = require('./plugin');
 
 const DATA_DIR = path.resolve(__dirname, '../../data');
 
@@ -272,17 +273,80 @@ router.get('/users', async (req, res) => {
     const developers = db.prepare('SELECT DISTINCT user_id FROM plugin WHERE status <> 3 AND user_id IS NOT NULL').pluck().all();
     where.push([User.ID, developers.length ? developers : [0], 'IN']);
   }
+  if (filter === 'restricted') {
+    const restricted = DeveloperStatus.restrictedIds();
+    where.push([User.ID, restricted.length ? restricted : [0], 'IN']);
+  }
 
   const count = await User.count(where);
   const users = await User.get(User.safeColumns, where, {
     page: pageNum,
     limit: limitNum,
   });
+  const changes = DeveloperStatus.latestOf(users.map((user) => user.id));
   res.send({
     pages: Math.ceil(count / limitNum),
-    users,
+    users: users.map((user) => ({ ...user, developer_status: presentDeveloperStatus(changes.get(user.id)) })),
     total: count,
   });
+});
+
+function presentDeveloperStatus(change) {
+  if (!change) return { status: DeveloperStatus.NORMAL };
+  return { status: change.status, reason: change.reason, changedAt: change.created_at, changedBy: change.changed_by_name };
+}
+
+const DEVELOPER_STATUS_EMAILS = {
+  [DeveloperStatus.NORMAL]: ['You can publish plugins normally again', 'The limits on publishing plugins with your Acode account were removed.'],
+  [DeveloperStatus.LIMITED]: [
+    'Your plugin publishing is limited',
+    `Every update of your plugins now waits for a review before it goes live, and you can have one new plugin waiting for approval at a time.
+Your published plugins stay available.`,
+  ],
+  [DeveloperStatus.SUSPENDED]: [
+    'Your plugin publishing is suspended',
+    "You can't submit new plugins or updates with your Acode account. Your published plugins and your earnings are not affected.",
+  ],
+};
+
+router.put('/user/:id/developer-status', async (req, res) => {
+  try {
+    const { status } = req.body || {};
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (!DeveloperStatus.STATUSES.includes(status)) {
+      res.status(400).send({ error: `Status must be one of: ${DeveloperStatus.STATUSES.join(', ')}` });
+      return;
+    }
+    if (!reason) {
+      res.status(400).send({ error: 'A reason is required' });
+      return;
+    }
+    if (reason.length > DeveloperStatus.REASON_MAX_LENGTH) {
+      res.status(400).send({ error: `The reason can have up to ${DeveloperStatus.REASON_MAX_LENGTH} characters` });
+      return;
+    }
+
+    const [user] = await User.get([User.ID, User.NAME, User.EMAIL, User.ROLE], [User.ID, Number(req.params.id)]);
+    if (!user || user.role === User.ROLE_DELETED) {
+      res.status(404).send({ error: 'User not found' });
+      return;
+    }
+    if (user.role === 'admin') {
+      res.status(400).send({ error: 'Admins cannot be limited or suspended' });
+      return;
+    }
+
+    DeveloperStatus.change({ userId: user.id, status, reason, changedBy: req.adminUser.id });
+    res.send(presentDeveloperStatus(DeveloperStatus.latestOf([user.id]).get(user.id)));
+
+    const [subject, text] = DEVELOPER_STATUS_EMAILS[status];
+    Promise.resolve()
+      .then(() => sendEmail(user.email, user.name, subject, `<p>${text}</p><p><strong>Reason:</strong> ${escapeHtml(reason)}</p>`))
+      .catch((error) => console.error('Failed to email a developer about their status:', error));
+  } catch (error) {
+    console.error('Error changing a developer status:', error);
+    if (!res.headersSent) res.status(500).send({ error: 'Unable to change the status, please try again.' });
+  }
 });
 
 router.get('/verification-candidates', (req, res) => {

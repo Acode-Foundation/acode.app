@@ -111,6 +111,13 @@ beforeEach(() => {
     },
     '../entities/pluginTransferRefusal': loadRefusals(),
     '../entities/apiKey': {},
+    '../entities/developerStatus': {
+      suspension: () => null,
+      pendingLimit: () => null,
+      current: () => ({ status: 'normal' }),
+      NORMAL: 'normal',
+      LIMITED: 'limited',
+    },
     '../badWords.json': [],
     '../lib/helpers': helpers,
     '../lib/apiKeyAuth': { getApiKeyAuth: async () => null },

@@ -111,6 +111,13 @@ beforeEach(() => {
     '../entities/pluginTransferRequest': {},
     '../entities/pluginTransferRefusal': {},
     '../entities/apiKey': apiKeyEntity,
+    '../entities/developerStatus': {
+      suspension: () => null,
+      pendingLimit: () => null,
+      current: () => ({ status: 'normal' }),
+      NORMAL: 'normal',
+      LIMITED: 'limited',
+    },
     '../badWords.json': [],
     '../lib/helpers': helpers,
     '../lib/apiKeyAuth': { getApiKeyAuth: async () => apiKeyAuth },
@@ -124,7 +131,7 @@ beforeEach(() => {
     '../lib/pluginScanner': { fileInDir: (dir, name) => path.join(dir, name) },
     '../lib/processLock': { createProcessLock: createLocalLock },
     // No interrupted publishes, and no plugin added while a submission waited.
-    '../lib/db': { prepare: () => ({ get: () => undefined, all: () => [] }) },
+    '../lib/db': { prepare: () => ({ get: () => undefined, all: () => [] }), transaction: (run) => ({ immediate: run }) },
     '../lib/earningsReview': { list: async () => [] },
     '../lib/updateEarnings': { isRunning: () => false },
     '../lib/pluginOwnership': { periods: (_userId, ids) => ({ whole: ids, partial: [] }) },

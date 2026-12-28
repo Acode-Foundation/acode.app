@@ -105,7 +105,7 @@
 
     // Order of the cells: see the rows in index.js.
     .users-table tbody tr:not(:has([colspan])) {
-      grid-template: 'name delete' 'email delete' 'meta delete' / minmax(0, 1fr) auto;
+      grid-template: 'name delete' 'email delete' 'meta delete' 'publishing publishing' / minmax(0, 1fr) auto;
 
       td:nth-child(1) {
         grid-area: meta;
@@ -138,6 +138,14 @@
       }
 
       td:nth-child(5) {
+        grid-area: publishing;
+
+        &:empty {
+          display: none;
+        }
+      }
+
+      td:nth-child(6) {
         grid-area: delete;
       }
     }
