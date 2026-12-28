@@ -30,10 +30,17 @@ const earningsReview = require('../lib/earningsReview');
 const earningsHoldDetails = require('../lib/earningsHoldDetails');
 const recalculateEarnings = require('../lib/recalculateEarnings');
 const { createInsights } = require('../lib/adminInsights');
+const { createSyncInsights } = require('../lib/adminSync');
+const { getTrafficDb } = require('../lib/trafficDb');
+const UserSettingsHistory = require('../entities/userSettingsHistory');
+const { LIMITS } = require('../lib/settingsDocument');
 const db = require('../lib/db');
 const { approvePlugin, hidePlugin } = require('./plugin');
 
+const DATA_DIR = path.resolve(__dirname, '../../data');
+
 const insights = createInsights(db, { tiers: Sponsor.SPONSOR_TIERS });
+const sync = createSyncInsights(db, { getTrafficDb, limits: { copy: LIMITS.storedBytes, versions: UserSettingsHistory.MAX_VERSIONS } });
 
 const router = Router();
 
@@ -59,6 +66,7 @@ const INSIGHTS = {
   plugins: insights.plugins,
   payments: insights.payments,
   modes: getModePlugins,
+  sync: getSyncInsights,
   settings: getSettingsInsights,
 };
 
@@ -74,10 +82,24 @@ router.get('/insights/:section', async (req, res, next) => {
   }
 });
 
+const statData = (name) => fs.stat(path.join(DATA_DIR, name)).catch(() => null);
+
+async function getSyncInsights() {
+  const [dbFile, disk] = await Promise.all([statData('db.sqlite3'), fs.statfs(DATA_DIR).catch(() => null)]);
+  return {
+    ...sync.summary(),
+    system: {
+      database: dbFile?.size ?? null,
+      // What is left for this process, without the part that only root may use.
+      disk: disk && { free: disk.bavail * disk.bsize, total: disk.blocks * disk.bsize },
+    },
+  };
+}
+
 async function getSettingsInsights() {
   const [threshold, dbFile, trafficFile] = await Promise.all([
     AppConfig.getValue('payment_threshold'),
-    ...['db.sqlite3', 'traffic.sqlite3'].map((name) => fs.stat(path.resolve(__dirname, '../../data', name)).catch(() => null)),
+    ...['db.sqlite3', 'traffic.sqlite3'].map(statData),
   ]);
   const { pro, proOrders } = insights.revenue();
   return {

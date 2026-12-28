@@ -139,7 +139,7 @@ function adminPage() {
       // Some tabs have a line of text, and others one that opens.
       at(TEXTS.includes(active) ? [0, 6] : [7, 5], BOARDS[active] ? board(BOARDS[active]) : block([362, 358])),
       // The list of the tab, or the settings.
-      ...(active === 'dashboard' || active === 'subscriptions' ? [] : [block([556, 700])]),
+      ...(['dashboard', 'subscriptions', 'sync'].includes(active) ? [] : [block([556, 700])]),
     ],
   });
 }

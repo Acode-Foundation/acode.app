@@ -58,6 +58,12 @@ An account has one app session, so signing in on another device signs the first 
 7. On `413`, show the setting named by `key` and sync the others without it. It is the largest one that was sent, or a new one if there are too many. Without a `key`, the request was too large to be read (over 272 KB): leave out the largest setting that was sent. If a key binding is the largest or is named, show that the sync failed. Everything saved before stays.
 8. To go back to an earlier version, load it, apply it locally and let step 3 send the difference. After "Keep" in step 4, the replaced settings are usually there too, unless another version was kept in the 10 minutes before them. After "Don't keep", the settings of this device are not, because they were never sent.
 
+## Statistics for admins
+
+The Settings sync tab of the admin panel (`server/lib/adminSync.js`) shows how many Pro accounts sync, the space it takes, failed requests and server downtime. It reads only the size of the settings, never their content.
+
+Requests and failures come from the traffic history, so they have no accounts and go back a month. `routeLabel` in `server/lib/traffic.js` names every request to `/api/settings-sync`, also those that are refused or fail. Downtime is every minute that no worker has saved.
+
 ## Limits
 
 They are in `server/lib/settingsDocument.js`: 256 KB per document, 1000 keys per section, names of 128 characters and 12 levels of nesting. A document may also take only 32 KB once compressed. That is over 50 times what real settings need, but files, images and archives hardly compress, so settings are of no use for storing them. The body is read only after the account was checked, and an account can send 120 requests in 15 minutes to each worker.

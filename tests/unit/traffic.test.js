@@ -1,6 +1,6 @@
 import http from 'node:http';
 import express from 'express';
-import { createTraffic, percentile } from '../../server/lib/traffic';
+import { createTraffic, percentile, routeLabel } from '../../server/lib/traffic';
 import { openTrafficDb } from '../../server/lib/trafficDb';
 import { groupLocations, locate } from '../../server/lib/trafficLocations';
 
@@ -198,6 +198,33 @@ it('names requests by route pattern and measures bytes on a reused connection', 
   // Bodies plus headers of these two responses only, not everything sent on the connection so far.
   expect(plugin.bytesOut).toBeGreaterThan(10000);
   expect(plugin.bytesOut).toBeLessThan(12000);
+});
+
+it('names requests of settings sync also when they are refused or fail', async () => {
+  const app = express();
+  const names = [];
+  app.use((req, res, next) => {
+    res.once('close', () => names.push(routeLabel(req)));
+    next();
+  });
+  const sync = express.Router();
+  sync.use((req, res, next) => (req.query.user ? next() : res.status(401).send({ error: 'Not logged in.' })));
+  for (const path of ['/', '/history/:revision']) {
+    sync.get(path, () => {
+      throw new Error('Broken');
+    });
+  }
+  app.use('/api/settings-sync', sync);
+  app.use((_error, _req, res, _next) => res.status(500).send({ error: 'Broken' }));
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  for (const path of ['/api/settings-sync', '/api/settings-sync?user=1', '/API/Settings-Sync/history/5?user=1']) {
+    await (await fetch(`http://127.0.0.1:${server.address().port}${path}`)).text();
+  }
+  await vi.waitFor(() => expect(names).toHaveLength(3));
+  await new Promise((resolve) => server.close(resolve));
+  // Express resets the `baseUrl` when an error leaves the router.
+  expect(names).toEqual(['GET /api/settings-sync (refused)', 'GET /api/settings-sync', 'GET /api/settings-sync/history/:revision']);
 });
 
 it('adds up the workers of a cluster, whichever one answers', () => {

@@ -37,6 +37,7 @@ const RANGES = {
 };
 /** The admin panel's own updates, so counting them would measure the measurement. */
 const OWN_PATH = /^\/api\/admin\/(?:live|failed-requests)(?:[/?]|$)/i;
+const SYNC_PATH = /^\/api\/settings-sync(?:[/?]|$)/i;
 
 function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = createLoadSampler(), worker } = {}) {
   const startedAt = now();
@@ -474,12 +475,15 @@ function isApiRequest(req) {
 function routeLabel(req) {
   if (req.method === 'OPTIONS') return 'OPTIONS (CORS preflight)';
   const pattern = [req.route?.path].flat()[0];
+  // Read by its admin tab (adminSync.js), so also refused requests are named, and failed ones although Express has reset their `baseUrl`.
+  const isSync = SYNC_PATH.test(req.originalUrl);
+  if (typeof pattern !== 'string' && isSync) return `${req.method} /api/settings-sync (refused)`;
   if (typeof pattern !== 'string') return isApiRequest(req) ? 'API: refused or not found' : 'Website: redirected or refused';
   if (!isApiRequest(req)) {
     if (pattern === '*path') return 'Website pages';
     if (pattern === '/:filename') return 'Website files (scripts, styles, images)';
   }
-  const base = (req.baseUrl || '').toLowerCase();
+  const base = isSync ? '/api/settings-sync' : (req.baseUrl || '').toLowerCase();
   return `${req.method} ${base}${pattern === '/' && base ? '' : pattern}`.slice(0, 120);
 }
 
