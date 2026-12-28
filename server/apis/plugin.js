@@ -2274,10 +2274,17 @@ async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, ico
       }
       // A fixed version of a rejected plugin goes back to the admins, in the same write as its version, so that a rejection
       // of this version stays. The reason is kept until an admin decides again.
-      const rejection =
-        onResubmitted &&
-        db.prepare('SELECT status_change_message AS reason FROM plugin WHERE id = ? AND status = ?').get(pluginId, Plugin.STATUS_REJECTED);
-      await Plugin.update(rejection ? [...updates, [Plugin.STATUS, Plugin.STATUS_PENDING]] : updates, [Plugin.ID, pluginId]);
+      let rejection;
+      let saved;
+      // Status changes don't take the plugin's lock, so nothing may change the status between the two statements.
+      // Plugin.update runs its SQL before it returns, so it is inside the transaction.
+      db.transaction(() => {
+        rejection =
+          onResubmitted &&
+          db.prepare('SELECT status_change_message AS reason FROM plugin WHERE id = ? AND status = ?').get(pluginId, Plugin.STATUS_REJECTED);
+        saved = Plugin.update(rejection ? [...updates, [Plugin.STATUS, Plugin.STATUS_PENDING]] : updates, [Plugin.ID, pluginId]);
+      }).immediate();
+      await saved;
       if (rejection) onResubmitted(rejection.reason);
     },
   });
