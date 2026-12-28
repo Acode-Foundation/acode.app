@@ -1152,12 +1152,11 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
       if (suspended) return suspended;
       if (packageChanged) return pluginStatus === Plugin.STATUS_REJECTED ? DeveloperStatus.pendingLimit(user.id, pluginId) : null;
       // Only new versions can be held for a review, so new details of a public plugin would skip it.
-      if (pluginStatus !== Plugin.STATUS_APPROVED || DeveloperStatus.current(user.id).status !== DeveloperStatus.LIMITED) return null;
-      return {
-        httpStatus: 409,
-        code: 'review_required',
-        error: 'Every update of your plugins needs a review, also when only the details change. Raise the version to submit one.',
-      };
+      return pluginStatus === Plugin.STATUS_APPROVED ? DeveloperStatus.unreviewedChange(user.id) : null;
+    };
+    const toOutcome = (error) => {
+      if (error.refusal) return { denied: error.refusal };
+      throw error;
     };
 
     // Checked and compared again under the lock: the plugin may have been deleted or transferred, or another upload may
@@ -1222,24 +1221,22 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
               zipFrom: uploadPath,
               icon,
               onResubmitted,
-              refuseResubmission: () => uploadRefusal(Plugin.STATUS_REJECTED),
+              refuse: (isResubmitted) =>
+                DeveloperStatus.suspension(user.id) || (isResubmitted ? DeveloperStatus.pendingLimit(user.id, pluginId) : null),
             }),
           );
           return { held: false, skuErrors: published, resubmitted };
-        } catch (error) {
-          if (error.refusal) return { denied: error.refusal };
-          throw error;
         } finally {
           await fs.promises.rm(uploadPath, { force: true });
         }
-      });
+      }).catch(toOutcome);
     } else {
       // In the plugin's queue too, so that nothing newer is overwritten.
       outcome = await withPluginLock(pluginId, async (lock) => {
         const { refused } = await readCurrent();
         if (refused) return refused;
-        return { held: false, skuErrors: await applyPluginUpdate(lock, pluginId, updates, name) };
-      });
+        return { held: false, skuErrors: await applyPluginUpdate(lock, pluginId, updates, name, uploadRefusal) };
+      }).catch(toOutcome);
     }
 
     if (outcome.missing) {
@@ -1637,9 +1634,14 @@ router.patch('/:id/supported-editor', async (req, res) => {
       return;
     }
 
-    const [plugin] = await Plugin.get([Plugin.ID, Plugin.USER_ID], [Plugin.ID, id]);
+    const [plugin] = await Plugin.get([Plugin.ID, Plugin.USER_ID, Plugin.STATUS], [Plugin.ID, id]);
     if (!plugin || plugin.user_id !== user.id) {
       res.status(404).send({ error: 'Plugin not found' });
+      return;
+    }
+    const refusal = plugin.status === Plugin.STATUS_APPROVED ? DeveloperStatus.unreviewedChange(user.id) : DeveloperStatus.suspension(user.id);
+    if (refusal) {
+      sendRefusal(res, refusal);
       return;
     }
 
@@ -2277,7 +2279,7 @@ async function writeUpload(pluginId, zipBuffer) {
  * Scan a new version of a published plugin against the live zip. A passing
  * update is published immediately; anything else (including a scanner
  * failure, and every update of a limited developer) is staged and recorded as a pending update for admin review.
- * @returns {Promise<{ held: boolean, decision: ReturnType<typeof decideUpdate>, skuErrors: object[] }>}
+ * @returns {Promise<{ held: boolean, decision: ReturnType<typeof decideUpdate>, skuErrors: object[] } | { denied: object }>}
  */
 async function scanPublishedUpdate({ lock, row, user, version, name, updates, zipBuffer, icon }) {
   const pluginId = row.id;
@@ -2287,7 +2289,10 @@ async function scanPublishedUpdate({ lock, row, user, version, name, updates, zi
     const live = livePath(pluginId);
     const scan = await scanUpload({ uploadPath, livePath: fs.existsSync(live) ? live : null });
     // Read after the scan, which takes a while, so that a change of the status counts at once.
-    const decision = holdIfRestricted(decideUpdate(scan), user.id);
+    const restriction = DeveloperStatus.unreviewedChange(user.id);
+    if (restriction?.code === 'publishing_suspended') return { denied: restriction };
+    let decision = decideUpdate(scan);
+    if (restriction) decision = holdForDeveloper(decision);
     const base = {
       pluginId,
       userId: user.id,
@@ -2296,29 +2301,37 @@ async function scanPublishedUpdate({ lock, row, user, version, name, updates, zi
       kind: PluginScan.KIND_UPDATE,
       scan,
       zipBuffer,
-      decision,
     };
 
     lock.renew();
     await discardHeldUpdates(pluginId);
-    if (decision.hold) {
-      const hash = sha256(zipBuffer);
-      await fs.promises.rename(uploadPath, stagedZipPath(pluginId, hash));
-      await fs.promises.writeFile(stagedIconPath(pluginId, hash), icon, 'base64');
-      await insertScan({ ...base, status: PluginScan.STATUS_PENDING, changes: serializeChanges(updates) });
-      return { held: true, decision, skuErrors: [] };
+    if (!decision.hold) {
+      try {
+        const skuErrors = await publishWithScanRecord({ ...base, decision }, () =>
+          publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon, refuse: () => DeveloperStatus.unreviewedChange(user.id) }),
+        );
+        return { held: false, decision, skuErrors };
+      } catch (error) {
+        // Limited while the price was set on Google Play: hold the update after all. The old zip is live again, and the
+        // upload is back at its path.
+        if (error.refusal?.code !== 'review_required') throw error;
+        decision = holdForDeveloper(decision);
+        lock.renew();
+      }
     }
 
-    const skuErrors = await publishWithScanRecord(base, () => publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon }));
-    return { held: false, decision, skuErrors };
+    const hash = sha256(zipBuffer);
+    await fs.promises.rename(uploadPath, stagedZipPath(pluginId, hash));
+    await fs.promises.writeFile(stagedIconPath(pluginId, hash), icon, 'base64');
+    await insertScan({ ...base, decision, status: PluginScan.STATUS_PENDING, changes: serializeChanges(updates) });
+    return { held: true, decision, skuErrors: [] };
   } finally {
     await fs.promises.rm(uploadPath, { force: true });
   }
 }
 
 /** Updates of limited developers wait for a review, whatever the scan says. Its recommendation is kept for the admins. */
-function holdIfRestricted(decision, userId) {
-  if (DeveloperStatus.current(userId).status === DeveloperStatus.NORMAL) return decision;
+function holdForDeveloper(decision) {
   return { ...decision, hold: true, reasons: [...decision.reasons, 'Every update of this developer needs a review'] };
 }
 
@@ -2338,11 +2351,11 @@ async function discardHeldUpdates(pluginId) {
  * @param {Array<[string, any]>} updates
  * @param {string} name plugin name to register the SKU under
  * @param {{ zipFrom: string, icon?: string, iconFrom?: string, onResubmitted?: false | ((reason: string | null) => void),
- *   refuseResubmission?: () => import('../entities/developerStatus').Refusal | null }} source
- *   `onResubmitted` makes a rejected plugin pending again and gets the reason of the rejection. `refuseResubmission` can
- *   refuse that: the old zip is restored, and the thrown error has the `refusal`
+ *   refuse?: (isResubmitted: boolean) => import('../entities/developerStatus').Refusal | null }} source
+ *   `onResubmitted` makes a rejected plugin pending again and gets the reason of the rejection. `refuse` is asked in the
+ *   write that saves the update. If it refuses, the old zip is restored, and the thrown error has the `refusal`
  */
-async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom, onResubmitted, refuseResubmission }) {
+async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom, onResubmitted, refuse }) {
   const skuErrors = await registerPriceChange(lock, pluginId, updates, name);
   lock.renew();
   await replaceWithRollback({
@@ -2366,9 +2379,8 @@ async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, ico
         rejection =
           onResubmitted &&
           db.prepare('SELECT status_change_message AS reason FROM plugin WHERE id = ? AND status = ?').get(pluginId, Plugin.STATUS_REJECTED);
-        // Uploads of the developer's other plugins don't wait for this lock, so they are counted in the same write.
-        const refusal = rejection && refuseResubmission?.();
-        if (refusal) throw Object.assign(new Error(refusal.error), { refusal });
+        // Uploads of the developer's other plugins and changes of their status don't wait for this lock.
+        throwRefusal(refuse?.(Boolean(rejection)));
         saved = Plugin.update(rejection ? [...updates, [Plugin.STATUS, Plugin.STATUS_PENDING]] : updates, [Plugin.ID, pluginId]);
       }).immediate();
       await saved;
@@ -2388,6 +2400,11 @@ async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, ico
     console.error(`Published ${pluginId} but could not update its icon:`, error);
   }
   return skuErrors;
+}
+
+/** @param {import('../entities/developerStatus').Refusal | null} [refusal] */
+function throwRefusal(refusal) {
+  if (refusal) throw Object.assign(new Error(refusal.error), { refusal });
 }
 
 async function discardStaged({ zip, icon }) {
@@ -2561,11 +2578,19 @@ async function registerPriceChange(lock, pluginId, updates, name) {
  * @param {string} pluginId
  * @param {Array<[string, any]>} updates
  * @param {string} name plugin name to register the SKU under
+ * @param {(status: number) => import('../entities/developerStatus').Refusal | null} refuse asked with the status of the
+ *   plugin in the write that saves the changes. The thrown error has the `refusal`
  */
-async function applyPluginUpdate(lock, pluginId, updates, name) {
+async function applyPluginUpdate(lock, pluginId, updates, name, refuse) {
   const skuErrors = await registerPriceChange(lock, pluginId, updates, name);
   lock.renew();
-  await Plugin.update(updates, [Plugin.ID, pluginId]);
+  let saved;
+  // As in publishUpdate, the SQL runs before Plugin.update returns.
+  db.transaction(() => {
+    throwRefusal(refuse(db.prepare('SELECT status FROM plugin WHERE id = ?').get(pluginId)?.status));
+    saved = Plugin.update(updates, [Plugin.ID, pluginId]);
+  }).immediate();
+  await saved;
   return skuErrors;
 }
 

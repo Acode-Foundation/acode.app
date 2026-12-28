@@ -154,6 +154,7 @@ const commands = {
   },
   setDeveloperStatus: (id, status, reason) =>
     call('put', '/user/:id/developer-status', { params: { id }, body: { status, reason }, router: requireServer('./apis/admin') }),
+  setEditor: (id, editor) => call('patch', '/:id/supported-editor', { params: { id }, body: { supported_editor: editor } }),
   transfer: (id, email) => call('post', '/:id/transfer', { params: { id }, body: { email, agreed: true } }),
   answerTransfer: (requestId, action) => call('post', '/transfer-requests/:requestId/:action', { params: { requestId, action } }),
   users: (query) => call('get', '/users', { query, router: requireServer('./apis/admin') }),

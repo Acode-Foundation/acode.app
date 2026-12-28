@@ -115,6 +115,7 @@ beforeEach(() => {
       suspension: () => null,
       pendingLimit: () => null,
       transferRefusal: () => null,
+      unreviewedChange: () => null,
       current: () => ({ status: 'normal' }),
       NORMAL: 'normal',
       LIMITED: 'limited',

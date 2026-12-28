@@ -702,8 +702,15 @@ describe('the status of a developer', () => {
     return worker;
   }
 
-  it('lets two plugins wait for approval, and more once one is reviewed', async () => {
+  /** More plugins of the developer that wait for their approval. */
+  function addPending(count) {
+    const insert = db.prepare("INSERT INTO plugin (id, sku, name, version, user_id, status) VALUES (?, ?, ?, '1.0.0', ?, 0)");
+    for (let i = 1; i <= count; i++) insert.run(`other.waiting${i}`, `sku${i}`, `Waiting ${i}`, DEVELOPER);
+  }
+
+  it('lets five plugins wait for approval, and more once one is reviewed', async () => {
     const worker = await developer();
+    addPending(3);
     expect(await submit(worker, 'other.one')).toMatchObject({ status: 200 });
     expect(await submit(worker, 'other.two')).toMatchObject({ status: 200 });
     expect(await submit(worker, 'other.three')).toMatchObject({ status: 409, body: { code: 'pending_limit' } });
@@ -718,7 +725,7 @@ describe('the status of a developer', () => {
   it('counts plugins that two workers save at the same moment', async () => {
     const [first, second] = [await developer(), await startWorker()];
     await second.run('signInAs', DEVELOPER);
-    await submit(first, 'other.one');
+    addPending(4);
     const submitting = await first.runUntil('sku', 'create', { id: 'other.two', version: '1.0.0', price: 100 });
     expect(await submit(second, 'other.three')).toMatchObject({ status: 200 });
     first.resume();
@@ -727,14 +734,13 @@ describe('the status of a developer', () => {
   });
 
   it('has no limit for admins', async () => {
-    for (const id of ['acode.one', 'acode.two', 'acode.three']) expect(await submit(workers[0], id)).toMatchObject({ status: 200 });
+    for (const n of [1, 2, 3, 4, 5, 6]) expect(await submit(workers[0], `acode.new${n}`)).toMatchObject({ status: 200 });
   });
 
   it('counts a new version of a rejected plugin as one that waits', async () => {
     const worker = await developer({ plugins: ['other.old'] });
     db.prepare("UPDATE plugin SET status = 2 WHERE id = 'other.old'").run();
-    await submit(worker, 'other.one');
-    await submit(worker, 'other.two');
+    addPending(5);
     expect(await worker.run('update', { id: 'other.old', version: '2.0.0' })).toMatchObject({ status: 409, body: { code: 'pending_limit' } });
     expect(statusOf('other.old')).toBe(2);
     expect(rowVersion('other.old')).toBe('1.0.0');
@@ -757,6 +763,65 @@ describe('the status of a developer', () => {
     expect([rowVersion('other.one'), await zipVersion('other.one')]).toEqual(['1.0.0', '1.0.0']);
     expect(backups()).toEqual([]);
     expect(db.prepare("SELECT COUNT(*) AS n FROM plugin_scan WHERE plugin_id = 'other.one' AND version = '2.0.0'").get().n).toBe(0);
+  });
+
+  /** What an admin does while an upload is busy. */
+  const restrict = (status) =>
+    db.prepare('INSERT INTO developer_status (user_id, status, reason, changed_by) VALUES (?, ?, ?, 1)').run(DEVELOPER, status, REASON);
+
+  it('holds an update when the developer is limited while its price is set on Google Play', async () => {
+    const worker = await developer({ plugins: ['other.live'] });
+    const updating = await worker.runUntil('sku', 'update', { id: 'other.live', version: '2.0.0', price: 100 });
+    restrict('limited');
+    worker.resume();
+    expect(await updating.result).toMatchObject({ status: 200, body: { review: true } });
+    expect([rowVersion('other.live'), await zipVersion('other.live')]).toEqual(['1.0.0', '1.0.0']);
+    expect(backups()).toEqual([]);
+
+    expect(await workers[0].run('review', pendingScan(), 'approve')).toMatchObject({ status: 200 });
+    expect([rowVersion('other.live'), await zipVersion('other.live')]).toEqual(['2.0.0', '2.0.0']);
+  });
+
+  it.each([
+    ['a new version', '2.0.0', 'suspended', 'publishing_suspended'],
+    ['new details', '1.0.0', 'suspended', 'publishing_suspended'],
+    ['new details', '1.0.0', 'limited', 'review_required'],
+  ])('refuses %s (%s) when the developer is %s while the price is set on Google Play', async (_what, version, status, code) => {
+    const worker = await developer({ plugins: ['other.live'] });
+    const updating = await worker.runUntil('sku', 'update', { id: 'other.live', version, price: 100 });
+    restrict(status);
+    worker.resume();
+    expect(await updating.result).toMatchObject({ body: { code } });
+    expect(db.prepare("SELECT version, price FROM plugin WHERE id = 'other.live'").get()).toEqual({ version: '1.0.0', price: null });
+    expect(await zipVersion('other.live')).toBe('1.0.0');
+  });
+
+  it('refuses an update when the developer is suspended during the scan, and keeps the one that waits', async () => {
+    const worker = await developer({ status: 'limited', plugins: ['other.live'] });
+    await worker.run('update', { id: 'other.live', version: '1.1.0' });
+    const waiting = pendingScan();
+
+    const script = path.join(copy.root, 'scanner.cjs');
+    const suspend = `require('better-sqlite3')('data/db.sqlite3').prepare("INSERT INTO developer_status (user_id, status, reason, changed_by) VALUES (${DEVELOPER}, 'suspended', 'x', 1)").run();`;
+    fs.writeFileSync(script, `${suspend}\n${fs.readFileSync(script, 'utf8')}`);
+    expect(await worker.run('update', { id: 'other.live', version: '1.2.0' })).toMatchObject({
+      status: 403,
+      body: { code: 'publishing_suspended' },
+    });
+    expect(pendingScan()).toBe(waiting);
+  });
+
+  it.each([
+    ['limited', 1, 'review_required'],
+    ['suspended', 1, 'publishing_suspended'],
+    ['suspended', 0, 'publishing_suspended'],
+    ['limited', 0, undefined],
+    ['normal', 1, undefined],
+  ])('answers a %s developer who changes the editor of a plugin with status %i', async (status, pluginStatus, code) => {
+    const worker = await developer({ status, plugins: ['other.live'] });
+    db.prepare("UPDATE plugin SET status = ?, supported_editor = 'all' WHERE id = 'other.live'").run(pluginStatus);
+    expect((await worker.run('setEditor', 'other.live', 'cm')).body.code).toBe(code);
+    expect(db.prepare("SELECT supported_editor AS editor FROM plugin WHERE id = 'other.live'").get().editor).toBe(code ? 'all' : 'cm');
   });
 
   it.each(['limited', 'suspended'])('does not let a %s developer transfer a plugin to another account', async (status) => {

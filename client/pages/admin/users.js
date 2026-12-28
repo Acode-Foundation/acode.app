@@ -130,6 +130,11 @@ export default function Users({ signal }) {
     details.update([{ id: 'signIn', wide: true, node: barList({ title: 'Sign-in methods', rows: countRows(data.signIn) }) }]);
   }
 
+  /** Someone who is normal again no longer belongs in the restricted list. */
+  function onStatusChange() {
+    if (filter === 'restricted') goTo(currentPage.value);
+  }
+
   /**
    * Go to a specific page
    * @param {number} page
@@ -187,7 +192,7 @@ export default function Users({ signal }) {
           </td>
           <td>{user.email}</td>
           <td>{moment(user.created_at).format('DD-MM-YY')}</td>
-          <td>{!['admin', 'deleted'].includes(user.role) && <DeveloperStatusBadge user={user} />}</td>
+          <td>{!['admin', 'deleted'].includes(user.role) && <DeveloperStatusBadge user={user} onChange={onStatusChange} />}</td>
           <td style={{ textAlign: 'center' }}>
             <IconButton data-action='delete' data-user-id={user.id} icon='delete' className='delete' label={`Delete ${user.name}`} />
           </td>
@@ -205,7 +210,7 @@ export default function Users({ signal }) {
 }
 
 /** Shows what the developer may publish, and changes it. The tooltip says who decided it, when and why. */
-function DeveloperStatusBadge({ user }) {
+function DeveloperStatusBadge({ user, onChange }) {
   const { status = 'normal', reason, changedAt, changedBy } = user.developer_status || {};
   const { text, tone } = DEVELOPER_STATUSES[status];
   const title = reason
@@ -214,7 +219,9 @@ function DeveloperStatusBadge({ user }) {
   const badge = <Badge menu={true} tone={tone} text={text} title={title} aria-label={`Publishing of ${user.name}: ${text}. Change`} />;
   badge.onclick = async () => {
     const changed = await changeDeveloperStatus(user);
-    if (changed) badge.replaceWith(<DeveloperStatusBadge user={{ ...user, developer_status: changed }} />);
+    if (!changed) return;
+    badge.replaceWith(<DeveloperStatusBadge user={{ ...user, developer_status: changed }} onChange={onChange} />);
+    onChange();
   };
   return badge;
 }

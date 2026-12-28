@@ -38,7 +38,7 @@ class DeveloperStatus extends Entity {
   STATUSES = [this.NORMAL, this.LIMITED, this.SUSPENDED];
 
   /** How many plugins of one developer may wait for their approval at the same time. */
-  PENDING_LIMITS = { [this.NORMAL]: 2, [this.LIMITED]: 1 };
+  PENDING_LIMITS = { [this.NORMAL]: 5, [this.LIMITED]: 1 };
   REASON_MAX_LENGTH = 500;
 
   constructor() {
@@ -95,6 +95,20 @@ class DeveloperStatus extends Entity {
     const { status, reason } = this.current(userId);
     if (status !== this.SUSPENDED) return null;
     return { httpStatus: 403, code: 'publishing_suspended', error: `Your account can't publish plugins or updates. Reason: ${reason}` };
+  }
+
+  /**
+   * Why a change of a public plugin can't go live without a review, or null.
+   * @param {number} userId
+   * @returns {Refusal | null}
+   */
+  unreviewedChange(userId) {
+    if (this.current(userId).status !== this.LIMITED) return this.suspension(userId);
+    return {
+      httpStatus: 409,
+      code: 'review_required',
+      error: 'Every update of your plugins needs a review, also when only the details change. Raise the version to submit one.',
+    };
   }
 
   /**
