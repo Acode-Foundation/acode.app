@@ -3,7 +3,7 @@ const { VerificationException, VerificationStatus } = require('@apple/app-store-
 /** Why a notification of a store isn't accepted. The stores send it again later, except the sandbox of the App Store. */
 class StoreNotificationError extends Error {
   /**
-   * @param {401 | 503} status 401 if it isn't from the store or not for us, 503 if that can't be checked right now
+   * @param {401 | 503} status 401 if it isn't from the store or not for us, 503 if that can't be checked, or the purchase can't be acknowledged, right now
    * @param {string} message goes into the answer and the failure log, so nothing of the notification may be in it
    * @param {unknown} [cause]
    */

@@ -11,7 +11,7 @@ const ONE_TIME_EVENTS = { 1: 'purchased', 2: 'cancelled', 3: 'rewarded' };
 const REFUND_EVENTS = { 1: 'refunded', 2: 'partly refunded' };
 let googleKeys;
 
-module.exports = { verifyPushToken, readGooglePlayNotification };
+module.exports = { verifyPushToken, readGooglePlayNotification, logGooglePlayEvent };
 
 /**
  * Checks that a request is from our Pub/Sub subscription, by the token that Google signs for its service account.
@@ -53,26 +53,24 @@ function notForUs(claim, cause) {
 }
 
 /**
- * Reads and logs the message of Pub/Sub. Only call this after `verifyPushToken`. One that can't be read is accepted, because
+ * Reads the message of Pub/Sub. Only call this after `verifyPushToken`. One that can't be read is accepted, because
  * sending it again won't change that.
  * @param {unknown} body
+ * @returns {object | undefined} the notification
  * @throws {StoreNotificationError}
  */
 function readGooglePlayNotification(body) {
   // Every event would look like this, so Pub/Sub has to keep them until the subscription is corrected.
   if (!body?.message) throw new StoreNotificationError(503, 'Not a message of Pub/Sub. Is payload unwrapping turned on?');
-  let notification;
   try {
-    notification = JSON.parse(Buffer.from(body.message.data, 'base64').toString('utf8'));
+    return JSON.parse(Buffer.from(body.message.data, 'base64').toString('utf8')) ?? {};
   } catch {
     console.warn('Ignored a notification of Google Play that can’t be read');
-    return;
   }
-  logEvent(notification ?? {});
 }
 
 /** Only what happened to which product, never the order id or the token. Google doesn't name the product of a refund. */
-function logEvent(notification) {
+function logGooglePlayEvent(notification) {
   const { packageName, eventTimeMillis, oneTimeProductNotification: product, voidedPurchaseNotification: voided } = notification;
   let event;
   if (product) event = `${ONE_TIME_EVENTS[product.notificationType] ?? `type ${product.notificationType}`} ${product.sku}`;

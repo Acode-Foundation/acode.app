@@ -3,6 +3,7 @@ const { config } = require('dotenv');
 const path = require('node:path');
 const moment = require('moment');
 const setAuth = require('../lib/gapis');
+const acknowledgeSales = require('../lib/acknowledgeSales');
 const updateOrders = require('../lib/updateOrders');
 const sendEmail = require('../lib/sendEmail');
 
@@ -28,7 +29,10 @@ module.exports = async () => {
 
     const startDate = moment({ year: startYear, month: startMonth }).startOf('month').format('YYYY-MM-DD');
     const endDate = moment({ year: endYear, month: endMonth }).endOf('month').format('YYYY-MM-DD');
-    await updateOrders(startDate, endDate, google);
+    // Neither may stop the other.
+    const results = await Promise.allSettled([updateOrders(startDate, endDate, google), acknowledgeSales(google.androidpublisher('v3'))]);
+    const problems = results.filter(({ status }) => status === 'rejected').map(({ reason }) => reason.message);
+    if (problems.length) throw new Error(problems.join(' '));
     sendEmail('dellevenjack+notification@gmail.com', 'Ajit Kumar', 'Daily cron job completed', 'Cron job completed successfully');
   } catch (error) {
     sendEmail('me@ajitkumar.dev', 'Ajit Kumar', 'Daily cron job failed', `Cron job failed, ${error.message}`);

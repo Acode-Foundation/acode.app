@@ -22,7 +22,7 @@ const { SCOPE_PLUGIN_CREATE, SCOPE_PLUGIN_PUBLISH, MAX_PLUGINS_PER_KEY, hasScope
 const getRazorpay = require('../lib/razorpay');
 const sendEmail = require('../lib/sendEmail');
 const { convertPrice } = require('../lib/exchangeRates');
-const { googlePurchaseAmount, googlePurchaseCompletion } = require('../lib/googlePurchase');
+const { googlePurchaseAmount, googlePurchaseCompletion, purchaseErrorReason } = require('../lib/googlePurchase');
 const checkGooglePurchaseAccounting = require('../lib/checkGooglePurchaseAccounting');
 const { isModeKeywordSafe, validateModeRegex } = require('../lib/modeRegex');
 const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter, pluginTransferLimiter } = require('../lib/rateLimits');
@@ -3069,7 +3069,7 @@ async function verifyPurchase(order, plugin) {
     return false;
   } catch (err) {
     // Provider API unreachable — don't block download, log for monitoring
-    console.error(`Purchase verification failed (provider=${order.provider}):`, err.message);
+    console.error(`Purchase verification failed (provider=${order.provider}):`, purchaseErrorReason(err));
     return true;
   }
 }

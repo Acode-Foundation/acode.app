@@ -128,7 +128,7 @@ it('does not promote or move an order if its zeroed estimate cannot be restored'
   plugin.price = undefined;
   await expect(sync()).rejects.toThrow('Google purchase sync failed');
   expect(savedOrder()).toMatchObject({ state: 2, amount: 0, created_at: '2026-10-31 12:00:00' });
-  expect(console.error).toHaveBeenCalledWith('Error updating order %s: %s', 'GPA.test', 'Purchase amount unavailable.');
+  expect(console.error).toHaveBeenCalledWith('Error updating order %s: %s', 1, 'Purchase amount unavailable.');
 });
 
 it.each([2, 1])('does not recognize earnings while Google reports state %s', async (purchaseState) => {
@@ -299,4 +299,11 @@ it('logs missing developer attribution without inventing a hold owner', async ()
   await expect(checkAccounting(savedOrder())).resolves.toBeNull();
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining('no developer attribution'), 1, 'test.plugin');
   await expect(reviews.listAll()).resolves.toEqual({ holds: [], invalidMarkers: [] });
+});
+
+it('logs why Google could not be asked without the address, which contains the token', async () => {
+  const error = Object.assign(new Error('request to https://example.com/tokens/pending-token failed'), { config: {}, code: 'ECONNRESET' });
+  googleGet.mockRejectedValue(error);
+  await expect(sync()).rejects.toThrow('Google purchase sync failed (purchase_order IDs): 1.');
+  expect(console.error.mock.calls).toEqual([['Error updating order %s: %s', 1, 'Google Play: ECONNRESET']]);
 });

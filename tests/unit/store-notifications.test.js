@@ -5,6 +5,7 @@ import loadWithDb from './fixtures/loadWithDb.cjs';
 
 const fs = require('node:fs');
 const { gzipSync } = require('node:zlib');
+const { google } = require('googleapis');
 
 const AUDIENCE = 'https://acode.app/api/store-notifications/google-play';
 const EMAIL = 'play-push@acode.iam.gserviceaccount.com';
@@ -20,6 +21,8 @@ const stranger = await createAppStoreSigner();
 let server;
 let origin;
 let googleKeys;
+let lookUp;
+let acknowledge;
 
 beforeEach(async () => {
   vi.stubEnv('GOOGLE_PLAY_PUSH_AUDIENCE', AUDIENCE);
@@ -37,6 +40,10 @@ beforeEach(async () => {
   vi.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) =>
     String(file).endsWith('AppleRootCA-G3.cer') ? apple.root : readFileSync(file, ...args),
   );
+
+  lookUp = vi.fn(async () => ({ data: { purchaseState: 0, acknowledgementState: 0 } }));
+  acknowledge = vi.fn(async () => ({}));
+  vi.spyOn(google, 'androidpublisher').mockReturnValue({ purchases: { products: { get: lookUp, acknowledge } } });
 
   // Fresh modules for every test, because they keep the keys of Google and the certificates of Apple that were checked.
   const loaded = loadWithDb(':memory:');
@@ -131,7 +138,11 @@ describe('Google Play', () => {
     ['that is a test', { version: '1.0', packageName: 'com.foxdebug.acodefree', testNotification: { version: '1.0' } }],
     [
       'about a purchase',
-      { ...voided(), voidedPurchaseNotification: undefined, oneTimeProductNotification: { notificationType: 1, sku: 'acode_pro_new' } },
+      {
+        ...voided(),
+        voidedPurchaseNotification: undefined,
+        oneTimeProductNotification: { notificationType: 1, purchaseToken: 'token', sku: 'acode_pro_new' },
+      },
     ],
     ['that is empty', null],
   ])('accepts a notification %s', async (_name, notification) => {
@@ -150,6 +161,7 @@ describe('Google Play', () => {
     ['pendingRefundReviewNotification', { pendingRefundReviewNotification: { purchaseToken: 'token', orderId: GPA } }],
     ['unknown', {}],
   ])('logs "%s" without the order', async (event, content) => {
+    lookUp.mockResolvedValue({ data: { purchaseState: 0, acknowledgementState: 1 } });
     const notification = { packageName: 'com.foxdebug.acodefree', eventTimeMillis: String(REFUND_TIME), ...content };
     expect(await push(envelope(notification))).toBe(204);
     expect(console.log.mock.calls).toEqual([[`Google Play event: ${event}, com.foxdebug.acodefree, 2026-12-20T00:00:00.000Z`]]);
@@ -210,6 +222,95 @@ describe('Google Play', () => {
     expect(await push(envelope(voided()))).toBe(503);
     vi.stubEnv('GOOGLE_PLAY_PUSH_EMAIL', EMAIL);
     expect(await push(envelope(voided()))).toBe(204);
+  });
+});
+
+describe('acknowledging a purchase on Google Play', () => {
+  const PRODUCT = { packageName: 'com.foxdebug.acodefree', productId: 'plugin_1', token: 'secret-token' };
+  const refusal = (status) => Object.assign(new Error(`${PRODUCT.token} refused`), { status, code: status });
+
+  async function announce({ sku = PRODUCT.productId, notificationType = 1, age = 60_000 } = {}) {
+    const product = { version: '1.0', notificationType, purchaseToken: PRODUCT.token, sku };
+    const eventTimeMillis = String(Date.now() - age);
+    const data = JSON.stringify({ version: '1.0', packageName: PRODUCT.packageName, eventTimeMillis, oneTimeProductNotification: product });
+    const token = await new SignJWT({ email: EMAIL, email_verified: true })
+      .setProtectedHeader({ alg: 'RS256', kid: 'google' })
+      .setIssuer('https://accounts.google.com')
+      .setAudience(AUDIENCE)
+      .setExpirationTime('1h')
+      .sign(keys.privateKey);
+    const body = { message: { data: Buffer.from(data).toString('base64') } };
+    return (await post('google-play', body, { authorization: `Bearer ${token}` })).status;
+  }
+  afterEach(() => expect(JSON.stringify(printed())).not.toContain(PRODUCT.token));
+
+  it.each(['plugin_1', 'acode_pro_new', 'gold'])('acknowledges %s, and logs it', async (productId) => {
+    expect(await announce({ sku: productId })).toBe(204);
+    const options = { timeout: 4000, retryConfig: { noResponseRetries: 0 } };
+    expect(lookUp).toHaveBeenCalledExactlyOnceWith({ ...PRODUCT, productId }, options);
+    expect(acknowledge).toHaveBeenCalledExactlyOnceWith({ ...PRODUCT, productId, requestBody: {} }, options);
+    expect(console.log.mock.calls).toEqual([
+      [`Acknowledged on Google Play: ${productId}, ${PRODUCT.packageName}`],
+      [expect.stringContaining(`Google Play event: purchased ${productId}, `)],
+    ]);
+  });
+
+  it('leaves a purchase to the app for the first minute, without a line in the log', async () => {
+    expect(await announce({ age: 50_000 })).toBe(425);
+    expect(lookUp).not.toHaveBeenCalled();
+    expect(printed()).toEqual([]);
+    expect(await announce()).toBe(204);
+    expect(acknowledge).toHaveBeenCalledOnce();
+  });
+
+  it('doesn’t look up a cancelled purchase', async () => {
+    expect(await announce({ notificationType: 2, age: 0 })).toBe(204);
+    expect(lookUp).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['acknowledged already', { purchaseState: 0, acknowledgementState: 1 }],
+    ['cancelled or refunded', { purchaseState: 1, acknowledgementState: 0 }],
+  ])('does nothing if it is %s', async (_name, data) => {
+    lookUp.mockResolvedValue({ data });
+    expect(await announce()).toBe(204);
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
+
+  it('has Google announce a completed purchase again while the lookup still says pending', async () => {
+    lookUp.mockResolvedValueOnce({ data: { purchaseState: 2, acknowledgementState: 0 } });
+    expect(await announce()).toBe(503);
+    expect(acknowledge).not.toHaveBeenCalled();
+    expect(await announce()).toBe(204);
+    expect(acknowledge).toHaveBeenCalledOnce();
+  });
+
+  it.each([400, 409])('accepts a refusal (%s) if the app or another server was faster', async (status) => {
+    lookUp.mockResolvedValueOnce({ data: { purchaseState: 0, acknowledgementState: 0 } });
+    lookUp.mockResolvedValueOnce({ data: { purchaseState: 0, acknowledgementState: 1 } });
+    acknowledge.mockRejectedValueOnce(refusal(status));
+    expect(await announce()).toBe(204);
+    expect(console.error).not.toHaveBeenCalled();
+    expect(console.log.mock.calls).toEqual([[expect.stringContaining('Google Play event: purchased')]]);
+  });
+
+  it('gives up on a purchase that no longer exists', async () => {
+    lookUp.mockRejectedValue(refusal(410));
+    expect(await announce()).toBe(204);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each([403, 404, 500, undefined])('has Google announce it again until it worked (%s)', async (status) => {
+    lookUp.mockRejectedValueOnce(refusal(status));
+    acknowledge.mockRejectedValueOnce(refusal(status));
+    expect(await announce()).toBe(503);
+    expect(acknowledge).not.toHaveBeenCalled();
+    expect(await announce()).toBe(503);
+    const line = ['A purchase can’t be acknowledged at Google Play right now.', String(status ?? 'Error')];
+    expect(console.error.mock.calls).toEqual([line, line]);
+    expect(console.log).not.toHaveBeenCalled();
+    expect(await announce()).toBe(204);
+    expect(acknowledge).toHaveBeenCalledTimes(2);
   });
 });
 
