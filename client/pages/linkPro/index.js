@@ -53,7 +53,7 @@ export default async function LinkPro() {
   function render() {
     if (user.acode_pro) content.replaceChildren(<Notice tone='good' text={`Acode Pro is on your account, ${user.email}.`} />);
     else if (request?.status === 'pending') content.replaceChildren(<Waiting />);
-    else content.replaceChildren(...(request?.status === 'rejected' ? [<Rejected />] : []), <RequestForm />);
+    else content.replaceChildren(...(request ? [<Refused />] : []), <RequestForm />);
   }
 
   function Waiting() {
@@ -73,8 +73,11 @@ export default async function LinkPro() {
     );
   }
 
-  function Rejected() {
-    return <Notice tone='bad' text={`We couldn’t link order ${request.orderId}. ${request.reason || ''}`.trim()} />;
+  /** Rejected, or removed after it was linked. */
+  function Refused() {
+    const outcome =
+      request.status === 'removed' ? `Order ${request.orderId} is no longer linked to your account.` : `We couldn’t link order ${request.orderId}.`;
+    return <Notice tone='bad' text={`${outcome} ${request.reason || ''}`.trim()} />;
   }
 
   function RequestForm() {

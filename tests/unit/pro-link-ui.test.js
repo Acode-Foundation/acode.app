@@ -129,7 +129,10 @@ it('shows a waiting request, which can be withdrawn', async () => {
 it('shows why a request was rejected above the form, and no form once the account has Pro', async () => {
   const page = await openPage({ ...request, status: 'rejected', reason: 'The receipt is of another order' });
   expect(page.querySelector('.notice').textContent).toContain('The receipt is of another order');
+  expect(page.querySelector('.notice').textContent).toContain('We couldn’t link');
   expect(page.querySelector('form')).not.toBeNull();
+  const removed = await openPage({ ...request, status: 'removed', reason: 'Refunded' });
+  expect(removed.querySelector('.notice').textContent).toBe(`Order ${request.orderId} is no longer linked to your account. Refunded`);
   user.acode_pro = 1;
   expect((await openPage({ ...request, status: 'approved' })).querySelector('form')).toBeNull();
 });
@@ -181,7 +184,7 @@ describe('admin tab', () => {
     answer({ requests: [], pending: 0 });
     buttonNamed(root, 'Remove Pro').click();
     await vi.waitFor(() => expect(alert).toHaveBeenCalledWith('ERROR', 'This request was withdrawn.'));
-    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ status: 'rejected', reason: 'Refunded' });
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ status: 'removed', reason: 'Refunded' });
   });
 
   it('never shows an outdated list after an error', async () => {

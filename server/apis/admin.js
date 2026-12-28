@@ -674,13 +674,13 @@ router.put('/pro-links/:id', async (req, res, next) => {
       const { store, order_id: orderId } = ProLinkRequest.waiting(id);
       await findProOrder(store, orderId);
       notifyRequester(ProLinkRequest.approve(id, req.adminUser.id), 'approved');
-    } else if (status === ProLinkRequest.STATUS_REJECTED) {
+    } else if ([ProLinkRequest.STATUS_REJECTED, ProLinkRequest.STATUS_REMOVED].includes(status)) {
       if (!reason) return res.status(400).json({ error: 'A reason is required' });
       if (reason.length > ProLinkRequest.REASON_MAX_LENGTH) {
         return res.status(400).json({ error: `The reason can have up to ${ProLinkRequest.REASON_MAX_LENGTH} characters` });
       }
-      const request = ProLinkRequest.reject(id, reason, req.adminUser.id);
-      notifyRequester(request, request.status === ProLinkRequest.STATUS_APPROVED ? 'removed' : 'rejected', reason);
+      const decide = status === ProLinkRequest.STATUS_REMOVED ? 'remove' : 'reject';
+      notifyRequester(ProLinkRequest[decide](id, reason, req.adminUser.id), status, reason);
     } else {
       return res.status(400).json({ error: 'Unknown status' });
     }

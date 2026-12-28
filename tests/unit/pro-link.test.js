@@ -181,7 +181,7 @@ it('refuses an order that another account has, waiting or linked, until it is fr
   findProOrder.mockResolvedValueOnce({ purchaseId: APPLE.orderId, purchasedAt: '2026-01-02T03:04:05.000Z' });
   expect(await ask('bob', { ...APPLE, orderId: 'MK5L2XWXY2' })).toMatchObject(taken);
 
-  await decide(onlyId(), { status: 'rejected', reason: 'Bought by Bob' });
+  await decide(onlyId(), { status: 'removed', reason: 'Bought by Bob' });
   expect((await ask('bob', APPLE)).status).toBe(201);
 });
 
@@ -210,9 +210,12 @@ it('takes Pro away after a refund in the store, but not if it was also paid for 
   await ask('ann', APPLE);
   await ask('bob', GOOGLE);
   const [ann, bob] = (await call('admin', '/admin/pro-links')).data.requests;
+  expect((await decide(ann.id, { status: 'removed', reason: 'Too early' })).status).toBe(409);
   for (const { id } of [ann, bob]) await decide(id, { status: 'approved' });
   db.prepare("UPDATE user SET pro_purchase_token = 'pay_1' WHERE id = 51").run();
-  for (const { id } of [ann, bob]) expect((await decide(id, { status: 'rejected', reason: 'Refunded' })).status).toBe(200);
+  expect((await decide(ann.id, { status: 'rejected', reason: 'Refunded' })).status).toBe(409);
+  for (const { id } of [ann, bob]) expect((await decide(id, { status: 'removed', reason: 'Refunded' })).status).toBe(200);
+  expect((await call('ann', '/pro-link')).data.request).toMatchObject({ status: 'removed', reason: 'Refunded' });
   expect([user(50).acode_pro, user(51).acode_pro]).toEqual([0, 1]);
   expect(sendEmail).toHaveBeenCalledWith('ann@example.com', 'Ann', 'Acode Pro was removed from your account', expect.stringContaining('Refunded'));
 });

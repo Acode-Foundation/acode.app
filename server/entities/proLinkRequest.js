@@ -3,7 +3,7 @@ const db = require('../lib/db');
 
 // Requests to add Pro that was bought in a store to an account. The store has confirmed the order before a request is saved
 // (lib/proStoreOrder.js). Its purchase belongs to the first account that asks, which the second index enforces, until that
-// request is rejected or withdrawn or the account is deleted.
+// request is rejected, removed or withdrawn or the account is deleted.
 // The receipt comes last, so that reading a request doesn't load it. It is deleted some time after the decision.
 const table = `CREATE TABLE IF NOT EXISTS pro_link_request (
   id INTEGER PRIMARY KEY,
@@ -12,7 +12,7 @@ const table = `CREATE TABLE IF NOT EXISTS pro_link_request (
   order_id TEXT NOT NULL,
   purchase_id TEXT NOT NULL,
   purchased_at TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'removed')),
   reason TEXT,
   created_at TIMESTAMP DEFAULT (current_timestamp),
   decided_at TIMESTAMP,
@@ -22,10 +22,10 @@ const table = `CREATE TABLE IF NOT EXISTS pro_link_request (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pro_link_request_pending ON pro_link_request (user_id) WHERE status = 'pending';
-CREATE UNIQUE INDEX IF NOT EXISTS idx_pro_link_request_purchase ON pro_link_request (store, purchase_id) WHERE status <> 'rejected';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pro_link_request_purchase ON pro_link_request (store, purchase_id) WHERE status IN ('pending', 'approved');
 CREATE INDEX IF NOT EXISTS idx_pro_link_request_status ON pro_link_request (status, id)`;
 
-/** @typedef {'pending' | 'approved' | 'rejected'} Status */
+/** @typedef {'pending' | 'approved' | 'rejected' | 'removed'} Status `removed` was approved before */
 
 /** Something that the person or the admin has to know, with the status to answer with. */
 class ProLinkError extends Error {
@@ -39,7 +39,8 @@ class ProLinkRequest extends Entity {
   STATUS_PENDING = 'pending';
   STATUS_APPROVED = 'approved';
   STATUS_REJECTED = 'rejected';
-  STATUSES = [this.STATUS_PENDING, this.STATUS_APPROVED, this.STATUS_REJECTED];
+  STATUS_REMOVED = 'removed';
+  STATUSES = [this.STATUS_PENDING, this.STATUS_APPROVED, this.STATUS_REJECTED, this.STATUS_REMOVED];
 
   REASON_MAX_LENGTH = 500;
   /** How long a receipt is kept after the decision, as an SQLite date modifier. */
@@ -69,8 +70,8 @@ class ProLinkRequest extends Entity {
       throw new ProLinkError(409, 'You already have a request waiting. Withdraw it to send another one.');
     }
     const taken = db
-      .prepare('SELECT 1 FROM pro_link_request WHERE store = ? AND (purchase_id = ? OR order_id = ?) AND status <> ?')
-      .get(store, purchaseId, orderId, this.STATUS_REJECTED);
+      .prepare('SELECT 1 FROM pro_link_request WHERE store = ? AND (purchase_id = ? OR order_id = ?) AND status IN (?, ?)')
+      .get(store, purchaseId, orderId, this.STATUS_PENDING, this.STATUS_APPROVED);
     if (taken) {
       throw new ProLinkError(
         409,
@@ -149,20 +150,24 @@ class ProLinkRequest extends Entity {
     return approve.immediate();
   }
 
-  /**
-   * Also for an approved request, such as after a refund in the store. That takes Pro away again, unless it was paid for
-   * on the website meanwhile.
-   */
   reject(id, reason, adminId) {
     const reject = db.transaction(() => {
-      const request = this.#find(id, [this.STATUS_PENDING, this.STATUS_APPROVED]);
-      const removed =
-        request.status === this.STATUS_APPROVED &&
-        db.prepare('UPDATE user SET acode_pro = 0 WHERE id = ? AND pro_purchase_token IS NULL').run(request.user_id).changes > 0;
+      const request = this.#find(id, [this.STATUS_PENDING]);
       this.#decide(id, this.STATUS_REJECTED, reason, adminId);
-      return { ...request, removed };
+      return request;
     });
     return reject.immediate();
+  }
+
+  /** Takes Pro away again, such as after a refund in the store, unless it was paid for on the website meanwhile. */
+  remove(id, reason, adminId) {
+    const remove = db.transaction(() => {
+      const request = this.#find(id, [this.STATUS_APPROVED]);
+      db.prepare('UPDATE user SET acode_pro = 0 WHERE id = ? AND pro_purchase_token IS NULL').run(request.user_id);
+      this.#decide(id, this.STATUS_REMOVED, reason, adminId);
+      return request;
+    });
+    return remove.immediate();
   }
 
   /** The order id stays, because it shows which orders are used. */
@@ -183,7 +188,7 @@ class ProLinkRequest extends Entity {
       )
       .get(id);
     if (!request) throw new ProLinkError(404, 'This request was withdrawn.');
-    if (!statuses.includes(request.status)) throw new ProLinkError(409, `This request was already ${request.status}.`);
+    if (!statuses.includes(request.status)) throw new ProLinkError(409, `This request is ${request.status} by now.`);
     return request;
   }
 

@@ -12,6 +12,7 @@ import { STORES } from '../../../shared/proLink';
 const EMPTY = {
   pending: ['No requests are waiting', 'Requests to add Pro from the App Store or Google Play to an account appear here with their receipt.'],
   approved: ['No approved requests', 'Accounts that got Pro through a store purchase appear here. You can remove it again, such as after a refund.'],
+  removed: ['No removed links', 'Accounts that you took Pro from again appear here with the reason that was sent.'],
   rejected: ['No rejected requests', 'Requests that you rejected appear here with the reason that was sent.'],
 };
 
@@ -36,6 +37,7 @@ export default function ProLinks({ onCount, signal }) {
             ['pending', 'Waiting'],
             ['approved', 'Approved'],
             ['rejected', 'Rejected'],
+            ['removed', 'Removed'],
           ]}
           value={status}
           onChange={(value) => {
@@ -127,7 +129,7 @@ export default function ProLinks({ onCount, signal }) {
   async function reject(request, buttons) {
     const title = request.status === 'approved' ? 'Why is Pro removed? (sent to the person)' : 'Why is the request rejected? (sent to the person)';
     const reason = await prompt(title, { type: 'textarea', required: true });
-    if (reason?.trim()) await decide(request, { status: 'rejected', reason }, buttons);
+    if (reason?.trim()) await decide(request, { status: request.status === 'approved' ? 'removed' : 'rejected', reason }, buttons);
   }
 
   async function decide({ id }, body, buttons) {
