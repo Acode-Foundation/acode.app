@@ -33,6 +33,7 @@ import ProStats from './proStats';
 import pullToRefresh from './pullToRefresh';
 import AppSettings from './settings';
 import Sponsors from './sponsors';
+import Sync from './sync';
 import Traffic from './traffic';
 import Users from './users';
 import Verification from './verification';
@@ -128,6 +129,11 @@ export default async function Admin({ queries = {} }) {
       ...ADMIN_TABS.email,
       description: 'Send an announcement to a group of users',
       content: () => <EmailUsers />,
+    },
+    {
+      ...ADMIN_TABS.sync,
+      description: 'Who uses settings sync, its storage and downtime',
+      content: () => <Sync signal={signal} />,
     },
     {
       ...ADMIN_TABS.settings,

@@ -34,6 +34,7 @@ export const BOARDS = {
   modes: { cards: 4 },
   users: [{ cards: 6 }, { charts: 1, text: true }],
   verification: { cards: 4, note: false },
+  sync: [{ cards: 6 }, { charts: 2, text: true }, { panels: [8, 5, 5, 4], text: true }],
   settings: { cards: 4 },
   profile: [{ cards: 4 }, { charts: 2 }, { panels: [10, 10] }],
 };

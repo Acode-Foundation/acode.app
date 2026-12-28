@@ -1,6 +1,6 @@
 import './main.scss';
 import AnnouncementBanner from 'components/announcementBanner';
-import ThemeSwitch from 'components/themeSwitch';
+import ThemeSwitch, { ThemeRow } from 'components/themeSwitch';
 import Reactive from 'html-tag-js/reactive';
 import Ref from 'html-tag-js/ref';
 import { getAccountRedirect, isIOSSource, safeAccountRedirect } from 'lib/appSource';
@@ -186,7 +186,7 @@ export default ({ routes }) => (
         <span className='icon vpn_key' />
         API Keys
       </a>
-      <ThemeSwitch />
+      <ThemeRow />
       <span className='divider' />
       <a href='/logout' className='danger-text' data-google-vignette='false'>
         <span className='icon logout' />
