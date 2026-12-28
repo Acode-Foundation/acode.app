@@ -238,7 +238,9 @@ router.get('/owned/:sku', async (req, res) => {
 router.get('/download/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { device, token, package: packageName } = req.query;
+    const { device, package: packageName } = req.query;
+    // Released versions of the app send it in the URL, where it ends up in access logs.
+    const token = req.headers['x-purchase-token'] || req.query.token;
     const [row] = await Plugin.get([Plugin.ID, id]);
     if (!row) {
       res.status(404).send({ error: 'Not found' });
