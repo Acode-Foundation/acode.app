@@ -5,6 +5,7 @@ const Comment = require('../entities/comment');
 const Plugin = require('../entities/plugin');
 const user = require('../entities/user');
 const sendEmail = require('../lib/sendEmail');
+const { escapeHtml } = require('./plugin');
 
 const router = Router();
 
@@ -54,13 +55,13 @@ router.get('/:id', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const loggedInUser = await getLoggedInUser(req);
-    // message to be sent as notification to plugin author
+    // message to be sent as notification to plugin author, as plain text
     let voteMessage = '';
     let commentMessage = '';
     const getNotificationMessage = () => `<table>
       <tr>
-        ${voteMessage ? `<td>${voteMessage}</td>` : ''}
-        ${commentMessage ? `<td>${commentMessage}</td>` : ''}
+        ${voteMessage ? `<td>${escapeHtml(voteMessage)}</td>` : ''}
+        ${commentMessage ? `<td>${escapeHtml(commentMessage)}</td>` : ''}
       </tr>
     </table>`;
 
@@ -246,7 +247,7 @@ router.post('/:commentId/reply', async (req, res) => {
 
     try {
       const [commenter] = await user.get([user.NAME, user.EMAIL], [user.ID, comment.user_id]);
-      sendEmail(commenter.email, commenter.name, `Reply to your comment on Acode plugin - ${plugin.name}.`, `<p>${reply}</p>`);
+      sendEmail(commenter.email, commenter.name, `Reply to your comment on Acode plugin - ${plugin.name}.`, `<p>${escapeHtml(String(reply))}</p>`);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error(error);

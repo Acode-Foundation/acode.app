@@ -3,6 +3,9 @@ import vm from 'node:vm';
 import { Router } from 'express';
 
 const source = fs.readFileSync(new URL('../../server/apis/comment.js', import.meta.url), 'utf8');
+// The real function, without loading the whole plugin API and its database
+const pluginSource = fs.readFileSync(new URL('../../server/apis/plugin.js', import.meta.url), 'utf8');
+const escapeHtml = vm.runInNewContext(`(${pluginSource.match(/^function escapeHtml\([\s\S]*?^}/m)[0]})`);
 
 it.each([
   [null, 401, 'Unauthorized'],
@@ -31,6 +34,7 @@ it.each([
     '../entities/comment': comment,
     '../entities/user': {},
     '../lib/sendEmail': sendEmail,
+    './plugin': { escapeHtml },
   };
   const module = { exports: {} };
   vm.runInNewContext(source, { module, require: (name) => dependencies[name] });
@@ -84,6 +88,7 @@ it('returns all review fields from the single-comment route through the real ent
     '../entities/comment': comment,
     '../entities/user': {},
     '../lib/sendEmail': () => {},
+    './plugin': { escapeHtml },
   });
   const res = { send: vi.fn(), status: vi.fn() };
   await router.stack.find((layer) => layer.route?.path === '/:id').route.stack[0].handle({ params: { id: '42' }, query: {} }, res);
@@ -132,6 +137,7 @@ it.each([
     '../entities/comment': comment,
     '../entities/user': {},
     '../lib/sendEmail': sendEmail,
+    './plugin': { escapeHtml },
   };
   const module = { exports: {} };
   vm.runInNewContext(source, { module, require: (name) => dependencies[name] });
@@ -157,4 +163,93 @@ it.each([
     if (existing) expect(comment.update).toHaveBeenCalledWith([['comment', expected]], ['id', 3]);
     else expect(comment.insert).toHaveBeenCalledWith(['plugin_id', 'example'], ['user_id', 7], ['comment', expected], ['vote', vote]);
   }
+});
+
+describe('emails about reviews', () => {
+  const markup = `<a href="https://evil.example">Tom & 'Co'</a>`;
+  const escaped = '&lt;a href=&quot;https://evil.example&quot;&gt;Tom &amp; &#39;Co&#39;&lt;/a&gt;';
+
+  async function post(routePath, body, existing) {
+    const loggedInUser = { id: 7, name: markup, authType: 'app' };
+    const comment = {
+      ID: 'id',
+      PLUGIN_ID: 'plugin_id',
+      USER_ID: 'user_id',
+      COMMENT: 'comment',
+      VOTE: 'vote',
+      AUTHOR_REPLY: 'author_reply',
+      VOTE_DOWN: -1,
+      VOTE_NULL: 0,
+      get: vi
+        .fn()
+        .mockResolvedValueOnce(existing ? [existing] : [])
+        .mockResolvedValue([{ id: 3 }]),
+      isValidVote: () => true,
+      getVoteString: (vote) => (vote === 1 ? 'up' : 'down'),
+      insert: vi.fn(),
+      update: vi.fn(),
+    };
+    const sendEmail = vi.fn();
+    const dependencies = {
+      express: { Router },
+      '../lib/helpers': { getLoggedInUser: async () => loggedInUser, getWebLoggedInUser: async () => loggedInUser },
+      '../lib/pluginReview': {},
+      '../entities/plugin': { get: async () => [{ name: 'Example', user_id: 7 }] },
+      '../entities/comment': comment,
+      '../entities/user': { get: async () => [{ name: 'Sam', email: 'sam@example.com' }] },
+      '../lib/sendEmail': sendEmail,
+      './plugin': { escapeHtml },
+    };
+    const module = { exports: {} };
+    vm.runInNewContext(source, { module, console, require: (name) => dependencies[name] });
+    const res = { send: vi.fn(), status: vi.fn(() => res) };
+    const { route } = module.exports.stack.find((layer) => layer.route?.path === routePath && layer.route.methods.post);
+    await route.stack[0].handle({ params: { commentId: '3' }, body }, res);
+    expect(res.status).not.toHaveBeenCalled();
+    expect(sendEmail).toHaveBeenCalledOnce();
+    return { comment, answer: res.send.mock.calls[0][0], message: sendEmail.mock.calls[0][3] };
+  }
+
+  it('escapes the name and the comment of a new review', async () => {
+    const { comment, answer, message } = await post('/', { plugin_id: 'example', comment: markup, vote: 1 });
+    expect(message).toContain(`<td>${escaped} voted up</td>`);
+    expect(message).toContain(`<td>${escaped} commented: ${escaped}</td>`);
+    expect(message).not.toContain('<a');
+    expect(comment.insert).toHaveBeenCalledExactlyOnceWith(['plugin_id', 'example'], ['user_id', 7], ['comment', markup], ['vote', 1]);
+    expect(answer).toEqual({ message: 'Comment added', id: 3, comment: markup, vote: 1 });
+  });
+
+  it('escapes the name and the comment of an updated review', async () => {
+    const { comment, answer, message } = await post(
+      '/',
+      { plugin_id: 'example', comment: markup, vote: 1 },
+      { id: 3, comment: 'Old review', vote: -1 },
+    );
+    expect(message).toContain(`<td>${escaped} changed vote from down to up</td>`);
+    expect(message).toContain(`<td>${escaped} updated comment to: ${escaped}</td>`);
+    expect(message).not.toContain('<a');
+    expect(comment.update).toHaveBeenCalledExactlyOnceWith(
+      [
+        ['vote', 1],
+        ['comment', markup],
+      ],
+      ['id', 3],
+    );
+    expect(answer).toEqual({ message: 'Comment updated', id: 3, comment: markup, vote: 1 });
+  });
+
+  // Only the first two are text. A list with one item is stored as that item.
+  it.each([
+    [markup, escaped],
+    ['Thanks', 'Thanks'],
+    [[markup], escaped],
+    [undefined, 'undefined'],
+    [null, 'null'],
+    [5, '5'],
+  ])('escapes the reply %j', async (reply, text) => {
+    const { comment, answer, message } = await post('/:commentId/reply', { reply }, { id: 3, user_id: 8 });
+    expect(message).toBe(`<p>${text}</p>`);
+    expect(comment.update).toHaveBeenCalledExactlyOnceWith(['author_reply', reply], ['id', '3']);
+    expect(answer).toEqual({ message: 'Reply updated successfully' });
+  });
 });
