@@ -108,7 +108,6 @@ it('a late send failure for an older code does not remove the newer, delivered c
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(new URL('../../server/apis/otp.js', import.meta.url), 'utf8'), {
     module,
-    console: { error: () => {} },
     require: (name) =>
       ({
         express: { Router },
@@ -116,6 +115,7 @@ it('a late send failure for an older code does not remove the newer, delivered c
         '../lib/emailCode': emailCode,
         '../lib/rateLimits': { emailCodeLimiter: (_req, _res, next) => next() },
         '../lib/sendEmail': sendEmail,
+        '../lib/log': () => ({ error() {} }),
       })[name],
   });
   const app = express();

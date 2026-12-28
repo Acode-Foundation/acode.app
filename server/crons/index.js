@@ -5,6 +5,7 @@ const settleInterruptedEarnings = require('../lib/interruptedEarnings');
 const cleanDb = require('./cleanDb');
 const updateSponsors = require('./updateSponsors');
 const updateRazorpayOrders = require('./updateRazorpayOrders');
+const log = require('../lib/log')('cron');
 
 // Loaded by every cluster worker. Add jobs with `schedule`, which runs each of them in only one worker.
 schedule('daily', '0 1 * * *', async () => {
@@ -14,7 +15,7 @@ schedule('daily', '0 1 * * *', async () => {
   // Required lazily: the plugin API loads entities and routes the cron process doesn't otherwise need at start.
   await require('../apis/plugin')
     .sweepStagedFiles()
-    .catch((error) => console.error('Failed to sweep staged plugin files:', error));
+    .catch((error) => log.error('Staged plugin files not cleaned up', { error }));
 });
 
 // Marked as active together with the claim, so that a run that stops at any point is found and its developers are held.

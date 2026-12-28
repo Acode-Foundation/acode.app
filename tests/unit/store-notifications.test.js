@@ -75,6 +75,7 @@ function post(route, body, headers) {
 
 /** Everything that was printed. */
 const printed = () => [console.log, console.warn, console.error].flatMap(({ mock }) => mock.calls);
+const line = (text) => [expect.stringMatching(new RegExp(`${RegExp.escape(text)}$`))];
 
 it('limits the requests', async () => {
   const { headers } = await post('google-play', {});
@@ -150,28 +151,28 @@ describe('Google Play', () => {
   });
 
   it.each([
-    ['purchased acode_pro_new', { oneTimeProductNotification: { notificationType: 1, purchaseToken: 'token', sku: 'acode_pro_new' } }],
-    ['cancelled plugin_1', { oneTimeProductNotification: { notificationType: 2, purchaseToken: 'token', sku: 'plugin_1' } }],
-    ['type 9 plugin_1', { oneTimeProductNotification: { notificationType: 9, purchaseToken: 'token', sku: 'plugin_1' } }],
-    ['refunded', { voidedPurchaseNotification: { purchaseToken: 'token', orderId: GPA, refundType: 1 } }],
-    ['partly refunded', { voidedPurchaseNotification: { purchaseToken: 'token', orderId: GPA, refundType: 2 } }],
-    ['test', { testNotification: { version: '1.0' } }],
-    ['refunded (type 9)', { voidedPurchaseNotification: { purchaseToken: 'token', orderId: GPA, refundType: 9 } }],
-    ['subscriptionNotification', { subscriptionNotification: { purchaseToken: 'token' } }],
-    ['pendingRefundReviewNotification', { pendingRefundReviewNotification: { purchaseToken: 'token', orderId: GPA } }],
-    ['unknown', {}],
-  ])('logs "%s" without the order', async (event, content) => {
+    ['event=purchased product=acode_pro_new', { oneTimeProductNotification: { notificationType: 1, purchaseToken: 'token', sku: 'acode_pro_new' } }],
+    ['event=cancelled product=plugin_1', { oneTimeProductNotification: { notificationType: 2, purchaseToken: 'token', sku: 'plugin_1' } }],
+    ['event="type 9" product=plugin_1', { oneTimeProductNotification: { notificationType: 9, purchaseToken: 'token', sku: 'plugin_1' } }],
+    ['event=refunded', { voidedPurchaseNotification: { purchaseToken: 'token', orderId: GPA, refundType: 1 } }],
+    ['event="partly refunded"', { voidedPurchaseNotification: { purchaseToken: 'token', orderId: GPA, refundType: 2 } }],
+    ['event=test', { testNotification: { version: '1.0' } }],
+    ['event="refunded (type 9)"', { voidedPurchaseNotification: { purchaseToken: 'token', orderId: GPA, refundType: 9 } }],
+    ['event=subscriptionNotification', { subscriptionNotification: { purchaseToken: 'token' } }],
+    ['event=pendingRefundReviewNotification', { pendingRefundReviewNotification: { purchaseToken: 'token', orderId: GPA } }],
+    ['event=unknown', {}],
+  ])('logs %s without the order', async (event, content) => {
     lookUp.mockResolvedValue({ data: { purchaseState: 0, acknowledgementState: 1 } });
     const notification = { packageName: 'com.foxdebug.acodefree', eventTimeMillis: String(REFUND_TIME), ...content };
     expect(await push(envelope(notification))).toBe(204);
-    expect(console.log.mock.calls).toEqual([[`Google Play event: ${event}, com.foxdebug.acodefree, 2026-12-20T00:00:00.000Z`]]);
+    expect(console.log.mock.calls).toEqual([line(`Google Play event  ${event} app=com.foxdebug.acodefree time=2026-12-20T00:00:00.000Z`)]);
   });
 
   it('still handles a refund without a time, and logs nothing that Google did not send', async () => {
     expect(await push(envelope(voided()), await pushToken({ key: strangerKeys }))).toBe(401);
     expect(console.log).not.toHaveBeenCalled();
     expect(await push(envelope({ ...voided(), eventTimeMillis: undefined }))).toBe(204);
-    expect(console.log.mock.calls[0][0]).toBe('Google Play event: refunded, com.foxdebug.acodefree, unknown time');
+    expect(console.log.mock.calls).toEqual([line('Google Play event  event=refunded app=com.foxdebug.acodefree time="unknown time"')]);
   });
 
   it('does not ask again for a message that can’t be read', async () => {
@@ -182,7 +183,7 @@ describe('Google Play', () => {
 
   it('asks to send everything again if the subscription sends no messages of Pub/Sub', async () => {
     for (const body of [{}, voided()]) expect(await push(body)).toBe(503);
-    expect(console.error).toHaveBeenCalledWith('Not a message of Pub/Sub. Is payload unwrapping turned on?', '');
+    expect(console.error).toHaveBeenCalledWith(...line('error="Not a message of Pub/Sub. Is payload unwrapping turned on?"'));
   });
 
   it.each([
@@ -217,7 +218,7 @@ describe('Google Play', () => {
     expect(await push(envelope(voided()))).toBe(503);
     googleKeys.mockRejectedValueOnce(new TypeError('fetch failed', { cause: Object.assign(new Error(), { code: 'ECONNREFUSED' }) }));
     expect(await push(envelope(voided()))).toBe(503);
-    expect(console.error).toHaveBeenLastCalledWith('The keys of Google can’t be loaded right now.', 'TypeError ECONNREFUSED');
+    expect(console.error).toHaveBeenLastCalledWith(...line('error="The keys of Google can’t be loaded right now." cause="TypeError ECONNREFUSED"'));
     vi.stubEnv('GOOGLE_PLAY_PUSH_EMAIL', '');
     expect(await push(envelope(voided()))).toBe(503);
     vi.stubEnv('GOOGLE_PLAY_PUSH_EMAIL', EMAIL);
@@ -250,8 +251,8 @@ describe('acknowledging a purchase on Google Play', () => {
     expect(lookUp).toHaveBeenCalledExactlyOnceWith({ ...PRODUCT, productId }, options);
     expect(acknowledge).toHaveBeenCalledExactlyOnceWith({ ...PRODUCT, productId, requestBody: {} }, options);
     expect(console.log.mock.calls).toEqual([
-      [`Acknowledged on Google Play: ${productId}, ${PRODUCT.packageName}`],
-      [expect.stringContaining(`Google Play event: purchased ${productId}, `)],
+      line(`Purchase acknowledged on Google Play  product=${productId} app=${PRODUCT.packageName}`),
+      [expect.stringContaining(`Google Play event  event=purchased product=${productId} `)],
     ]);
   });
 
@@ -291,7 +292,7 @@ describe('acknowledging a purchase on Google Play', () => {
     acknowledge.mockRejectedValueOnce(refusal(status));
     expect(await announce()).toBe(204);
     expect(console.error).not.toHaveBeenCalled();
-    expect(console.log.mock.calls).toEqual([[expect.stringContaining('Google Play event: purchased')]]);
+    expect(console.log.mock.calls).toEqual([[expect.stringContaining('Google Play event  event=purchased')]]);
   });
 
   it('gives up on a purchase that no longer exists', async () => {
@@ -306,8 +307,8 @@ describe('acknowledging a purchase on Google Play', () => {
     expect(await announce()).toBe(503);
     expect(acknowledge).not.toHaveBeenCalled();
     expect(await announce()).toBe(503);
-    const line = ['A purchase can’t be acknowledged at Google Play right now.', String(status ?? 'Error')];
-    expect(console.error.mock.calls).toEqual([line, line]);
+    const failure = line(`error="A purchase can’t be acknowledged at Google Play right now." cause=${status ?? 'Error'}`);
+    expect(console.error.mock.calls).toEqual([failure, failure]);
     expect(console.log).not.toHaveBeenCalled();
     expect(await announce()).toBe(204);
     expect(acknowledge).toHaveBeenCalledTimes(2);
@@ -339,22 +340,22 @@ describe('App Store', () => {
   const UNCHECKED = [503, 'The certificates of the App Store can’t be checked right now.'];
 
   it.each([
-    ['ONE_TIME_CHARGE', 'ONE_TIME_CHARGE acode_pro_new'],
-    ['REFUND', 'REFUND acode_pro_new'],
-    ['REFUND_DECLINED', 'REFUND_DECLINED acode_pro_new'],
-    ['TEST', 'TEST'],
+    ['ONE_TIME_CHARGE', 'event=ONE_TIME_CHARGE product=acode_pro_new'],
+    ['REFUND', 'event=REFUND product=acode_pro_new'],
+    ['REFUND_DECLINED', 'event=REFUND_DECLINED product=acode_pro_new'],
+    ['TEST', 'event=TEST'],
   ])('logs %s in production and the sandbox without the purchase', async (type, event) => {
     expect(await send(payload(type))).toBe(204);
     expect(await send(payload(type, { environment: 'Sandbox' }))).toBe(204);
     expect(printed()).toEqual([
-      [`App Store event: ${event}, Production, 2026-12-20T00:00:00.000Z`],
-      [`App Store event: ${event}, Sandbox, 2026-12-20T00:00:00.000Z`],
+      line(`App Store event  ${event} environment=Production time=2026-12-20T00:00:00.000Z`),
+      line(`App Store event  ${event} environment=Sandbox time=2026-12-20T00:00:00.000Z`),
     ]);
   });
 
   it('tells a purchase that is shared with the family from one that was paid', async () => {
     expect(await send(payload('ONE_TIME_CHARGE', { transaction: { inAppOwnershipType: 'FAMILY_SHARED' } }))).toBe(204);
-    expect(console.log.mock.calls[0][0]).toMatch(/^App Store event: ONE_TIME_CHARGE acode_pro_new \(family sharing\), /);
+    expect(console.log.mock.calls[0][0]).toContain('App Store event  event=ONE_TIME_CHARGE product="acode_pro_new (family sharing)" ');
   });
 
   it.each([
@@ -363,12 +364,14 @@ describe('App Store', () => {
     ['externalPurchaseToken', { externalPurchaseToken: { ...APP, externalPurchaseId: 'SANDBOX_1' } }],
   ])('accepts one of the sandbox that is about its %s', async (_name, content) => {
     expect(await send(apple.sign({ notificationType: 'OTHER', signedDate: REFUND_TIME, ...content }))).toBe(204);
-    expect(printed()).toEqual([['App Store event: OTHER, Sandbox, 2026-12-20T00:00:00.000Z']]);
+    expect(printed()).toEqual([line('App Store event  event=OTHER environment=Sandbox time=2026-12-20T00:00:00.000Z')]);
   });
 
   it('still logs a genuine one if its transaction can’t be read', async () => {
     expect(await send(payload('REFUND', { transactionSigner: stranger }))).toBe(204);
-    expect(printed()).toEqual([['App Store event: REFUND (unreadable transaction), Production, 2026-12-20T00:00:00.000Z']]);
+    expect(printed()).toEqual([
+      line('App Store event  event=REFUND product="unreadable transaction" environment=Production time=2026-12-20T00:00:00.000Z'),
+    ]);
   });
 
   it('refuses what Apple has not signed', async () => {
@@ -389,7 +392,9 @@ describe('App Store', () => {
   it.each(['error', 'html', 'tryLater'])('asks Apple to send it again while its certificates can’t be checked (%s)', async (answer) => {
     apple.ocsp.answer = answer;
     expect(await send(payload('REFUND'))).toEqual(UNCHECKED);
-    expect(console.error.mock.calls).toEqual([[UNCHECKED[1], expect.stringMatching(/^(RETRYABLE_)?VERIFICATION_FAILURE/)]]);
+    expect(console.error.mock.calls).toEqual([
+      [expect.stringMatching(new RegExp(`error="${UNCHECKED[1]}" cause="?(RETRYABLE_)?VERIFICATION_FAILURE`))],
+    ]);
     expect(await send(payload('REFUND', { signer: stranger }))).toEqual(FORGED);
     expect(console.log).not.toHaveBeenCalled();
     apple.ocsp.answer = 'good';

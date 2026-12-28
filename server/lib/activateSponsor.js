@@ -3,6 +3,7 @@ const RazorpayOrder = require('../entities/razorpayOrder');
 const Sponsor = require('../entities/sponsor');
 const getRazorpay = require('./razorpay');
 const notifyPurchase = require('./notifyPurchase');
+const log = require('./log')('sponsor');
 
 const TERM = 30 * 24 * 60 * 60 * 1000;
 
@@ -11,8 +12,9 @@ const TERM = 30 * 24 * 60 * 60 * 1000;
  * order, so it is one statement: only one of them activates it and sends the email.
  * @param {string} orderId
  * @param {string | null} [paymentId] `order.paid` comes without it. Refunds are found by it, so it is looked up then
+ * @param {string | null} [userId] of the buyer, for the log. Our own order can be deleted already
  */
-async function activateSponsor(orderId, paymentId) {
+async function activateSponsor(orderId, paymentId, userId) {
   const payment = paymentId || (await capturedPayment(orderId));
   const expiresAt = new Date(Date.now() + TERM).toISOString();
   // The token is the order until the payment is known. The term starts with the first call. A pending row can still have
@@ -28,12 +30,15 @@ async function activateSponsor(orderId, paymentId) {
   if (!activated) {
     const [sponsor] = await Sponsor.get([Sponsor.ID], [Sponsor.ORDER_ID, orderId]);
     // Such as one that was deleted while its payment window was open. Someone has to refund or add it.
-    if (!sponsor) console.error('Sponsor order %s is paid (payment %s), but there is no sponsorship for it', orderId, payment);
+    if (!sponsor) {
+      const [order] = await RazorpayOrder.get([RazorpayOrder.ID, RazorpayOrder.USER_ID], [RazorpayOrder.RAZORPAY_ORDER_ID, orderId]);
+      log.error('Sponsor order is paid, but there is no sponsorship for it', { order: order?.id, user: order?.user_id ?? userId });
+    }
   }
   // Without a payment, the next call that knows it does the rest.
   if (!activated || !payment) return;
   await RazorpayOrder.update([[RazorpayOrder.RAZORPAY_PAYMENT_ID, payment]], [RazorpayOrder.RAZORPAY_ORDER_ID, orderId]);
-  notifyPurchase(payment).catch((error) => console.error('Failed to send sponsor purchase email:', error));
+  notifyPurchase(payment).catch((error) => log.error('Sponsor email not sent', { error, sponsor: activated.id }));
 }
 
 async function capturedPayment(orderId) {
@@ -41,7 +46,7 @@ async function capturedPayment(orderId) {
     const { items } = await getRazorpay().orders.fetchPayments(orderId);
     return items?.find(({ status }) => status === 'captured')?.id ?? null;
   } catch (error) {
-    console.error('Failed to find the payment of sponsor order %s: %s', orderId, error.message);
+    log.warn('Payment of a sponsor order not looked up', { error: error.error?.description || error.message });
     return null;
   }
 }

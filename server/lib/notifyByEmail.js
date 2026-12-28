@@ -1,4 +1,5 @@
 const sendEmail = require('./sendEmail');
+const log = require('./log')('email');
 
 /**
  * Sends an email that nothing waits for, such as after the response. It never rejects: a refused email is only logged,
@@ -13,7 +14,7 @@ async function notifyByEmail(email, name, subject, message) {
     await sendEmail(email, name, subject, message);
   } catch (error) {
     // SMTP errors often quote the recipient, so only the subject and the error codes are logged.
-    console.error('Email "%s" failed: %s', subject, [error?.code, error?.responseCode].filter(Boolean).join(' ') || 'unknown error');
+    log.error('Email not sent', { subject, error: [error?.code, error?.responseCode].filter(Boolean).join(' ') || 'unknown error' });
   }
 }
 

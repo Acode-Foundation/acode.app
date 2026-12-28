@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { exec } = require('node:child_process');
 const db = require('../lib/db');
 const AppConfig = require('../entities/appConfig');
+const log = require('../lib/log')('server');
 
 const apis = Router();
 
@@ -47,13 +48,13 @@ apis.get('/server-time', (_req, res) => {
 apis.get('/telegram-members-count', async (_req, res) => {
   exec('curl -s https://t.me/foxdebug_acode', (err, stdout, stderr) => {
     if (err) {
-      console.error(err);
+      log.error('Telegram members not counted', { error: err });
       res.status(500).json({ error: err });
       return;
     }
 
     if (stderr) {
-      console.error(stderr);
+      log.error('Telegram members not counted', { error: stderr });
       res.status(500).json({ error: stderr });
       return;
     }

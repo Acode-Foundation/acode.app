@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import Database from 'better-sqlite3';
 import moment from 'moment';
 import * as googlePurchaseLib from '../../server/lib/googlePurchase';
+import createLog from '../../server/lib/log';
 
 let db;
 let order;
@@ -25,9 +26,9 @@ function load(relativePath, dependencies) {
     fs.readFileSync(filename, 'utf8'),
     {
       module,
-      console,
       process: { argv: [] },
       require(name) {
+        if (name.endsWith('/log')) return createLog;
         if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
         return dependencies[name];
       },
@@ -128,7 +129,7 @@ it('does not promote or move an order if its zeroed estimate cannot be restored'
   plugin.price = undefined;
   await expect(sync()).rejects.toThrow('Google purchase sync failed');
   expect(savedOrder()).toMatchObject({ state: 2, amount: 0, created_at: '2026-10-31 12:00:00' });
-  expect(console.error).toHaveBeenCalledWith('Error updating order %s: %s', 1, 'Purchase amount unavailable.');
+  expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/Order not updated .*order=1 error="Purchase amount unavailable\."/));
 });
 
 it.each([2, 1])('does not recognize earnings while Google reports state %s', async (purchaseState) => {
@@ -297,7 +298,7 @@ it('reports a failed guarded order write while retaining its conservative hold',
 it('logs missing developer attribution without inventing a hold owner', async () => {
   plugin.user_id = null;
   await expect(checkAccounting(savedOrder())).resolves.toBeNull();
-  expect(console.error).toHaveBeenCalledWith(expect.stringContaining('no developer attribution'), 1, 'test.plugin');
+  expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/belongs to no developer.*purchase=1 plugin=test\.plugin/));
   await expect(reviews.listAll()).resolves.toEqual({ holds: [], invalidMarkers: [] });
 });
 
@@ -305,5 +306,5 @@ it('logs why Google could not be asked without the address, which contains the t
   const error = Object.assign(new Error('request to https://example.com/tokens/pending-token failed'), { config: {}, code: 'ECONNRESET' });
   googleGet.mockRejectedValue(error);
   await expect(sync()).rejects.toThrow('Google purchase sync failed (purchase_order IDs): 1.');
-  expect(console.error.mock.calls).toEqual([['Error updating order %s: %s', 1, 'Google Play: ECONNRESET']]);
+  expect(console.error.mock.calls).toEqual([[expect.stringMatching(/Order not updated {2}order=1 error="Google Play: ECONNRESET"$/)]]);
 });

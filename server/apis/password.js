@@ -5,6 +5,7 @@ const AppAuthCode = require('../entities/appAuthCode');
 const { consumeEmailCode } = require('../lib/emailCode');
 const { getWebLoggedInUser } = require('../lib/helpers');
 const { emailCodeCheckLimiter } = require('../lib/rateLimits');
+const log = require('../lib/log')('auth');
 const { comparePassword, encryptPassword, isValidPassword } = require('../password');
 
 const router = Router();
@@ -36,7 +37,7 @@ router.put('/reset', emailCodeCheckLimiter, async (req, res) => {
     await AppAuthCode.delete([AppAuthCode.USER_ID, user.id]);
     res.send({ message: 'Password changed successfully' });
   } catch (error) {
-    console.error('Password reset failed:', error);
+    log.error('Password not reset', { error });
     res.status(500).send({ error: 'Unable to reset password. Please try again.' });
   }
 });

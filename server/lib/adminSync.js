@@ -1,3 +1,5 @@
+const log = require('./log')('admin');
+
 /**
  * Statistics of settings sync for its admin tab: who uses it, what it stores and how well it works. Days are UTC.
  * Usage and health come from the traffic history (traffic.js), which has no users in it and is kept for a month. The
@@ -163,7 +165,7 @@ function createSyncInsights(db, { getTrafficDb, limits, now = Date.now }) {
       const traffic = getTrafficDb();
       return { daily: daily(traffic), lastDay: lastDay(traffic), problems: problems(traffic), uptime: uptime(traffic) };
     } catch (error) {
-      console.error('Failed to read the traffic of settings sync:', error);
+      log.error('Traffic of settings sync not loaded', { error });
       return null;
     }
   }

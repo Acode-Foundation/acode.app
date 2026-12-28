@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const WorkLock = require('../entities/workLock');
 const { createKeyedLock } = require('./pluginScanner');
+const log = require('./log')('db');
 
 const HEARTBEAT_MS = 15 * 1000;
 const POLL_MS = 100;
@@ -70,7 +71,7 @@ async function hold(name, owner, task) {
     try {
       WorkLock.renew(name, owner);
     } catch (error) {
-      console.error('Failed to renew the lock:', name, error);
+      log.warn('Lock not renewed', { lock: name, error });
     }
   }, HEARTBEAT_MS);
   heartbeat.unref();
@@ -91,7 +92,7 @@ function release(name, owner, giveUpAt = Date.now() + WorkLock.STALE_MS) {
   try {
     WorkLock.release(name, owner);
   } catch (error) {
-    console.error('Failed to release the lock:', name, error);
+    log.warn('Lock not released', { lock: name, error });
     if (Date.now() < giveUpAt) setTimeout(release, RELEASE_RETRY_MS, name, owner, giveUpAt).unref();
   }
 }

@@ -56,6 +56,7 @@ beforeEach(() => {
     express: { Router },
     'node:child_process': {},
     '../lib/db': {},
+    '../lib/log': () => ({ error() {} }),
     '../entities/appConfig': settings,
   };
   const apiSource = fs.readFileSync(path.join(root, 'server/routes/apis.js'), 'utf8');

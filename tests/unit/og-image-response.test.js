@@ -89,7 +89,7 @@ it('serves stale images immediately during one background refresh and then serve
 });
 
 it('retains a good image on refresh failure and backs off before retrying', async () => {
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const load = vi.fn().mockResolvedValueOnce(Buffer.from('good')).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(Buffer.from('new'));
   const handler = createOgImageHandler(load);
   await request(handler).done;
@@ -310,7 +310,7 @@ it('keeps timed-out renders deduplicated and caches their late success', async (
     await first.done;
     expect(first.res.statusCode).toBe(503);
     expect(first.headers).toMatchObject({ 'Retry-After': '15', 'X-Content-Type-Options': 'nosniff' });
-    expect(log).toHaveBeenCalledWith(expect.any(String), { label: 'OG [slow.plugin]' });
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/ERROR image .*OG \[slow\.plugin\]/));
     await request(handler, { id: 'slow.plugin' }).done;
     expect(load).toHaveBeenCalledTimes(1);
     pending.resolve(Buffer.from('late image'));
@@ -338,7 +338,7 @@ it.each(['resolve', 'reject'])('keeps timed-out work in its slot until late %s, 
     const timedOut = expect(first).rejects.toMatchObject({ status: 503, message: 'OG generation timed out' });
     await vi.advanceTimersByTimeAsync(15000);
     await timedOut;
-    expect(log).toHaveBeenCalledExactlyOnceWith('OG generation timed out; render slot held until work settles', { label: 'OG' });
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/ERROR image .*image=OG$/));
     const next = Promise.withResolvers();
     const nextWork = vi.fn(() => next.promise);
     const second = generate(nextWork);

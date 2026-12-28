@@ -117,9 +117,9 @@ it('logs only known error codes and HTTP status, never raw provider errors or cr
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     apple.logAppleError('sign-in completion', Object.assign(new Error('private-id-token'), { code: 'ERR_JWT_EXPIRED', status: 400 }));
-    expect(log).toHaveBeenLastCalledWith('Apple sign-in completion failed:', { reason: 'ERR_JWT_EXPIRED', status: 400 });
+    expect(log).toHaveBeenLastCalledWith(expect.stringMatching(/operation="sign-in completion" error=ERR_JWT_EXPIRED status=400$/));
     apple.logAppleError('callback', { code: 'private-refresh-token', name: 'private-key', message: 'client-secret', status: 'private-token' });
-    expect(log).toHaveBeenLastCalledWith('Apple callback failed:', { reason: 'APPLE_OPERATION_FAILED', status: undefined });
+    expect(log).toHaveBeenLastCalledWith(expect.stringMatching(/operation=callback error=APPLE_OPERATION_FAILED$/));
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/private-|client-secret/);
   } finally {
     log.mockRestore();

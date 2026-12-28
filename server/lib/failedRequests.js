@@ -1,7 +1,7 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { STATUS_CODES } = require('node:http');
 const path = require('node:path');
-const { format } = require('node:util');
+const redact = require('./redact');
 
 /**
  * Which requests failed and why, for the admin Traffic tab. Equal failures are counted together in 10-minute blocks,
@@ -25,11 +25,6 @@ const KEEP_BLOCKS_DAYS = 2;
 /** Messages kept per request. */
 const MAX_LOGGED = 3;
 const OTHER = { route: 'Other endpoints', reason: 'Other reasons' };
-/** The value after a name such as `password` or `client_secret`, also in quotes with spaces in it. */
-const SECRET =
-  /\b([\w-]{0,40}(?:token|password|passwd|secret|otp|authorization|cookie|signature|api[_-]?key))(["']?\s{0,5}[=:]\s{0,5})(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|(?:(?:bearer|basic|token|digest)\s+)?[^\s"',}&]+)/gi;
-/** Matching takes longer the longer a text is, and anyone can send a long URL. */
-const MAX_TEXT = 2000;
 const ROOT = path.resolve(__dirname, '../..');
 
 /** The request that code is running for. */
@@ -160,37 +155,24 @@ function resume(req, _res, next) {
   else next();
 }
 
-/** Handlers log an error before they answer with a general text, so what they log tells why a request failed. */
-function watchConsole(target = console) {
-  const { error: original } = target;
-  target.error = (...values) => {
-    const context = current.getStore();
-    if (context) {
-      try {
-        // The first ones, because a cleanup that fails afterwards is not the cause.
-        if (context.logged.length < MAX_LOGGED) {
-          const text = describeLog(values);
-          if (!context.logged.includes(text)) context.logged.push(text);
-        }
-      } catch {
-        // Logging must always work.
-      }
-    }
-    original.apply(target, values);
-  };
-  return () => {
-    target.error = original;
-  };
+/**
+ * Handlers log an error before they answer with a general text, so what they log tells why a request failed. log.js calls this.
+ * @param {Error | string} reason
+ */
+function note(reason) {
+  const context = current.getStore();
+  // The first ones, because a cleanup that fails afterwards is not the cause.
+  if (!context || context.logged.length >= MAX_LOGGED) return;
+  const line = reason instanceof Error ? describeError(reason) : redact(reason, 500);
+  if (!context.logged.includes(line)) context.logged.push(line);
 }
 
-function describeLog(values) {
-  const error = values.find((value) => value instanceof Error);
-  if (!error) return redact(format(...values), 500);
-  const own = String(error.stack)
+function describeError({ name, message, stack }) {
+  const own = String(stack)
     .split('\n')
     .find((line) => line.includes(`${ROOT}${path.sep}`) && !line.includes('node_modules') && !line.includes(__filename));
   const place = own?.slice(own.indexOf(ROOT) + ROOT.length + 1).match(/^[^:)]+:\d+/)?.[0];
-  return `${redact(`${error.name}: ${error.message}`, 500)}${place ? ` (${place})` : ''}`;
+  return `${redact(`${name}: ${message}`, 500)}${place ? ` (${place})` : ''}`;
 }
 
 function readReason(body) {
@@ -220,29 +202,6 @@ function readPath(url) {
   return redact(text, 200);
 }
 
-/** Leaves out what could identify someone or give access. */
-function redact(value, length) {
-  let text = String(value);
-  // A word that was cut in half could be a secret that no longer looks like one.
-  if (text.length > MAX_TEXT) text = text.slice(0, MAX_TEXT).replace(/[^\s/]{1,200}$/, '…');
-  return text
-    .replace(/[^\s"'()]+/g, withoutQuery)
-    .replace(/[^\s@"'<>(),;:/=]{1,64}(?:@|%40)[^\s@"'<>(),;:/]{1,255}\.[a-z]{2,}/gi, '[email]')
-    .replace(SECRET, '$1$2[hidden]')
-    .replace(/\+\d[\d -]{6,16}\d\b/g, '[phone]')
-    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '[ip]')
-    .replace(/(?:\b[0-9a-f]{1,4})?(?::[0-9a-f]{0,4}){3,7}\b/gi, '[ip]')
-    .replace(/[\w-]{24,}/g, (word) => (/\d/.test(word) && /[a-z]/i.test(word) ? '[hidden]' : word))
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, length);
-}
-
-/** A web address without its query string and fragment. Other words stay the same. */
-function withoutQuery(word) {
-  return word.includes('://') ? word.split(/[?#]/, 1)[0] : word;
-}
-
 function clientName({ 'user-agent': agent = '', origin = '' }) {
   if (!agent || /bot|crawl|spider|slurp|curl|wget|python|scan|go-http|java\/|okhttp|axios|node|headless/i.test(agent)) return 'Bot or script';
   const system = /iPhone|iPad|iPod/.test(agent) ? 'iOS' : (/Android/.exec(agent) || /Windows|Mac OS|CrOS|Linux/.exec(agent) || [''])[0];
@@ -252,4 +211,4 @@ function clientName({ 'user-agent': agent = '', origin = '' }) {
   return name ? `${name} browser` : 'Unknown';
 }
 
-module.exports = { TABLE, createFailureLog, readFailures, pruneFailures, watch, resume, watchConsole, redact };
+module.exports = { TABLE, createFailureLog, readFailures, pruneFailures, watch, resume, note };

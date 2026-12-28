@@ -27,6 +27,7 @@ const {
   validatePaymentMethod,
 } = require('../../shared/paymentMethods');
 const { safeSponsorWebsite } = require('../../shared/sponsorWebsite');
+const log = require('../lib/log')('user');
 
 const route = Router();
 
@@ -81,7 +82,7 @@ route.post('/app-token', appAuthCodeLimiter, async (req, res) => {
 
     res.send({ token });
   } catch (error) {
-    console.error(error);
+    log.error('App token not created', { error });
     res.status(500).send({ error: 'Failed to get app token' });
   }
 });
@@ -126,7 +127,7 @@ route.post('/app-auth-code', appAuthCodeLimiter, async (req, res) => {
 
     res.send({ code });
   } catch (error) {
-    console.error(error);
+    log.error('App sign-in code not created', { error });
     res.status(500).send({ error: 'Failed to create app auth code' });
   }
 });
@@ -183,7 +184,7 @@ route.post('/app-token/exchange', appTokenExchangeLimiter, async (req, res) => {
     AppAuthCode.cleanupStaleRows();
     res.send({ token });
   } catch (error) {
-    console.error(error);
+    log.error('App sign-in code not exchanged', { error });
     res.status(500).send({ error: 'Failed to exchange app auth code' });
   }
 });
@@ -918,8 +919,9 @@ async function getAuthorizedUser(req) {
  * @param {Error} error
  */
 function handleError(res, error) {
-  console.log(error);
   const status = [error.statusCode, error.code].find((value) => Number.isInteger(value) && value >= 400 && value <= 599) ?? 500;
+  if (status >= 500) log.error('Account request failed', { error });
+  else log.debug('Account request refused', { error, status });
   res.status(status).send({ error: error.message });
 }
 

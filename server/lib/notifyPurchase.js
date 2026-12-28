@@ -5,6 +5,7 @@ const sendEmail = require('./sendEmail');
 const escapeHtml = require('./escapeHtml');
 const { formatAmount } = require('./helpers');
 const { getSubunitDigits, getCurrencySymbol } = require('./currencyMap');
+const log = require('./log')('email');
 
 const PRO_WELCOME_MESSAGE =
   'You just made our day!<br><br>By getting <strong>Acode Pro</strong>, you\'re not just unlocking an ad-free experience and exclusive themes \u2014 you\'re directly supporting a small team of developers who pour their hearts into keeping Acode free and open-source for everyone.<br><br>Every Pro purchase means we can spend more time building features, fixing bugs, and making Acode the best mobile code editor out there. Seriously, thank you. It means the world to us.<br><br>If for any reason you need a refund, no hard feelings \u2014 you can request one within 2 hours from the <a href="https://acode.app/pro">Pro page</a>.<br><br>Happy coding!';
@@ -42,18 +43,18 @@ async function notifyPurchase(paymentId, knownUser) {
 
   if (order.product_type === RazorpayOrder.PRODUCT_PRO) {
     sendEmail(user.email, user.name, 'You are awesome! Welcome to Acode Pro', PRO_WELCOME_MESSAGE).catch((err) =>
-      console.error('Failed to send pro activation email:', err),
+      log.error('Acode Pro purchase email not sent', { error: err, user: order.user_id }),
     );
   } else if (order.product_type === RazorpayOrder.PRODUCT_SPONSOR) {
     const Sponsor = require('../entities/sponsor');
     // Sponsors may have no account, so write to the address in the form.
     const [sponsor] = await Sponsor.get([Sponsor.TIER, Sponsor.EMAIL, Sponsor.NAME], [Sponsor.TOKEN, paymentId]);
     if (!sponsor) {
-      console.error('Failed to send sponsor email: sponsor record not found for payment', paymentId);
+      log.error('Sponsor email not sent, the sponsorship was not found', { user: order.user_id });
       return;
     }
     sendEmail(sponsor.email, sponsor.name, 'Thank you for sponsoring Acode!', sponsorWelcomeMessage(sponsor.tier)).catch((err) =>
-      console.error('Failed to send sponsor email:', err),
+      log.error('Sponsor email not sent', { error: err, user: order.user_id }),
     );
   } else if (order.plugin_id) {
     const [plugin] = await Plugin.get([Plugin.ID, order.plugin_id]);
@@ -63,7 +64,7 @@ async function notifyPurchase(paymentId, knownUser) {
     const amount = formatAmount(baseUnits, order.currency);
     const pluginName = plugin?.name || 'a plugin';
     sendEmail(user.email, user.name, 'Thank you for your purchase!', pluginWelcomeMessage(pluginName, symbol, amount)).catch((err) =>
-      console.error('Failed to send plugin purchase email:', err),
+      log.error('Plugin purchase email not sent', { error: err, plugin: order.plugin_id, user: order.user_id }),
     );
   }
 }

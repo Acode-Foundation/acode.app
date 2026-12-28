@@ -3,6 +3,7 @@ const User = require('../entities/user');
 const { EmailCodeCooldownError, discardEmailCode, issueEmailCode } = require('../lib/emailCode');
 const { emailCodeLimiter } = require('../lib/rateLimits');
 const sendEmail = require('../lib/sendEmail');
+const log = require('../lib/log')('auth');
 
 const route = Router();
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -43,7 +44,7 @@ route.post('/', emailCodeLimiter, async (req, res) => {
       res.status(error.status).send({ error: error.message });
       return;
     }
-    console.error(error);
+    log.error('Email code not sent', { error, type });
     res.status(500).send({ error: 'Something went wrong! Please try again later.' });
   }
 });

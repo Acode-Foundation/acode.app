@@ -2,6 +2,7 @@ const os = require('node:os');
 const { monitorEventLoopDelay } = require('node:perf_hooks');
 const { getTrafficDb } = require('./trafficDb');
 const failedRequests = require('./failedRequests');
+const log = require('./log')('traffic');
 const { locate, groupLocations } = require('./trafficLocations');
 
 /**
@@ -82,7 +83,7 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
           duration,
         });
       } catch (error) {
-        console.error('Failed to count a request:', error.message);
+        log.error('Request not counted', { error });
       }
     });
     if (own) next();
@@ -137,7 +138,7 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
       // Counts are added to the saved ones, but the load is an average of the whole minute.
       if (current) minutes.set(currentMinute, { ...createBucket(), cpu: current.cpu, memory: current.memory, samples: current.samples });
     } catch (error) {
-      console.error('Failed to save traffic:', error.message);
+      log.error('Traffic not saved', { error });
       for (const [step] of finishedSteps) if (step < currentStep - LIVE_STEPS) steps.delete(step);
       for (const [minute] of finishedMinutes) if (minute < currentMinute - MAX_UNSAVED_MINUTES * MINUTE) minutes.delete(minute);
     }
@@ -145,7 +146,6 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
 
   function start() {
     if (timer) return;
-    failedRequests.watchConsole();
     // Workers save just after a step ends, so that their steps can be added up at the same time.
     const schedule = () => {
       timer = setTimeout(

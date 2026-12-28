@@ -30,6 +30,7 @@ it.each([
     express: { Router },
     '../lib/helpers': { getLoggedInUser: async () => authType && { id: 7, authType } },
     '../lib/pluginReview': {},
+    '../lib/log': () => ({ error() {} }),
     '../entities/plugin': plugin,
     '../entities/comment': comment,
     '../entities/user': {},
@@ -79,12 +80,13 @@ it('returns all review fields from the single-comment route through the real ent
     });
     return module.exports;
   };
-  const Entity = load('../../server/entities/entity.js', { '../lib/db': db });
+  const Entity = load('../../server/entities/entity.js', { '../lib/db': db, '../lib/log': () => ({ error() {} }) });
   const comment = load('../../server/entities/comment.js', { './entity': Entity });
   const router = load('../../server/apis/comment.js', {
     express: { Router },
     '../lib/helpers': { getWebLoggedInUser: async () => null },
     '../lib/pluginReview': {},
+    '../lib/log': () => ({ error() {} }),
     '../entities/plugin': { get: async () => [] },
     '../entities/comment': comment,
     '../entities/user': {},
@@ -135,6 +137,7 @@ it.each([
     express: { Router },
     '../lib/helpers': { getLoggedInUser: async () => ({ id: 7, authType: 'app' }) },
     '../lib/pluginReview': {},
+    '../lib/log': () => ({ error() {} }),
     '../entities/plugin': { get: async () => [{ name: 'Example' }] },
     '../entities/comment': comment,
     '../entities/user': {},
@@ -193,6 +196,7 @@ it.each([
       update: vi.fn(),
     },
     '../entities/user': { get: async () => [{ name: 'Sam', email: 'sam@example.com' }] },
+    '../lib/log': () => ({ error() {} }),
     '../lib/notifyByEmail': loadNotifyByEmail(sendEmail),
     '../lib/rateLimits': { reviewLimiter },
     './plugin': { escapeHtml },
@@ -203,7 +207,9 @@ it.each([
   const { route } = module.exports.stack.find((layer) => layer.route?.path === routePath && layer.route.methods.post);
   expect(route.stack[0].handle).toBe(reviewLimiter);
   await route.stack.at(-1).handle({ params: { commentId: '3' }, body: { plugin_id: 'example', comment: 'Useful', vote: 1, reply: 'Thanks' } }, res);
-  await vi.waitFor(() => expect(log.mock.calls).toEqual([['Email "%s" failed: %s', subject, 'EENVELOPE']]));
+  await vi.waitFor(() =>
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`Email not sent  subject="${subject}" error=EENVELOPE`)),
+  );
   expect(sendEmail).toHaveBeenCalledOnce();
   expect(res.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message }));
   expect(res.status).not.toHaveBeenCalled();
@@ -242,12 +248,13 @@ describe('emails about reviews', () => {
       '../entities/plugin': { get: async () => [{ name: 'Example', user_id: 7 }] },
       '../entities/comment': comment,
       '../entities/user': { get: async () => [{ name: 'Sam', email: 'sam@example.com' }] },
+      '../lib/log': () => ({ error() {} }),
       '../lib/notifyByEmail': sendEmail,
       '../lib/rateLimits': { reviewLimiter },
       './plugin': { escapeHtml },
     };
     const module = { exports: {} };
-    vm.runInNewContext(source, { module, console, require: (name) => dependencies[name] });
+    vm.runInNewContext(source, { module, require: (name) => dependencies[name] });
     const res = { send: vi.fn(), status: vi.fn(() => res) };
     const { route } = module.exports.stack.find((layer) => layer.route?.path === routePath && layer.route.methods.post);
     await route.stack.at(-1).handle({ params: { commentId: '3' }, body }, res);

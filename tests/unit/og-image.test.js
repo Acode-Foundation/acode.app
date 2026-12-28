@@ -101,12 +101,12 @@ describe('Open Graph image rendering', () => {
       '../../shared/ogImage.json': require('../../shared/ogImage.json'),
       '../../shared/metadataText': require('../../shared/metadataText'),
       './ogImageCachePolicy': require('../../server/lib/ogImageCachePolicy'),
+      './log': () => ({ warn }),
     };
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
       module,
       Buffer,
       __dirname: path.dirname(filename),
-      console: { warn },
       require(name) {
         if (!(name in dependencies)) throw new Error(`Unexpected dependency: ${name}`);
         return dependencies[name];
@@ -123,7 +123,7 @@ describe('Open Graph image rendering', () => {
       expect(isTemporaryImage(image)).toBe(true);
     }
     expect(warn).toHaveBeenCalledTimes(2); // Screenshot and icon, not every store tile.
-    expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ reason: 'EACCES' }));
+    expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ error: 'EACCES' }));
   });
 
   it('keeps the store card count-free while page metadata can update live', async () => {

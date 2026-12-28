@@ -19,7 +19,7 @@ const OWNER = { id: 1, name: 'Owner', email: 'owner@example.com' };
 let db;
 let helpers;
 let sendEmail;
-const routerConsole = { log() {}, error() {} };
+const routerLog = { warn() {}, error() {} };
 // Runs once, right after the next plugin read: lets a test complete a transfer between a route's owner check and its write.
 let afterPluginGet = null;
 let holds;
@@ -136,6 +136,7 @@ beforeEach(() => {
     '../lib/modeRegex': {},
     '../lib/pluginScanner': { fileInDir: (dir, name) => path.join(dir, name) },
     '../lib/processLock': { createProcessLock: createLocalLock },
+    '../lib/log': () => routerLog,
     '../lib/db': db,
     '../lib/earningsReview': { list: async (userId) => holds[userId] || [] },
     '../lib/updateEarnings': {
@@ -164,7 +165,6 @@ beforeEach(() => {
       URL,
       __dirname: path.dirname(filename),
       process: { env: { HOST: 'https://acode.app' } },
-      console: routerConsole,
       require(name) {
         if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
         return dependencies[name];
@@ -262,7 +262,9 @@ describe('plugin transfer request', () => {
     );
     expect((await transfer()).statusCode).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(error).toHaveBeenCalledWith('Email "%s" failed: %s', 'Plugin transfer request sent', 'EENVELOPE 550');
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Email not sent  subject="Plugin transfer request sent" error="EENVELOPE 550"'),
+    );
     expect(JSON.stringify(error.mock.calls)).not.toContain('@example.com');
     error.mockRestore();
   });

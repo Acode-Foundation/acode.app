@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import Database from 'better-sqlite3';
+import createLog from '../../server/lib/log';
 import { recordEvent, summarizeEvents } from '../../server/lib/proEvents';
 
 const NOW = new Date('2026-12-25T10:00:00Z');
@@ -8,7 +9,7 @@ let db;
 
 beforeEach(() => {
   db = new Database(':memory:');
-  loadEntity('proEventDay', { './entity': loadEntity('entity', { '../lib/db': db }) });
+  loadEntity('proEventDay', { './entity': loadEntity('entity', { '../lib/db': db, '../lib/log': createLog }) });
 });
 afterEach(() => db.close());
 

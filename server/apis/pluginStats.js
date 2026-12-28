@@ -3,6 +3,7 @@ const Plugin = require('../entities/plugin');
 const { METRICS, publicStats, renderBadge, pluginBadge } = require('../lib/pluginBadge');
 const { pluginStatsLimiter } = require('../lib/rateLimits');
 const pluginStatsCors = require('../lib/pluginStatsCors');
+const log = require('../lib/log')('plugin');
 
 const router = Router();
 
@@ -39,7 +40,7 @@ async function serveStats(req, res) {
     res.set('Cache-Control', 'public, max-age=300, must-revalidate');
     return res.send(badge ? pluginBadge(stats, metric) : stats);
   } catch (err) {
-    console.error('Failed to read public plugin stats:', err);
+    log.error('Plugin stats not loaded', { error: err, plugin: id });
     res.set('Cache-Control', 'no-store');
     return error(503, 'Plugin stats unavailable');
   }

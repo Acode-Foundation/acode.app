@@ -2,7 +2,9 @@ import express from 'express';
 import fileUpload from 'express-fileupload';
 
 // Not imported, so that they share one copy of the module, like on the server.
-const { createFailureLog, pruneFailures, readFailures, redact, resume, watchConsole } = require('../../server/lib/failedRequests');
+const { createFailureLog, pruneFailures, readFailures, resume } = require('../../server/lib/failedRequests');
+const log = require('../../server/lib/log')('test');
+const redact = require('../../server/lib/redact');
 const { createTraffic } = require('../../server/lib/traffic');
 const { openTrafficDb } = require('../../server/lib/trafficDb');
 
@@ -20,13 +22,11 @@ const read = (range = '1h', kind = 'all', time = START) => readFailures(db, { ra
 
 describe('requests of a server', () => {
   let server;
-  let restore;
   let traffic;
   let logged;
 
   beforeEach(async () => {
     logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    restore = watchConsole();
     traffic = createTraffic({ getDb: () => db, sampleLoad: () => ({ cpu: 1, memory: 1 }), worker: 'one' });
     const app = express();
     app.use(traffic.middleware);
@@ -36,20 +36,20 @@ describe('requests of a server', () => {
     const api = express.Router();
     api.get('/plugin/:id', (_req, res) => res.status(404).send({ error: 'Plugin not found' }));
     api.get('/ok', (_req, res) => {
-      console.error('Only a warning');
+      log.error('Only a warning');
       res.send({ error: 'Not a failure' });
     });
     api.post('/order', async (req, res) => {
       await new Promise((resolve) => setTimeout(resolve, 5));
-      console.error('Failed to create the order:', new TypeError(`No price for ${req.body.email}`));
+      log.error('Order not created', { error: new TypeError(`No price for ${req.body.email}`) });
       res.status(500).json({ error: 'Failed to create order' });
     });
     api.post('/upload', (req, res) => {
-      console.error(new Error(`Bad zip: ${req.files.plugin.name}`));
+      log.error('Upload failed', { error: new Error(`Bad zip: ${req.files.plugin.name}`) });
       res.status(500).send({ error: 'Failed to publish' });
     });
     api.get('/cleanup', (_req, res) => {
-      for (const text of ['Real cause', 'Real cause', 'No rollback', 'No email', 'Too much']) console.error(text);
+      for (const text of ['Real cause', 'Real cause', 'No rollback', 'No email', 'Too much']) log.error(text);
       res.status(500).send({ error: 'Failed to refund' });
     });
     api.get('/crash', () => {
@@ -59,14 +59,13 @@ describe('requests of a server', () => {
     app.use('/api', api);
     app.use((_req, res) => res.sendStatus(403));
     app.use((error, _req, res, _next) => {
-      console.error('Unhandled error:', error);
+      log.error('Request failed', { error });
       res.status(500).send({ error: 'Internal server error' });
     });
     server = app.listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
   });
   afterEach(async () => {
-    restore();
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   });
@@ -221,7 +220,38 @@ it('removes what could identify someone or give access', () => {
   expect(clean('client_secret=abc userToken=abc apiKey: "k 1"')).toBe('client_secret=[hidden] userToken=[hidden] apiKey: [hidden]');
   expect(clean('ann%40example.com%ZZ')).not.toContain('ann');
   expect(clean("contact: '+919812345678'")).toBe("contact: '[phone]'");
+  expect(clean('order_NXhj3kLm9PqRst pay_NXhj3kLm9PqRst rfnd_NXhj3kLm9PqRst GPA.3312-4455-6677-88990..0')).toBe(
+    '[hidden] [hidden] [hidden] [hidden]',
+  );
+  expect(clean('order_acknowledged pay_attention plugin_123')).toBe('order_acknowledged pay_attention plugin_123');
+  expect(clean('Set-Cookie: token=abc; sid=1234 5678')).toBe('Set-Cookie: [hidden]');
+  expect(clean('sent Bearer abc.def.ghi, key rzp_live_abc123, ya29.a0AfH6, eyJhbGciOi.eyJzdWIi.abc')).toBe(
+    'sent Bearer [hidden], key [hidden], [hidden], [hidden]',
+  );
+  expect(clean('token abcdef123, token expired, { token: [ "abc" ] }')).toBe('token [hidden], token expired, { token: [ [hidden] ] }');
+  expect(clean('from ::1, fe80::1 and ::ffff:10.1.2.3 at 12:30:45')).toBe('from [ip], [ip] and [ip] at 12:30:45');
+  expect(clean('ann%2540example.com 2000000123456789')).toBe('[email] [hidden]');
+  // In JSON within JSON, in the text of an object, and encoded.
+  expect(clean(String.raw`{"a":"{\"password\":\"hunter2\",\"otp\":\"123456\"}"}`)).not.toMatch(/hunter2|123456/);
+  expect(clean(String.raw`Refund failed for\npay_N1abcDEF23GhIj from\n10.1.2.3`)).toBe('Refund failed for [hidden] from [ip]');
+  expect(clean('/r?next=%2Forders%2Forder_N1abcDEF23GhIj%26token%3Dhunter2%2FGPA.3345-1111-2222-33333')).not.toMatch(/N1abc|hunter2|3345/);
+  expect(clean(String.raw`{\"password\":\"it's \\\"mine\\\" now\",\"a\":1}`)).toBe(String.raw`{\"password\":[hidden],\"a\":1}`);
+  for (const address of ['smtp://me:hunter2@localhost', 'smtp://me:hunt%2Fer%402@localhost', 'smtp%3A%2F%2Fme%3Ahunter2%40localhost'])
+    expect(clean(address)).toBe('smtp://[hidden]@localhost');
+  // Invisible characters can neither hide something nor fake another line.
+  expect(clean('a\x1b[31mnn@exa\u200bmple.com\r\n2026-12-29 ERROR\u202e x')).toBe('[email] 2026-12-29 ERROR x');
   // The end of a long text could be half a secret.
   expect(redact(`${'word '.repeat(398)}secretvalue99 more`, 5000)).toMatch(/word …$/);
   expect(redact(`${'a'.repeat(195)} 9f86d081884c7d659a2feaa0c55ad015`, 200)).not.toContain('9f8');
+});
+
+it('redacts hostile texts quickly', () => {
+  for (const part of ['%40', '%2540', '%252540', '@', '%25', '://', 'a.', '::', '\\"', "token='", '1.', '+1 ', '-']) {
+    const text = part.repeat(2000 / part.length);
+    redact(text, 500);
+    const start = performance.now();
+    for (let i = 0; i < 5; i += 1) redact(text, 500);
+    // Far more than it takes, because the computer may be busy. Without limits it would be 65 ms each.
+    expect([part, (performance.now() - start) / 5 < 25]).toEqual([part, true]);
+  }
 });

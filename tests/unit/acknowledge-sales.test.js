@@ -77,7 +77,9 @@ it('goes on after a sale that fails, and reports it without the order', async ()
   getOrder.mockRejectedValueOnce(Object.assign(new Error('https://example.com/orders/GPA.bad failed'), { config: {}, code: 404 }));
   await expect(run()).rejects.toThrow('1 sales can’t be acknowledged at Google Play.');
   expect(acknowledged()).toEqual(['token-good']);
-  expect(console.error.mock.calls).toEqual([['A sale of acode_pro_new can’t be acknowledged:', 'Google Play: 404']]);
+  expect(console.error.mock.calls).toEqual([
+    [expect.stringMatching(/Sale not acknowledged on Google Play {2}error="Google Play: 404" product=acode_pro_new$/)],
+  ]);
 });
 
 it.each([
@@ -130,8 +132,8 @@ describe('the daily job', () => {
     reports['sales 2027-1'] = [sale('good', hoursAgo)];
     sendEmail.mockRejectedValue(new Error('Refused'));
     await daily();
-    const refused = ['Email "%s" failed: %s', `Daily cron job ${result}`, 'unknown error'];
-    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(...refused));
+    const refused = `Email not sent  subject="Daily cron job ${result}" error="unknown error"`;
+    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(expect.stringContaining(refused)));
     expect(sendEmail).toHaveBeenCalledOnce();
   });
 });

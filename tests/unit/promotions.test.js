@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import Database from 'better-sqlite3';
+import createLog from '../../server/lib/log';
 import createRedirect from '../../server/lib/promotionRedirect';
 import store from '../../server/lib/promotions';
 import shareRequests from '../../server/migrations/022_share_promotion_requests';
@@ -26,7 +27,7 @@ function loadEntity(filename, dependencies) {
   return module.exports;
 }
 function initializeEntities() {
-  const Entity = loadEntity('entity', { '../lib/db': db });
+  const Entity = loadEntity('entity', { '../lib/db': db, '../lib/log': createLog });
   const Promotion = loadEntity('promotion', { './entity': Entity });
   const PromotionClickDay = loadEntity('promotionClickDay', { './entity': Entity, './promotion': Promotion });
   const PromotionViewDay = loadEntity('promotionViewDay', { './entity': Entity, './promotion': Promotion });
@@ -308,13 +309,13 @@ it('public API preserves legacy fields, emits tracking URLs and never exposes an
   };
   vm.runInNewContext(fs.readFileSync(new URL('../../server/apis/promotions.js', import.meta.url), 'utf8'), {
     module: { exports: {} },
-    console,
     require: (name) => {
       if (name === '../entities/promotionClickDay') return initializeEntities().PromotionClickDay;
       if (name === '../entities/promotionViewDay') return initializeEntities().PromotionViewDay;
       if (name === '../entities/promotionRequestDay') return initializeEntities().PromotionRequestDay;
       if (name === '../lib/rateLimits') return { promotionImpressionLimiter: limiter, promotionRequestLimiter: requestLimiter };
       if (name === 'express') return { Router: () => router };
+      if (name === '../lib/log') return createLog;
       if (name === '../lib/promotions')
         return {
           ...store,

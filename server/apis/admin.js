@@ -39,6 +39,7 @@ const { LIMITS } = require('../lib/settingsDocument');
 const db = require('../lib/db');
 const { approvePlugin, hidePlugin, escapeHtml } = require('./plugin');
 
+const log = require('../lib/log')('admin');
 const DATA_DIR = path.resolve(__dirname, '../../data');
 
 const insights = createInsights(db, { tiers: Sponsor.SPONSOR_TIERS });
@@ -343,9 +344,9 @@ router.put('/user/:id/developer-status', async (req, res) => {
     const [subject, text] = DEVELOPER_STATUS_EMAILS[status];
     Promise.resolve()
       .then(() => sendEmail(user.email, user.name, subject, `<p>${text}</p><p><strong>Reason:</strong> ${escapeHtml(reason)}</p>`))
-      .catch((error) => console.error('Failed to email a developer about their status:', error));
+      .catch((error) => log.error('Developer status email not sent', { error, user: user.id }));
   } catch (error) {
-    console.error('Error changing a developer status:', error);
+    log.error('Developer status not changed', { error, user: req.params.id });
     if (!res.headersSent) res.status(500).send({ error: 'Unable to change the status, please try again.' });
   }
 });
@@ -354,7 +355,7 @@ router.get('/verification-candidates', (req, res) => {
   try {
     res.send(getVerificationCandidates({ includeVerified: req.query.includeVerified === 'true' }));
   } catch (error) {
-    console.error('Failed to rank verification candidates', error);
+    log.error('Verification candidates not loaded', { error });
     res.status(500).send({ error: 'Failed to load verification candidates' });
   }
 });
@@ -574,21 +575,19 @@ router.delete('/earnings-holds/:userId/:year/:month', async (req, res) => {
   }
   try {
     const removed = await earningsReview.clear(userId, year, month, held);
-    console.info(
-      'Earnings holds cleared by admin %s for user %s, %s-%s: %s',
-      req.adminUser.id,
-      userId,
-      year,
-      month + 1,
-      [...new Set(removed.map((hold) => hold.code))].join(', '),
-    );
+    log.info('Earnings holds cleared', {
+      admin: req.adminUser.id,
+      user: userId,
+      month: `${year}-${month + 1}`,
+      codes: [...new Set(removed.map((hold) => hold.code))].join(', '),
+    });
     res.send({ success: true, clearedCodes: [...new Set(removed.map((hold) => hold.code))] });
   } catch (error) {
     if ([400, 409].includes(error.statusCode)) {
       res.status(error.statusCode).send({ error: error.message });
       return;
     }
-    console.error('Failed to clear earnings hold:', error);
+    log.error('Earnings holds not cleared', { error, user: userId, month: `${year}-${month + 1}` });
     res.status(500).send({ error: 'Failed to clear earnings hold' });
   }
 });
@@ -600,14 +599,14 @@ router.post('/earnings-holds/:userId/:year/:month/recalculate', async (req, res)
   const { userId, year, month } = period;
   try {
     const result = await recalculateEarnings(userId, year, month);
-    console.info('Earnings recalculated by admin %s for user %s, %s-%s: %s', req.adminUser.id, userId, year, month + 1, result.earnings);
+    log.info('Earnings recalculated', { admin: req.adminUser.id, user: userId, month: `${year}-${month + 1}`, earnings: result.earnings });
     res.send({ success: true, ...result });
   } catch (error) {
     if ([400, 404, 409].includes(error.statusCode)) {
       res.status(error.statusCode).send({ error: error.message });
       return;
     }
-    console.error('Failed to recalculate earnings:', error);
+    log.error('Earnings not recalculated', { error, user: userId, month: `${year}-${month + 1}` });
     res.status(500).send({ error: 'Failed to recalculate earnings' });
   }
 });

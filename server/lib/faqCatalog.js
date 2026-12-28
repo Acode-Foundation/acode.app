@@ -2,6 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { markdownToTxt } = require('markdown-to-txt');
 const { hashString, verifiedCategory } = require('../../shared/faqs');
+const log = require('./log')('faq');
 
 function storedCategories(data) {
   const groups = Array.isArray(data) ? [{ id: 'general', name: 'General', faqs: data }] : data?.categories;
@@ -18,7 +19,7 @@ function buildFaqCatalog(data) {
     for (const faq of category.faqs) {
       const id = hashString(faq.q);
       if (byId.has(id)) {
-        console.warn(`Duplicate FAQ URL /faqs/${id}; keeping the first question.`);
+        log.warn('Question exists twice, first one kept', { question: id });
         continue;
       }
       byId.set(id, { faq, category, text: markdownToTxt(faq.a) });

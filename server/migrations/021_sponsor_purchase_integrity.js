@@ -1,3 +1,5 @@
+const log = require('../lib/log')('db');
+
 module.exports = {
   version: 21,
   name: 'sponsor_purchase_integrity',
@@ -20,7 +22,7 @@ module.exports = {
     }
     // Do not choose which historical listing to delete. Protect future writes
     // while retaining a lookup index until an operator resolves those duplicates.
-    console.warn('Sponsor order duplicates exist; preserving rows and installing uniqueness guards.');
+    log.warn('Sponsor orders saved more than once, new duplicates are refused');
     db.exec(`CREATE INDEX IF NOT EXISTS idx_sponsor_purchase_lookup ON sponsor (package_name, order_id);
       CREATE TRIGGER IF NOT EXISTS sponsor_unique_insert BEFORE INSERT ON sponsor
       WHEN EXISTS (SELECT 1 FROM sponsor WHERE package_name = NEW.package_name AND order_id = NEW.order_id)

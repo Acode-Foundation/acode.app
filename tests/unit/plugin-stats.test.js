@@ -36,11 +36,11 @@ beforeAll(async () => {
     '../lib/pluginBadge': badges,
     '../lib/rateLimits': rateLimits,
     '../lib/pluginStatsCors': pluginStatsCors,
+    '../lib/log': () => ({ error() {} }),
   };
   // Never load the real entities or open the application database.
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     module,
-    console: { error: vi.fn() },
     require(name) {
       if (!(name in dependencies)) throw new Error(`Unmocked import: ${name}`);
       return dependencies[name];
@@ -68,6 +68,7 @@ beforeAll(async () => {
       if (name === 'express') return express;
       if (name === 'node:child_process' || name === '../lib/db') return {};
       if (name === '../entities/appConfig') return {};
+      if (name === '../lib/log') return () => ({ error() {} });
       if (name === '../apis/pluginStats') return module.exports;
       if (name === '../apis/plugin') return pluginApi;
       if (name.startsWith('../apis/')) return express.Router();

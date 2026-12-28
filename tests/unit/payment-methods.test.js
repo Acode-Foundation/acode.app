@@ -149,7 +149,7 @@ describe('API', () => {
         if (request === '../lib/rateLimits') return new Proxy({}, { get: () => (_req, _res, next) => next() });
         if (request === '../lib/guestOnly') return { rejectSignedIn: (_req, _res, next) => next() };
         if (request === '../entities/user') return { ID: 'id', get: async ([, id]) => db.prepare('SELECT * FROM user WHERE id = ?').all(id) };
-        if (/^\.\.\/entities\/(?!payment|appConfig)/.test(request) || (/^\.\.\/lib\//.test(request) && request !== '../lib/db')) return {};
+        if (/^\.\.\/entities\/(?!payment|appConfig)/.test(request) || /^\.\.\/lib\/(?!log$)/.test(request)) return {};
       }
       return originalLoad.call(this, request, parent, isMain);
     };

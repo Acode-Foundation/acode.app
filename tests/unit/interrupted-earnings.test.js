@@ -214,8 +214,8 @@ describe('a run that fails before it reaches a developer', () => {
     setAuth.mockImplementation(signIn);
     sendEmail.mockRejectedValue(new Error('Refused'));
     await load('crons/updateEarnings.js')();
-    const refused = ['Email "%s" failed: %s', `Monthly cron job ${result}`, 'unknown error'];
-    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(...refused));
+    const refused = `Email not sent  subject="Monthly cron job ${result}" error="unknown error"`;
+    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(expect.stringContaining(refused)));
   });
 
   it('skips developers whose month is saved, and those who had no plugin yet', async () => {

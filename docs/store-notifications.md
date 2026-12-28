@@ -1,14 +1,14 @@
 # Notifications of the stores
 
-The App Store and Google Play tell the server about purchases, refunds and more. Each event is written to the server log with
-its type, product, app or environment, and time, but never the order or the buyer: `App Store event: …` and
-`Google Play event: …`. Google doesn't name the product of a refund. An event that has no
+The App Store and Google Play tell the server about purchases, refunds and more. Each event is written to the server log (Logs
+tab of the admin panel, area `store`) with its type, product, app or environment, and time, but never the order or the buyer:
+`App Store event` and `Google Play event`. Google doesn't name the product of a refund. An event that has no
 name of its own here is logged by the name of its field, such as `pendingRefundReviewNotification`, which is a refund that
 Google wants an answer about within 24 hours.
 
 Purchases on Google Play are also acknowledged, because Google refunds a purchase that nobody acknowledges within three days.
 This needs the service account in `data/key.json` to have the permission **Manage orders and subscriptions** in Play Console.
-Each one that the server acknowledged is logged as `Acknowledged on Google Play: …`, with its product and app. If it doesn't
+Each one that the server acknowledged is logged as `Purchase acknowledged on Google Play`, with its product and app. If it doesn't
 work, the answer is `503`, so Google announces the purchase again for a week. The daily job also looks for sales in Google's sales
 report that were missed, and sends an email if one can't be acknowledged. Nothing else is done with the events yet.
 
@@ -42,7 +42,7 @@ this webhook (aud)` means that `GOOGLE_PLAY_PUSH_AUDIENCE` differs from the subs
    node -e "require('dotenv').config(); const { APPLE_STORE_PRIVATE_KEY: key, APPLE_STORE_KEY_ID: id, APPLE_STORE_ISSUER_ID: issuer } = process.env; new (require('@apple/app-store-server-library').AppStoreServerAPIClient)(key, id, issuer, 'app.acode', 'Production').requestTestNotification().then(console.log, console.error)"
    ```
 
-   The server log has `App Store event: TEST, Production, …` once it arrived.
+   The server log has `App Store event  event=TEST environment=Production …` once it arrived.
 
 ## Google Play
 
@@ -61,7 +61,7 @@ this webhook (aud)` means that `GOOGLE_PLAY_PUSH_AUDIENCE` differs from the subs
    Monetization setup > Real-time developer notifications** and turn them on. Enter the full name of the topic
    (`projects/<project>/topics/<topic>`), and choose **Subscriptions, voided purchases, and all one-time products** (the
    smaller choice only reports refunds). Send a test notification, check that the server log has
-   `Google Play event: test, …`, and then **save the changes**: without that, no real event arrives.
+   `Google Play event  event=test …`, and then **save the changes**: without that, no real event arrives.
 
 Purchases of license testers look like paid ones in the log, because Google only marks them if they get a topic of their own.
 

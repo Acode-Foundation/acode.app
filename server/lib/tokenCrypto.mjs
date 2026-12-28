@@ -2,6 +2,9 @@ import { subtle } from 'node:crypto';
 import { TextEncoder } from 'node:util';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { bytesToHex, hexToBytes, managedNonce, utf8ToBytes } from '@noble/ciphers/utils.js';
+import createLog from './log.js';
+
+const log = createLog('auth');
 
 const KEY_HEX = process.env.TOKEN_ENCRYPTION_KEY;
 if (!KEY_HEX || hexToBytes(KEY_HEX).length !== 32) {
@@ -19,7 +22,7 @@ export async function encryptToken(plaintext) {
 
     return bytesToHex(ciphertext);
   } catch (e) {
-    console.error('Token encryption failed', e);
+    log.error('Token not encrypted', { error: e });
     throw new Error('Token encryption failed');
   }
 }
@@ -34,7 +37,7 @@ export async function decryptToken(ciphertext) {
     const plaintext = cipher.decrypt(ct);
     return new TextDecoder().decode(plaintext);
   } catch (e) {
-    console.error('Token decryption failed', e);
+    log.error('Token not decrypted', { error: e });
     throw new Error('Token decryption failed');
   }
 }

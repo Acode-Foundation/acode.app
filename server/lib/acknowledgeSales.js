@@ -1,5 +1,6 @@
 const downloadReport = require('./downloadGr');
 const { acknowledgeGooglePurchase, purchaseErrorReason } = require('./googlePurchase');
+const log = require('./log')('store');
 
 const DAY = 86_400_000;
 
@@ -28,7 +29,7 @@ async function acknowledgeSales(androidpublisher) {
       await acknowledgeGooglePurchase(androidpublisher, { packageName, productId, token: order.purchaseToken });
     } catch (error) {
       failed += 1;
-      console.error(`A sale of ${productId} can’t be acknowledged:`, purchaseErrorReason(error));
+      log.error('Sale not acknowledged on Google Play', { error: purchaseErrorReason(error), product: productId });
     }
   }
   const problems = [];

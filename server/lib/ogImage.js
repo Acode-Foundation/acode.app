@@ -4,6 +4,7 @@ const { acodeLogo } = require('../../shared/acodeLogo');
 const { RETRY_MS, CACHE_BYTES, markTemporaryImage, isTemporaryImage } = require('./ogImageCachePolicy');
 const { pluginRevision } = require('../../shared/ogImage.json');
 const { formatMilestoneCount, normalizeMetadataText } = require('../../shared/metadataText');
+const log = require('./log')('image');
 
 const WIDTH = 1200;
 const HEIGHT = 630;
@@ -100,7 +101,7 @@ function warnAsset(asset, error) {
   assetWarnings.delete(asset);
   assetWarnings.set(asset, now);
   while (assetWarnings.size > 64) assetWarnings.delete(assetWarnings.keys().next().value);
-  console.warn('OG asset unavailable; using fallback', { asset: path.basename(asset), reason: error.code || error.message });
+  log.warn('Picture for share image not loaded, fallback used', { asset: path.basename(asset), error: error.code || error.message });
 }
 
 function logoMarkup(x, y, height, opacity = 1) {
