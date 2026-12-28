@@ -125,10 +125,13 @@ it('keeps serving promotions past the request limit, without counting them', asy
   expect(await send()).toBe(true);
 });
 
-it('limits attempts to sponsor in a quarter of an hour and in a day', async () => {
+it.each([
+  ['attempts to sponsor', module.exports.sponsorOrderLimiter, 20, 60],
+  ['reviews and replies', module.exports.reviewLimiter, 30, 150],
+])('limits %s in a quarter of an hour and in a day', async (_name, limiters, perQuarter, perDay) => {
   vi.useFakeTimers({ toFake: ['Date'] });
   const send = async () => {
-    for (const limiter of module.exports.sponsorOrderLimiter) {
+    for (const limiter of limiters) {
       const res = { setHeader: vi.fn(), append: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
       const next = vi.fn();
       await limiter({ ip: '203.0.113.70', method: 'POST', headers: {}, path: '/' }, res, next);
@@ -142,12 +145,36 @@ it('limits attempts to sponsor in a quarter of an hour and in a day', async () =
     return count;
   };
   const quarters = [];
-  for (let i = 0; i < 4; i++) {
-    quarters.push(await allowed(25));
+  const full = perDay / perQuarter;
+  for (let i = 0; i <= full; i++) {
+    quarters.push(await allowed(perQuarter + 5));
     vi.advanceTimersByTime(15 * 60 * 1000);
   }
-  expect(quarters).toEqual([20, 20, 20, 0]);
+  expect(quarters).toEqual([...Array(full).fill(perQuarter), 0]);
   vi.advanceTimersByTime(24 * 60 * 60 * 1000);
   expect(await allowed(1)).toBe(1);
   vi.useRealTimers();
+});
+
+it.each([
+  ['is made up', { status: 401, error: 'Invalid API key.' }],
+  ['belongs to another account', { key: { user_id: 8 } }],
+])('counts reviews of the signed-in account, also with an API key that %s', async (_name, apiKeyAuth) => {
+  const [limiter] = module.exports.reviewLimiter;
+  getLoginSession.mockResolvedValue({ user_id: 7 });
+  const send = async () => {
+    const res = { setHeader: vi.fn(), append: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+    const next = vi.fn();
+    await limiter({ ip: '203.0.113.80', method: 'POST', headers: {}, path: '/' }, res, next);
+    return next.mock.calls.length === 1;
+  };
+  try {
+    for (let i = 0; i < 30; i++) expect(await send()).toBe(true);
+    getApiKeyAuth.mockResolvedValue(apiKeyAuth);
+    expect(await send()).toBe(false);
+  } finally {
+    limiter.resetKey('user:7');
+    getLoginSession.mockResolvedValue(null);
+    getApiKeyAuth.mockResolvedValue(null);
+  }
 });

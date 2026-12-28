@@ -1,3 +1,4 @@
+const Entity = require('../entities/entity');
 const Plugin = require('../entities/plugin');
 const Order = require('../entities/purchaseOrder');
 const User = require('../entities/user');
@@ -10,6 +11,7 @@ const activateSponsor = require('./activateSponsor');
 /**
  * Ensure a purchase_order record exists with STATE_PURCHASED for a paid Razorpay order.
  * Fetches the Razorpay order for server-authoritative notes instead of relying on payment.notes.
+ * Webhooks and the order check can call it at the same time: only the call that saves the purchase sends the email.
  */
 async function ensurePurchaseOwnership(orderId, paymentId) {
   const [existingOrder] = await Order.get([Order.ORDER_ID, orderId]);
@@ -47,14 +49,13 @@ async function ensurePurchaseOwnership(orderId, paymentId) {
 
     const [existingUser] = await User.get(User.safeColumns, [User.ID, userId]);
     if (existingUser && existingUser.acode_pro !== 1 && existingUser.acode_pro !== true) {
-      await User.update(
-        [
-          [User.ACODE_PRO, 1],
-          [User.PRO_PURCHASE_TOKEN, paymentId],
-          [User.PRO_PURCHASED_AT, new Date().toISOString()],
-        ],
-        [User.ID, userId],
+      const [activated] = await Entity.execSql(
+        `UPDATE user SET acode_pro = 1, pro_purchase_token = ?, pro_purchased_at = ?
+         WHERE id = ? AND acode_pro IS NOT 1 RETURNING id`,
+        [paymentId ?? null, new Date().toISOString(), userId],
+        User,
       );
+      if (!activated) return;
       console.log(`Activated Acode Pro for user ${userId} via webhook`);
       if (paymentId) notifyPurchase(paymentId).catch((err) => console.error('Failed to send pro activation email:', err));
     }
@@ -112,19 +113,13 @@ async function ensurePurchaseOwnership(orderId, paymentId) {
           ],
           [Order.ORDER_ID, orderId],
         );
-        if (resolvedPaymentId) notifyPurchase(resolvedPaymentId).catch((err) => console.error('Failed to send purchase email via webhook:', err));
       }
     } else {
-      await Order.insertOrIgnore(
-        [Order.PLUGIN_ID, pluginId],
-        [Order.TOKEN, resolvedPaymentId],
-        [Order.ORDER_ID, orderId],
-        [Order.PACKAGE, 'web'],
-        [Order.AMOUNT, paidAmount],
-        [Order.CURRENCY, rzpOrder.currency],
-        [Order.STATE, Order.STATE_PURCHASED],
-        [Order.USER_ID, userId],
-        [Order.PROVIDER, Order.PROVIDER_RAZORPAY],
+      const [inserted] = await Entity.execSql(
+        `INSERT OR IGNORE INTO purchase_order (plugin_id, token, order_id, package, amount, currency, state, user_id, provider)
+         VALUES (?, ?, ?, 'web', ?, ?, ?, ?, ?) RETURNING id`,
+        [pluginId, resolvedPaymentId, orderId, paidAmount, rzpOrder.currency, Order.STATE_PURCHASED, userId, Order.PROVIDER_RAZORPAY],
+        Order,
       );
 
       await Order.update(
@@ -140,7 +135,7 @@ async function ensurePurchaseOwnership(orderId, paymentId) {
         ],
       );
 
-      if (resolvedPaymentId) notifyPurchase(resolvedPaymentId).catch((err) => console.error('Failed to send purchase email via webhook:', err));
+      if (inserted) notifyPurchase(resolvedPaymentId).catch((err) => console.error('Failed to send purchase email via webhook:', err));
     }
 
     console.log(`Processed purchase_order for plugin ${pluginId} (user ${userId}) via webhook`);

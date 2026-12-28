@@ -23,6 +23,7 @@ async function reach(step) {
 const googleCalls = [];
 // As { subject, html }.
 const emails = [];
+let emailsAreRefused = false;
 // Prices that were set, once per app.
 const patches = [];
 let playIsUp = false;
@@ -51,6 +52,7 @@ Module._load = function (request, ...rest) {
   if (request.endsWith('lib/sendEmail') || request === './sendEmail') {
     return async (_address, _name, subject, html) => {
       emails.push({ subject, html });
+      if (emailsAreRefused) throw new Error('Refused');
     };
   }
   return load.call(this, request, ...rest);
@@ -159,6 +161,9 @@ const commands = {
   answerTransfer: (requestId, action) => call('post', '/transfer-requests/:requestId/:action', { params: { requestId, action } }),
   users: (query) => call('get', '/users', { query, router: requireServer('./apis/admin') }),
   emails: () => emails,
+  refuseEmails: () => {
+    emailsAreRefused = true;
+  },
   // Such as while another process keeps the database locked for longer than a query waits.
   statusCannotBeRead: () => {
     const read = plugins.get;
