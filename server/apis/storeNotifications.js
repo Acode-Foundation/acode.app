@@ -1,14 +1,16 @@
-const { Router } = require('express');
+const express = require('express');
 const { readAppStoreNotification } = require('../lib/appStoreNotification');
+const { resume } = require('../lib/failedRequests');
 const { readGooglePlayNotification, verifyPushToken } = require('../lib/googlePlayNotification');
 const { storeNotificationLimiter } = require('../lib/rateLimits');
 const StoreNotificationError = require('../lib/storeNotificationError');
 
-const route = Router();
+const route = express.Router();
 
 // The App Store and Google Play report purchases, refunds and more here, which is only checked and logged. How to set them up
 // is in docs/store-notifications.md. After any answer other than 2xx they send it again, except the sandbox of the App Store.
-route.use(storeNotificationLimiter);
+// main.js mounts this before its own parsers, so that nobody can make the server read more than a notification needs.
+route.use(storeNotificationLimiter, express.json({ limit: '128kb' }), resume);
 
 route.post('/app-store', async (req, res) => {
   await readAppStoreNotification(req.body?.signedPayload);

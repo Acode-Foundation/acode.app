@@ -4,6 +4,7 @@ import createAppStoreSigner from './fixtures/appStoreSigner.cjs';
 import loadWithDb from './fixtures/loadWithDb.cjs';
 
 const fs = require('node:fs');
+const { gzipSync } = require('node:zlib');
 
 const AUDIENCE = 'https://acode.app/api/store-notifications/google-play';
 const EMAIL = 'play-push@acode.iam.gserviceaccount.com';
@@ -40,7 +41,6 @@ beforeEach(async () => {
   // Fresh modules for every test, because they keep the keys of Google and the certificates of Apple that were checked.
   const loaded = loadWithDb(':memory:');
   const app = express();
-  app.use(express.json());
   app.use('/api/store-notifications', loaded.load('apis/storeNotifications.js'));
   app.use(loaded.load('lib/errorHandler.js'));
   await new Promise((resolve) => {
@@ -72,6 +72,16 @@ const printed = () => [console.log, console.warn, console.error].flatMap(({ mock
 it('limits the requests', async () => {
   const { headers } = await post('google-play', {});
   expect([...headers.keys()].join()).toMatch(/ratelimit/);
+});
+
+it('refuses a body that is much larger than a notification, also if it is compressed', async () => {
+  const body = JSON.stringify({ signedPayload: 'a'.repeat(200_000) });
+  for (const route of ['google-play', 'app-store']) {
+    expect((await post(route, body)).status).toBe(413);
+    const headers = { 'content-type': 'application/json', 'content-encoding': 'gzip' };
+    expect((await realFetch(`${origin}/${route}`, { method: 'POST', headers, body: gzipSync(body) })).status).toBe(413);
+  }
+  expect(printed()).toEqual([]);
 });
 
 it('answers a body that isn’t valid JSON without printing it', async () => {
