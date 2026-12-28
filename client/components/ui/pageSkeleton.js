@@ -25,6 +25,7 @@ export const TITLES = {
   aboutUs: ['About us', 'The code editor built for mobile developers.'],
   addPaymentMethod: ['Add payment method'],
   updatePluginEditor: ['Update editor support', 'Choose which editors your plugin works with.'],
+  linkPro: ['Link Acode Pro', 'Add Pro from the App Store or Google Play to your Acode account.'],
   login: ['Sign in to Acode', 'Manage your plugins, purchases, and earnings.'],
 };
 
@@ -104,6 +105,7 @@ const LAYOUTS = [
       return page;
     },
   ],
+  [/^\/link-pro\/?$/, () => form(560, [48, 24], [560, 600], 3, TITLES.linkPro)],
   [/^\/transfer-plugin(\/|$)/, () => form(560, [48, 24], [932, 1008], 6)],
   [/^\/(profile|user)\/?$/, ownProfile],
   // Most visitors see no tabs on the profile of someone else.
@@ -123,7 +125,7 @@ export default function pageSkeleton(path, detail) {
 }
 
 /** The tabs of the admin panel that start with a plain text. */
-const TEXTS = ['payments', 'holds', 'plugins', 'updates', 'users', 'email', 'settings'];
+const TEXTS = ['payments', 'holds', 'proLinks', 'plugins', 'updates', 'users', 'email', 'settings'];
 
 // ── Pages ─────────────────────────────────────────────────────
 

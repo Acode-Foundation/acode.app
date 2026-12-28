@@ -647,6 +647,7 @@ describe('ad-free routes and account flows', () => {
     '/oauth/google',
     '/add-payment-method',
     '/add-payment-method/paypal',
+    '/link-pro',
   ];
   const sponsorPaths = ['/sponsors', '/sponsors/', '/SPONSORS', '/become-sponsor', '/become-sponsor/'];
   const adminPaths = ['/admin', '/admin/', '/ADMIN', '/admin/promotions'];

@@ -128,6 +128,8 @@ module.exports = {
   pluginTransferLimiter: limiter(10, 15),
   // Scan history reads several plugin_scan rows (with full reports for admins).
   pluginScanReadLimiter: limiter(300, 15),
+  // Each request decodes a receipt, and each one that is accepted emails the admins.
+  proLinkLimiter: [limiter(20, 15), limiter(5, 24 * 60, { skipFailedRequests: true })],
   // The app checks at start and collects changes for a few seconds before it sends them.
   settingsSyncLimiter: limiter(120, 15),
 };

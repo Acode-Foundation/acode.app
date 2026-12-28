@@ -171,4 +171,13 @@ async function shrink(input) {
   throw new Error('The image can’t be made small enough');
 }
 
-module.exports = { SPONSOR_IMAGES_DIR, decodeSponsorImage, saveSponsorImage, removeSponsorImage, sendSponsorImage, sponsorImageType };
+module.exports = {
+  SPONSOR_IMAGES_DIR,
+  MAX_INPUT_PIXELS,
+  isKeptFormat,
+  decodeSponsorImage,
+  saveSponsorImage,
+  removeSponsorImage,
+  sendSponsorImage,
+  sponsorImageType,
+};

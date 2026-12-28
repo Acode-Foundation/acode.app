@@ -48,6 +48,10 @@ function createDatabase() {
       user_id INTEGER NOT NULL REFERENCES user(id), revision INTEGER NOT NULL, dictionary INTEGER NOT NULL, content BLOB NOT NULL,
       PRIMARY KEY (user_id, revision)
     );
+    CREATE TABLE IF NOT EXISTS pro_link_request (
+      id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES user(id), store TEXT, order_id TEXT, purchase_id TEXT,
+      purchased_at TEXT, receipt BLOB
+    );
     CREATE TABLE payment_method (
       id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES user(id), paypal_email TEXT, bank_name TEXT,
       bank_ifsc_code TEXT, bank_swift_code TEXT, bank_account_number TEXT, bank_account_holder TEXT,
@@ -86,6 +90,8 @@ function createDatabase() {
       VALUES (1, 2, 'CI', 'hashed-key', 'acode_abcd', '[]', '[]', '2026-01-01', '2027-01-01');
     INSERT INTO user_settings VALUES (2, 200, 1, x'00'), (65421, 200, 1, x'00');
     INSERT INTO user_settings_history VALUES (2, 100, 1, x'00');
+    INSERT INTO pro_link_request (user_id, store, order_id, purchase_id, purchased_at, receipt)
+      VALUES (2, 'app_store', 'MK5L2XWXYZ', '42', '2026-01-02', x'00');
     INSERT INTO payment_method VALUES
       (1, 2, 'paypal@example.com', 'Bank', 'IFSC', 'SWIFT', '1234', 'Normal User', 'Savings', 'wallet', 'btc', 1, 0,
        'US', '021000021', 'Bank street', 'Home street');
@@ -179,6 +185,7 @@ describe('User.delete anonymization', () => {
     expect(db.prepare("SELECT COUNT(*) count FROM otp WHERE email = 'normal@example.com'").get().count).toBe(0);
     expect(db.prepare('SELECT user_id FROM user_settings').pluck().all()).toEqual([65421]);
     expect(db.prepare('SELECT COUNT(*) count FROM user_settings_history').get().count).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) count FROM pro_link_request').get().count).toBe(0);
     expect(db.prepare("SELECT COUNT(*) count FROM otp WHERE email LIKE 'account-delete:2:%'").get().count).toBe(0);
     expect(db.prepare("SELECT COUNT(*) count FROM otp WHERE email LIKE 'api-key:2:%'").get().count).toBe(0);
     expect(db.prepare('SELECT COUNT(*) count FROM api_key WHERE user_id = 2').get().count).toBe(0);

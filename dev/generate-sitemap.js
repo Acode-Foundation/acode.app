@@ -50,6 +50,7 @@ const EXCLUDED_PATTERNS = [
   '/profile',
   '/change-password',
   '/transfer-plugin',
+  '/link-pro',
   '/orders',
   '/earnings',
   '/publish',

@@ -60,7 +60,7 @@ beforeEach(() => {
     '../entities/download': Download,
   });
   notifier = { success: vi.fn(), failure: vi.fn() };
-  const other = { delete: vi.fn(), deleteExpiredBefore: vi.fn(), expireOld: vi.fn(), deleteOld: vi.fn() };
+  const other = { delete: vi.fn(), deleteExpiredBefore: vi.fn(), expireOld: vi.fn(), deleteOld: vi.fn(), deleteOldReceipts: vi.fn() };
   cleanDb = load('crons/cleanDb.js', {
     moment,
     '../entities/otp': other,
@@ -71,6 +71,7 @@ beforeEach(() => {
     '../entities/purchaseOrder': other,
     '../entities/pluginTransferRequest': other,
     '../entities/pluginTransferRefusal': other,
+    '../entities/proLinkRequest': other,
     '../lib/developerDashboard': { DOWNLOAD_RETENTION_DAYS: 91 },
     '../lib/cronNotifier': { createNotifier: () => notifier },
     '../lib/downloadHistory': history,

@@ -16,7 +16,7 @@ let answer;
 
 beforeEach(() => {
   root = document.createElement('div');
-  root.innerHTML = `<button data-tab="updates"></button><button data-tab="holds"></button>
+  root.innerHTML = `<button data-tab="updates"></button><button data-tab="holds"></button><button data-tab="proLinks"></button>
     <button data-shortcut="updates"></button><button data-shortcut="menu"></button>`;
   const fetch = vi.fn(
     () =>
@@ -41,7 +41,16 @@ it('shows what is waiting on the tabs and on the shortcuts to them', async () =>
   const loading = attention.load();
   answer({ updates: 3, holds: 120 });
   await loading;
-  expect(badges()).toEqual({ 'tab updates': '3', 'tab holds': '99+', 'shortcut updates': '3', 'shortcut menu': '99+' });
+  expect(badges()).toEqual({ 'tab updates': '3', 'tab holds': '99+', 'tab proLinks': '', 'shortcut updates': '3', 'shortcut menu': '99+' });
+});
+
+it('adds up on the menu what waits in the tabs without a shortcut', async () => {
+  const loading = attention.load();
+  answer({ updates: 3, holds: 2, proLinks: 4 });
+  await loading;
+  expect(badges()).toMatchObject({ 'tab holds': '2', 'tab proLinks': '4', 'shortcut updates': '3', 'shortcut menu': '6' });
+  attention.count('proLinks', 0);
+  expect(badges()).toMatchObject({ 'tab proLinks': '', 'shortcut menu': '2' });
 });
 
 it('follows the tabs after items were reviewed', async () => {
@@ -51,7 +60,7 @@ it('follows the tabs after items were reviewed', async () => {
   attention.count('updates', 2);
   expect(badges()).toMatchObject({ 'tab updates': '2', 'shortcut updates': '2' });
   attention.count('updates', 0);
-  expect(Object.values(badges())).toEqual(['', '', '', '']);
+  expect(Object.values(badges())).toEqual(['', '', '', '', '']);
 });
 
 it('prefers the number of a tab over an older answer', async () => {

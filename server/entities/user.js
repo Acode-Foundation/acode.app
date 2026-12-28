@@ -5,9 +5,10 @@ const db = require('../lib/db');
 const { revokeAppleToken, logAppleError } = require('../lib/appleOAuth');
 const { encryptPassword } = require('../password');
 const Entity = require('./entity');
-// Loaded for their tables: account deletion revokes the user's API keys and deletes synced settings.
+// Loaded for their tables: account deletion revokes the user's API keys and deletes synced settings and receipts.
 require('./apiKey');
 require('./userSettings');
+require('./proLinkRequest');
 
 config({ path: path.resolve(__dirname, '../../.env') });
 
@@ -137,6 +138,8 @@ class User extends Entity {
       db.prepare('DELETE FROM api_key WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM user_settings_history WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM user_settings WHERE user_id = ?').run(row.id);
+      // With this, a store purchase of Pro can be linked to another account.
+      db.prepare('DELETE FROM pro_link_request WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM otp WHERE email = ? OR email LIKE ? OR email LIKE ?').run(
         row.email,
         `account-delete:${row.id}:%`,
