@@ -19,12 +19,86 @@ const { convertPrice } = require('../lib/exchangeRates');
 const ensurePurchaseOwnership = require('../lib/ensurePurchaseOwnership');
 const activateSponsor = require('../lib/activateSponsor');
 const notifyRefund = require('../lib/notifyRefund');
-const notifyPurchase = require('../lib/notifyPurchase');
 const { decodeSponsorImage } = require('../lib/sponsorImage');
 const { sponsorOrderLimiter, sponsorVerifyLimiter } = require('../lib/rateLimits');
 const { safeSponsorWebsite } = require('../../shared/sponsorWebsite');
 
 const router = Router();
+
+/**
+ * Stores the payment of an order before its purchase is saved. The order stays open until `markPaid`, so that the order
+ * check (`server/lib/updateRazorpayOrders.js`) repeats what fails in between. One that is already paid stays paid.
+ * @param {string} orderId
+ * @param {string | null} paymentId Refunds and emails find the order by it
+ * @returns {Promise<boolean>} false if the order was refunded, so that nothing may be saved for it
+ */
+async function recordPayment(orderId, paymentId) {
+  const refundStates = [RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED];
+  await Entity.execSql(
+    `UPDATE razorpay_order SET razorpay_payment_id = COALESCE(?, razorpay_payment_id), status = CASE status WHEN ? THEN status ELSE ? END
+     WHERE razorpay_order_id = ? AND status NOT IN (?, ?)`,
+    [paymentId, RazorpayOrder.STATUS_PAID, RazorpayOrder.STATUS_PENDING, orderId, ...refundStates],
+    RazorpayOrder,
+  );
+  const [order] = await RazorpayOrder.get([RazorpayOrder.STATUS], [RazorpayOrder.RAZORPAY_ORDER_ID, orderId]);
+  return !refundStates.includes(order?.status);
+}
+
+/** Only after the purchase was saved. A refund can be recorded at any time meanwhile. */
+async function markPaid(orderId) {
+  await RazorpayOrder.update(
+    [[RazorpayOrder.STATUS, RazorpayOrder.STATUS_PAID]],
+    [
+      [RazorpayOrder.RAZORPAY_ORDER_ID, orderId],
+      [RazorpayOrder.STATUS, [RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED], 'NOT IN'],
+    ],
+  );
+  const [order] = await RazorpayOrder.get(
+    [RazorpayOrder.STATUS, RazorpayOrder.PRODUCT_TYPE, RazorpayOrder.RAZORPAY_PAYMENT_ID],
+    [RazorpayOrder.RAZORPAY_ORDER_ID, orderId],
+  );
+  // refund.processed may have cancelled before there was a purchase, and not have marked the order as refunded yet. The
+  // order check repeats it if this fails.
+  if ([RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED].includes(order?.status))
+    await cancelPurchase(order.product_type, order.razorpay_payment_id);
+}
+
+/** Does nothing if it is already cancelled. */
+async function cancelPurchase(productType, paymentId) {
+  if (productType === RazorpayOrder.PRODUCT_SPONSOR) {
+    await Sponsor.update([[Sponsor.STATUS, Sponsor.STATE_CANCELED]], [Sponsor.TOKEN, paymentId]);
+    return;
+  }
+  await Order.update(
+    [
+      [Order.STATE, Order.STATE_CANCELED],
+      [Order.AMOUNT, 0],
+    ],
+    [Order.TOKEN, paymentId],
+  );
+  await User.update(
+    [
+      [User.ACODE_PRO, 0],
+      [User.PRO_PURCHASE_TOKEN, null],
+      [User.PRO_PURCHASED_AT, null],
+    ],
+    [
+      [User.PRO_PURCHASE_TOKEN, paymentId],
+      [User.ACODE_PRO, 1],
+    ],
+  );
+}
+
+/** The webhook or the order check marks it as refunded and sends the email, once Razorpay has refunded the payment. */
+function markRefunding(paymentId) {
+  return RazorpayOrder.update(
+    [[RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDING]],
+    [
+      [RazorpayOrder.RAZORPAY_PAYMENT_ID, paymentId],
+      [RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDED, '<>'],
+    ],
+  );
+}
 
 function getProductDisplayName(productType, pluginId, pluginMap) {
   if (productType === 'acode_pro') return 'Acode Pro';
@@ -316,35 +390,12 @@ router.post('/verify', async (req, res) => {
       return;
     }
 
-    await RazorpayOrder.update(
-      [
-        [RazorpayOrder.STATUS, RazorpayOrder.STATUS_PAID],
-        [RazorpayOrder.RAZORPAY_PAYMENT_ID, razorpay_payment_id],
-      ],
-      [RazorpayOrder.RAZORPAY_ORDER_ID, razorpay_order_id],
-    );
-
-    // Check if order already exists (avoid duplicates)
-    const [existingOrder] = await Order.get([Order.ORDER_ID, razorpay_order_id]);
-    if (existingOrder) {
-      res.send({ success: true, message: 'Order already recorded' });
+    if (!(await recordPayment(razorpay_order_id, razorpay_payment_id))) {
+      res.status(400).send({ error: 'This payment was refunded' });
       return;
     }
-
-    // Create purchase order record
-    await Order.insert(
-      [Order.PLUGIN_ID, plugin.id],
-      [Order.TOKEN, razorpay_payment_id],
-      [Order.ORDER_ID, razorpay_order_id],
-      [Order.PACKAGE, 'web'],
-      [Order.AMOUNT, rzpOrder.amount / 10 ** (getSubunitDigits(rzpOrder.currency) ?? 2)],
-      [Order.CURRENCY, rzpOrder.currency],
-      [Order.STATE, Order.STATE_PURCHASED],
-      [Order.USER_ID, user.id],
-      [Order.PROVIDER, Order.PROVIDER_RAZORPAY],
-    );
-
-    notifyPurchase(razorpay_payment_id, { email: user.email, name: user.name }).catch((err) => console.error('Failed to send purchase email:', err));
+    await ensurePurchaseOwnership(razorpay_order_id, razorpay_payment_id);
+    await markPaid(razorpay_order_id);
 
     res.send({ success: true, message: 'Payment verified and purchase recorded' });
   } catch (error) {
@@ -795,16 +846,11 @@ router.post('/webhook', async (req, res) => {
             console.log(`Ignoring payment.captured for ${rzpRecord.status} order ${orderId}`);
             break;
           }
-          await RazorpayOrder.update(
-            [
-              [RazorpayOrder.STATUS, RazorpayOrder.STATUS_PAID],
-              [RazorpayOrder.RAZORPAY_PAYMENT_ID, paymentId],
-            ],
-            [RazorpayOrder.RAZORPAY_ORDER_ID, orderId],
-          );
+          if (!(await recordPayment(orderId, paymentId))) break;
         }
 
         await ensurePurchaseOwnership(orderId, paymentId);
+        await markPaid(orderId);
         break;
       }
 
@@ -875,7 +921,10 @@ router.post('/webhook', async (req, res) => {
         const order = payload.order.entity;
         const orderId = order.id;
 
-        const [rzpRecord] = await RazorpayOrder.get([RazorpayOrder.ID, RazorpayOrder.STATUS], [RazorpayOrder.RAZORPAY_ORDER_ID, orderId]);
+        const [rzpRecord] = await RazorpayOrder.get(
+          [RazorpayOrder.ID, RazorpayOrder.STATUS, RazorpayOrder.PRODUCT_TYPE],
+          [RazorpayOrder.RAZORPAY_ORDER_ID, orderId],
+        );
         if (rzpRecord) {
           // Razorpay can deliver it again after a refund.
           if ([RazorpayOrder.STATUS_CANCELLED, RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED].includes(rzpRecord.status)) {
@@ -886,10 +935,18 @@ router.post('/webhook', async (req, res) => {
             console.log(`Ignoring duplicate order.paid for already-paid order ${orderId}`);
             break;
           }
-          await RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_PAID]], [RazorpayOrder.RAZORPAY_ORDER_ID, orderId]);
+          // Open while the payment is looked up, also if an earlier attempt failed.
+          if (!(await recordPayment(orderId, null))) break;
         }
 
-        await ensurePurchaseOwnership(orderId, null);
+        const payments = await getRazorpay().orders.fetchPayments(orderId);
+        const paymentId = payments.items?.find((payment) => payment.status === 'captured')?.id ?? null;
+        // Without its payment, a purchase couldn't be refunded. Only a sponsorship can get it later. The order stays open
+        // for payment.captured or the order check.
+        if (!paymentId && rzpRecord?.product_type !== RazorpayOrder.PRODUCT_SPONSOR) break;
+        if (!(await recordPayment(orderId, paymentId))) break;
+        await ensurePurchaseOwnership(orderId, paymentId);
+        if (paymentId) await markPaid(orderId);
         break;
       }
 
@@ -921,9 +978,7 @@ router.post('/webhook', async (req, res) => {
         if (paymentId) {
           const [order] = await RazorpayOrder.get([RazorpayOrder.STATUS], [RazorpayOrder.RAZORPAY_PAYMENT_ID, paymentId]);
           if (order && order.status !== RazorpayOrder.STATUS_REFUNDED && order.status !== RazorpayOrder.STATUS_REFUNDING) {
-            RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDING]], [RazorpayOrder.RAZORPAY_PAYMENT_ID, paymentId]).catch(
-              (err) => console.error('Failed to set refunding status via webhook:', err),
-            );
+            markRefunding(paymentId).catch((err) => console.error('Failed to set refunding status via webhook:', err));
           }
         }
         break;
@@ -938,35 +993,20 @@ router.post('/webhook', async (req, res) => {
 
         console.log(`Processing refund.processed webhook for payment ${paymentId}`);
 
-        await RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDED]], [RazorpayOrder.RAZORPAY_PAYMENT_ID, paymentId]);
+        // Not 'refunded' until the purchase is cancelled, so that the order check repeats it if that fails.
+        await markRefunding(paymentId);
 
         const [refundOrder] = await RazorpayOrder.get([RazorpayOrder.PRODUCT_TYPE], [RazorpayOrder.RAZORPAY_PAYMENT_ID, paymentId]);
 
-        if (refundOrder?.product_type === RazorpayOrder.PRODUCT_SPONSOR) {
-          await Sponsor.update([[Sponsor.STATUS, Sponsor.STATE_CANCELED]], [Sponsor.TOKEN, paymentId]);
-        } else {
-          await Order.update(
-            [
-              [Order.STATE, Order.STATE_CANCELED],
-              [Order.AMOUNT, 0],
-            ],
-            [Order.TOKEN, paymentId],
-          );
+        await cancelPurchase(refundOrder?.product_type, paymentId);
 
-          await User.update(
-            [
-              [User.ACODE_PRO, 0],
-              [User.PRO_PURCHASE_TOKEN, null],
-              [User.PRO_PURCHASED_AT, null],
-            ],
-            [
-              [User.PRO_PURCHASE_TOKEN, paymentId],
-              [User.ACODE_PRO, 1],
-            ],
-          );
-        }
-
-        notifyRefund(paymentId).catch((err) => console.error('Failed to send refund email via webhook:', err));
+        // RETURNING lets only one of several deliveries send the email.
+        const [refunded] = await Entity.execSql(
+          'UPDATE razorpay_order SET status = ? WHERE razorpay_payment_id = ? AND status = ? RETURNING id',
+          [RazorpayOrder.STATUS_REFUNDED, paymentId, RazorpayOrder.STATUS_REFUNDING],
+          RazorpayOrder,
+        );
+        if (refunded) notifyRefund(paymentId).catch((err) => console.error('Failed to send refund email via webhook:', err));
 
         break;
       }
@@ -1349,35 +1389,12 @@ router.post('/verify-pro', async (req, res) => {
       return;
     }
 
-    // Re-check Pro status right before activation to close TOCTOU race
-    // (webhook may have already activated Pro between our initial check and now)
-    const [freshUser] = await User.get([User.ACODE_PRO], [User.ID, user.id]);
-    if (freshUser?.acode_pro === 1 || freshUser?.acode_pro === true) {
-      res.send({ success: true, message: 'Acode Pro already activated' });
+    if (!(await recordPayment(razorpay_order_id, razorpay_payment_id))) {
+      res.status(400).send({ error: 'This payment was refunded' });
       return;
     }
-
-    // Activate Acode Pro for the user
-    await User.update(
-      [
-        [User.ACODE_PRO, 1],
-        [User.PRO_PURCHASE_TOKEN, razorpay_payment_id],
-        [User.PRO_PURCHASED_AT, new Date().toISOString()],
-      ],
-      [User.ID, user.id],
-    );
-
-    await RazorpayOrder.update(
-      [
-        [RazorpayOrder.STATUS, RazorpayOrder.STATUS_PAID],
-        [RazorpayOrder.RAZORPAY_PAYMENT_ID, razorpay_payment_id],
-      ],
-      [RazorpayOrder.RAZORPAY_ORDER_ID, razorpay_order_id],
-    );
-
-    notifyPurchase(razorpay_payment_id, { email: user.email, name: user.name }).catch((err) =>
-      console.error('Failed to send pro purchase email:', err),
-    );
+    await ensurePurchaseOwnership(razorpay_order_id, razorpay_payment_id);
+    await markPaid(razorpay_order_id);
 
     res.send({ success: true, message: 'Acode Pro activated' });
   } catch (error) {
@@ -1624,14 +1641,12 @@ router.post('/verify-sponsor', sponsorVerifyLimiter, async (req, res) => {
       return;
     }
 
-    await RazorpayOrder.update(
-      [
-        [RazorpayOrder.STATUS, RazorpayOrder.STATUS_PAID],
-        [RazorpayOrder.RAZORPAY_PAYMENT_ID, razorpay_payment_id],
-      ],
-      [RazorpayOrder.RAZORPAY_ORDER_ID, razorpay_order_id],
-    );
+    if (!(await recordPayment(razorpay_order_id, razorpay_payment_id))) {
+      res.status(400).send({ error: 'This payment was refunded' });
+      return;
+    }
     await activateSponsor(razorpay_order_id, razorpay_payment_id);
+    await markPaid(razorpay_order_id);
 
     res.send({ success: true, message: 'Thank you for sponsoring Acode!' });
   } catch (error) {
@@ -1699,9 +1714,7 @@ router.post('/refund-pro', async (req, res) => {
 
       if (isAlreadyRefunded) {
         console.log(`Pro refund: payment ${purchaseToken} was already refunded`);
-        RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDED]], [RazorpayOrder.RAZORPAY_PAYMENT_ID, purchaseToken]).catch(
-          (err) => console.error('Failed to update razorpay_order refund status:', err),
-        );
+        markRefunding(purchaseToken).catch((err) => console.error('Failed to update razorpay_order refund status:', err));
         res.send({ success: true, message: 'This payment was already refunded.' });
         return;
       }
@@ -1720,9 +1733,7 @@ router.post('/refund-pro', async (req, res) => {
       return;
     }
 
-    RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDED]], [RazorpayOrder.RAZORPAY_PAYMENT_ID, purchaseToken]).catch((err) =>
-      console.error('Failed to update razorpay_order refund status:', err),
-    );
+    markRefunding(purchaseToken).catch((err) => console.error('Failed to update razorpay_order refund status:', err));
 
     res.send({ success: true, message: 'Refund initiated. It may take 5-7 business days to reflect.' });
   } catch (error) {
@@ -1807,9 +1818,7 @@ router.post('/refund-plugin', async (req, res) => {
       [Order.ID, order.id],
     );
 
-    RazorpayOrder.update([[RazorpayOrder.STATUS, RazorpayOrder.STATUS_REFUNDED]], [RazorpayOrder.RAZORPAY_ORDER_ID, order.order_id]).catch((err) =>
-      console.error('Failed to update razorpay_order refund status:', err),
-    );
+    markRefunding(order.token).catch((err) => console.error('Failed to update razorpay_order refund status:', err));
 
     res.send({ success: true, message: 'Refund initiated. It may take 5-7 business days to reflect.' });
   } catch (error) {

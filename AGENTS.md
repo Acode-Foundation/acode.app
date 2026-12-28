@@ -150,6 +150,7 @@ All entities extend Entity base class (server/entities/entity.js) for generic SQ
 - Plugin publish/update workflow with review system
 - Plugin download tracking, voting (up/down)
 - Paid plugins via Razorpay + Google Play licensing integration
+- The routes in `server/apis/razorpay.js` keep an order open until its purchase is saved: `recordPayment` (stores the payment, `pending`), then `ensurePurchaseOwnership` or `activateSponsor`, then `markPaid`. A refund is `refunding` until the purchase is cancelled, then `refunded`. So the order check repeats what failed. The page, both webhooks and the check can come at the same time: whoever saves the purchase in one statement (`RETURNING`), or changes `refunding` to `refunded`, sends the email. Routes that ask for a refund only set `refunding`
 - Google Play refunds a purchase that nobody acknowledges within three days. Only `acknowledgeGooglePurchase` (`server/lib/googlePurchase.js`) does it, for every product: the webhook calls it when Google announces a purchase, which Google repeats for a week until it worked, and the daily job (`server/lib/acknowledgeSales.js`) for sales in Google's report that were missed. The Android app doesn't, except that using up a sponsorship also acknowledges it, and versions up to 1.13.12 still do, so the webhook leaves them the first minute
 - International pricing: currency detection via Accept-Language, real-time INR conversion (ExchangeRate-API), 146 Razorpay-supported currencies
 - Acode Pro subscription
