@@ -56,8 +56,10 @@ async function markPaid(orderId) {
     [RazorpayOrder.STATUS, RazorpayOrder.PRODUCT_TYPE, RazorpayOrder.RAZORPAY_PAYMENT_ID],
     [RazorpayOrder.RAZORPAY_ORDER_ID, orderId],
   );
-  // refund.processed may have come before there was a purchase to cancel. The order check repeats it if this fails.
-  if (order?.status === RazorpayOrder.STATUS_REFUNDED) await cancelPurchase(order.product_type, order.razorpay_payment_id);
+  // refund.processed may have cancelled before there was a purchase, and not have marked the order as refunded yet. The
+  // order check repeats it if this fails.
+  if ([RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED].includes(order?.status))
+    await cancelPurchase(order.product_type, order.razorpay_payment_id);
 }
 
 /** Does nothing if it is already cancelled. */

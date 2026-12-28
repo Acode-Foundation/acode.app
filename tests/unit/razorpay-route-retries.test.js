@@ -239,6 +239,13 @@ describe.each(PAID)('a paid %s order reported by %s', (product, route) => {
     expect(owns(product)).toBe(false);
   });
 
+  it('is cancelled if refund.processed is between cancelling and marking the order as refunded', async () => {
+    db.exec(`CREATE TRIGGER refund BEFORE ${SAVE[product]} BEGIN UPDATE razorpay_order SET status = 'refunding'; END`);
+    await send(route, product);
+    expect(order().status).toBe('refunding');
+    expect(owns(product)).toBe(false);
+  });
+
   it('is cancelled by the order check if that failed after such a refund', async () => {
     db.exec(`CREATE TRIGGER refund BEFORE ${SAVE[product]} BEGIN UPDATE razorpay_order SET status = 'refunded'; END`);
     await without(CANCEL[product], CANCELLED[product], () => send(route, product));
