@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 
 const errorHandler = require('../../server/lib/errorHandler');
@@ -16,6 +17,8 @@ beforeEach(async () => {
   });
   app.get('/decode', () => decodeURIComponent('%c0'));
   app.get('/missing-file', (_req, res) => res.sendFile('missing.txt', { root: __dirname }));
+  // Found or not: Express refuses to send a full path with a folder that starts with a dot.
+  app.get('/hidden-file', (_req, res) => res.sendFile(path.join(__dirname, '.hidden', 'main.js')));
   app.get('/upload', () => {
     throw new Error('Unexpected end of form');
   });
@@ -31,8 +34,8 @@ afterEach(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-async function send(path, options) {
-  const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
+async function send(url, options) {
+  const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, options);
   const text = await res.text();
   return { status: res.status, body: text.startsWith('{') ? JSON.parse(text) : text };
 }
@@ -40,8 +43,8 @@ async function send(path, options) {
 const post = (body, type = 'application/json') => send('/order', { method: 'POST', headers: { 'Content-Type': type }, body });
 
 describe('a request that Express refuses', () => {
-  it.each(['/%c0', '/%', '/plugin/%c0', '/a/b/%c0%af'])('is a bad request if the URL %s can not be decoded', async (path) => {
-    expect(await send(path)).toEqual({ status: 400, body: { error: 'Bad Request' } });
+  it.each(['/%c0', '/%', '/plugin/%c0', '/a/b/%c0%af'])('is a bad request if the URL %s can not be decoded', async (url) => {
+    expect(await send(url)).toEqual({ status: 400, body: { error: 'Bad Request' } });
     expect(logged).not.toHaveBeenCalled();
   });
 
@@ -66,8 +69,9 @@ describe('an error of the server', () => {
     ['another service refused our request', '/google'],
     ['our own code can not decode something', '/decode'],
     ['a file of the site is missing', '/missing-file'],
-  ])('is logged and stays a 500 if %s', async (_name, path) => {
-    expect(await send(path)).toEqual({ status: 500, body: { error: 'Internal server error' } });
+    ['a file of the site may not be sent', '/hidden-file'],
+  ])('is logged and stays a 500 if %s', async (_name, url) => {
+    expect(await send(url)).toEqual({ status: 500, body: { error: 'Internal server error' } });
     expect(logged).toHaveBeenCalledExactlyOnceWith('Unhandled error:', expect.any(Error));
   });
 });

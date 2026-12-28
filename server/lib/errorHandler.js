@@ -18,9 +18,10 @@ function errorHandler(err, _req, res, next) {
 /**
  * Whether Express refused the request itself, such as a body that is not JSON or a URL that can't be decoded.
  * A `status` alone doesn't say that: errors of Google and Apple have the status of their answer to us.
+ * Neither does a 404: Express only raises it for a file that we wanted to send ourselves.
  */
 function isRequestError({ status, expose, name }) {
-  return status >= 400 && status < 500 && (expose === true || name === 'URIError');
+  return status >= 400 && status < 500 && status !== 404 && (expose === true || name === 'URIError');
 }
 
 module.exports = errorHandler;
