@@ -192,11 +192,12 @@
 
     // A column without a width gets what is left.
     .users-table {
-      min-width: 660px;
+      min-width: 800px;
 
       th:nth-child(1) { width: 90px; }
       th:nth-child(4) { width: 106px; }
-      th:nth-child(5) { width: 80px; }
+      th:nth-child(5) { width: 140px; }
+      th:nth-child(6) { width: 80px; }
       td:is(:nth-child(2), :nth-child(3)) { white-space: normal; }
     }
 

@@ -80,7 +80,9 @@ fs.promises.rm = async (file, options) => {
 };
 
 const helpers = requireServer('./lib/helpers');
-helpers.getWebLoggedInUser = async () => ({ id: 1, name: 'Dev', email: 'dev@example.com', isAdmin: true });
+const admin = { id: 1, name: 'Dev', email: 'dev@example.com', isAdmin: true };
+let webUser = admin;
+helpers.getWebLoggedInUser = async () => webUser;
 let apiKey = null;
 requireServer('./lib/apiKeyAuth').getApiKeyAuth = async () => apiKey;
 // main.js loads every API, which creates all tables.
@@ -112,7 +114,7 @@ async function call(method, routePath, { body = {}, files, params = {}, query = 
       return res;
     },
   };
-  await route.stack.at(-1).handle({ headers: {}, ip: '127.0.0.1', body, files, params, query }, res);
+  await route.stack.at(-1).handle({ headers: {}, ip: '127.0.0.1', body, files, params, query, adminUser: admin }, res);
   return response;
 }
 
@@ -142,10 +144,20 @@ const commands = {
     pauseAt = step;
   },
   // Uploads from now on come from a CI with a key for this plugin.
-  useApiKey: (id) => {
+  useApiKey: (id, userId = 1) => {
     const key = { name: 'CI', token_prefix: 'acode_Ab12', scopes: ['plugin:publish'], plugin_ids: [id] };
-    apiKey = { key, user: { id: 1, name: 'Dev', email: 'dev@example.com' } };
+    apiKey = { key, user: { id: userId, name: 'Dev', email: 'dev@example.com' } };
   },
+  // Uploads from now on come from this account, which is not an admin.
+  signInAs: (id) => {
+    webUser = { id, name: 'Other', email: 'other@example.com' };
+  },
+  setDeveloperStatus: (id, status, reason) =>
+    call('put', '/user/:id/developer-status', { params: { id }, body: { status, reason }, router: requireServer('./apis/admin') }),
+  setEditor: (id, editor) => call('patch', '/:id/supported-editor', { params: { id }, body: { supported_editor: editor } }),
+  transfer: (id, email) => call('post', '/:id/transfer', { params: { id }, body: { email, agreed: true } }),
+  answerTransfer: (requestId, action) => call('post', '/transfer-requests/:requestId/:action', { params: { requestId, action } }),
+  users: (query) => call('get', '/users', { query, router: requireServer('./apis/admin') }),
   emails: () => emails,
   // Such as while another process keeps the database locked for longer than a query waits.
   statusCannotBeRead: () => {

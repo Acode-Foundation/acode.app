@@ -1,5 +1,7 @@
 import alert from 'components/dialogs/alert';
 import confirm from 'components/dialogs/confirm';
+import prompt from 'components/dialogs/prompt';
+import select from 'components/dialogs/select';
 import Input from 'components/input';
 import createRefreshButton from 'components/refreshButton';
 import { Badge, createPagination, IconButton, Toolbar } from 'components/ui';
@@ -17,7 +19,15 @@ const FILTERS = [
   ['pro', 'Pro'],
   ['developers', 'Developers'],
   ['verified', 'Verified'],
+  ['restricted', 'Restricted'],
 ];
+
+/** What a developer may publish: see `server/entities/developerStatus.js`. */
+const DEVELOPER_STATUSES = {
+  normal: { text: 'Normal', effect: 'updates go live after a clean scan' },
+  limited: { text: 'Limited', effect: 'every update waits for review, one pending plugin', tone: 'warning' },
+  suspended: { text: 'Suspended', effect: 'no new plugins or updates', tone: 'bad' },
+};
 
 export default function Users({ signal }) {
   const pagination = createPagination((page) => goTo(page));
@@ -72,6 +82,7 @@ export default function Users({ signal }) {
                 <Input oninput={oninput} name='email' type='search' label='Email' placeholder='Search by email' />
               </th>
               <th>Joined</th>
+              <th>Publishing</th>
               <th>Delete</th>
             </tr>
           </thead>
@@ -119,6 +130,11 @@ export default function Users({ signal }) {
     details.update([{ id: 'signIn', wide: true, node: barList({ title: 'Sign-in methods', rows: countRows(data.signIn) }) }]);
   }
 
+  /** Someone who is normal again no longer belongs in the restricted list. */
+  function onStatusChange() {
+    if (filter === 'restricted') goTo(currentPage.value);
+  }
+
   /**
    * Go to a specific page
    * @param {number} page
@@ -140,7 +156,7 @@ export default function Users({ signal }) {
       page = totalPages.value;
     }
 
-    if (!ref.el.childElementCount) ref.append(...skeletonRows({ columns: 5 }));
+    if (!ref.el.childElementCount) ref.append(...skeletonRows({ columns: 6 }));
 
     let query = '';
     if (name) query += `&name=${encodeURIComponent(name)}`;
@@ -160,7 +176,7 @@ export default function Users({ signal }) {
       currentPage.value = pageCount === 0 ? 0 : page;
       if (users.length === 0) {
         pagination.show(() => {
-          ref.innerHTML = '<tr><td colspan="5" class="empty-cell">No users found</td></tr>';
+          ref.innerHTML = '<tr><td colspan="6" class="empty-cell">No users found</td></tr>';
         });
         return true;
       }
@@ -176,6 +192,7 @@ export default function Users({ signal }) {
           </td>
           <td>{user.email}</td>
           <td>{moment(user.created_at).format('DD-MM-YY')}</td>
+          <td>{!['admin', 'deleted'].includes(user.role) && <DeveloperStatusBadge user={user} onChange={onStatusChange} />}</td>
           <td style={{ textAlign: 'center' }}>
             <IconButton data-action='delete' data-user-id={user.id} icon='delete' className='delete' label={`Delete ${user.name}`} />
           </td>
@@ -189,6 +206,59 @@ export default function Users({ signal }) {
       console.error('Failed to load users', error);
       return false;
     }
+  }
+}
+
+/** Shows what the developer may publish, and changes it. The tooltip says who decided it, when and why. */
+function DeveloperStatusBadge({ user, onChange }) {
+  const { status = 'normal', reason, changedAt, changedBy } = user.developer_status || {};
+  const { text, tone } = DEVELOPER_STATUSES[status];
+  const title = reason
+    ? `${text} since ${moment.utc(changedAt).local().format('DD-MM-YY')}, by ${changedBy || 'an admin'}: ${reason}`
+    : `Change what ${user.name} can publish`;
+  const badge = <Badge menu={true} tone={tone} text={text} title={title} aria-label={`Publishing of ${user.name}: ${text}. Change`} />;
+  badge.onclick = async () => {
+    const changed = await changeDeveloperStatus(user);
+    if (!changed) return;
+    badge.replaceWith(<DeveloperStatusBadge user={{ ...user, developer_status: changed }} onChange={onChange} />);
+    onChange();
+  };
+  return badge;
+}
+
+/**
+ * Asks for the new status and the reason, which the developer gets by email.
+ * @returns {Promise<object | null>} the saved status, or null if nothing changed
+ */
+async function changeDeveloperStatus(user) {
+  const labels = Object.entries(DEVELOPER_STATUSES).map(([status, { text, effect }]) => [status, `${text}: ${effect}`]);
+  const chosen = await select(
+    `Publishing of ${user.name}`,
+    labels.map(([, label]) => label),
+  );
+  const status = labels.find(([, label]) => label === chosen)?.[0];
+  if (!status) return null;
+
+  const reason = await prompt(`Reason for "${DEVELOPER_STATUSES[status].text}" (emailed to the developer)`, {
+    type: 'textarea',
+    placeholder: 'Reason',
+    required: true,
+    match: /\S/,
+  });
+  if (reason === null) return null;
+
+  try {
+    const res = await fetch(`/api/admin/user/${user.id}/developer-status`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, reason }),
+    });
+    const json = await res.json();
+    if (!res.ok || json.error) throw new Error(json.error || `Server error (${res.status})`);
+    return json;
+  } catch (error) {
+    alert('ERROR', error.message || 'Failed to change the status');
+    return null;
   }
 }
 

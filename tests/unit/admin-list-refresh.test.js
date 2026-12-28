@@ -26,6 +26,7 @@ let lifecycle;
 let components;
 let insights;
 let select;
+let prompt;
 const sponsor = { id: 1, name: 'Sponsor', tier: 1, email: 'sponsor@example.com', status: 0 };
 const plugin = {
   id: 'example.plugin',
@@ -52,6 +53,7 @@ beforeEach(() => {
   );
   insights = vi.fn(async () => true);
   select = vi.fn();
+  prompt = vi.fn();
   const Input = ({ type, options, label: _label, inputRef, ...props }) => {
     if (type !== 'select') return tag('input', { type, ...props });
     const field = tag(
@@ -88,6 +90,7 @@ beforeEach(() => {
     'components/refreshButton': createRefreshButton,
     'components/input': Input,
     'components/dialogs/select': (...args) => select(...args),
+    'components/dialogs/prompt': (...args) => prompt(...args),
     'lib/formatNumber': formatNumber,
     'lib/pluginIcon': pluginIcon,
     'components/ui/segments': run(segments, {}),
@@ -435,4 +438,53 @@ it('does not keep the plugins from before a change when a refresh replaces the r
   root.querySelector('.navigate_next').click();
   await vi.waitFor(() => expect(root.querySelector('[role=alert]')).not.toBeNull());
   expect(root.querySelector('tbody tr[id]')).not.toBeNull();
+});
+
+it('changes what a developer may publish, with a reason', async () => {
+  const root = await mount('Users');
+  const badge = () => root.querySelector('tbody .ui-badge');
+  expect(badge().textContent).toBe('Normal');
+  // Reachable with the keyboard.
+  expect(badge().tagName).toBe('BUTTON');
+
+  // Closing one of the dialogs changes nothing.
+  select.mockResolvedValueOnce(null);
+  badge().click();
+  select.mockImplementation(async (_title, options) => options.find((option) => option.startsWith('Suspended')));
+  prompt.mockResolvedValueOnce(null);
+  badge().click();
+  await vi.waitFor(() => expect(prompt).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledTimes(1);
+
+  prompt.mockResolvedValueOnce('Copies');
+  fetch.mockResolvedValueOnce(response({ status: 'suspended', reason: 'Copies', changedAt: '2026-01-02 12:00:00', changedBy: 'Admin' }));
+  badge().click();
+  await vi.waitFor(() => expect(badge().textContent).toBe('Suspended'));
+  const [url, options] = fetch.mock.calls.at(-1);
+  expect(url).toBe('/api/admin/user/1/developer-status');
+  expect(JSON.parse(options.body)).toEqual({ status: 'suspended', reason: 'Copies' });
+  expect(badge().title).toBe('Suspended since 02-01-26, by Admin: Copies');
+});
+
+it('reloads the restricted list after a status changed', async () => {
+  const root = await mount('Users');
+  const restricted = [...root.querySelectorAll('.segments button')].find(({ textContent }) => textContent.trim() === 'Restricted');
+  fetch.mockResolvedValueOnce(response({ users: [{ ...user, developer_status: { status: 'limited', reason: 'Copies' } }], pages: 1 }));
+  restricted.click();
+  await vi.waitFor(() => expect(root.querySelector('tbody .ui-badge').textContent).toBe('Limited'));
+
+  select.mockImplementation(async (_title, options) => options.find((option) => option.startsWith('Normal')));
+  prompt.mockResolvedValueOnce('Fixed');
+  fetch.mockResolvedValueOnce(response({ status: 'normal', reason: 'Fixed' }));
+  fetch.mockResolvedValueOnce(response({ users: [], pages: 0 }));
+  root.querySelector('tbody .ui-badge').click();
+  await vi.waitFor(() => expect(root.querySelector('tbody').textContent).toBe('No users found'));
+  expect(fetch.mock.calls.at(-1)[0]).toBe('/api/admin/users?page=1&limit=10&filter=restricted');
+  expect(root.querySelector('.pagination').textContent).toMatch(/0\s*\/\s*0/);
+});
+
+it('shows no publishing status for admins', async () => {
+  fetch.mockResolvedValueOnce(response({ users: [{ ...user, role: 'admin' }], pages: 1 }));
+  const root = await mount('Users');
+  expect(root.querySelector('tbody .ui-badge')).toBeNull();
 });
