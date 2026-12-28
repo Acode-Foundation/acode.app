@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { Router } from 'express';
+import loadNotifyByEmail from './fixtures/loadNotifyByEmail';
 
 const source = fs.readFileSync(new URL('../../server/apis/comment.js', import.meta.url), 'utf8');
+const reviewLimiter = (_req, _res, next) => next();
 // The real function, without loading the whole plugin API and its database
 const pluginSource = fs.readFileSync(new URL('../../server/apis/plugin.js', import.meta.url), 'utf8');
 const escapeHtml = vm.runInNewContext(`(${pluginSource.match(/^function escapeHtml\([\s\S]*?^}/m)[0]})`);
@@ -33,7 +35,8 @@ it.each([
     '../entities/plugin': plugin,
     '../entities/comment': comment,
     '../entities/user': {},
-    '../lib/sendEmail': sendEmail,
+    '../lib/notifyByEmail': sendEmail,
+    '../lib/rateLimits': { reviewLimiter },
     './plugin': { escapeHtml },
   };
   const module = { exports: {} };
@@ -87,7 +90,8 @@ it('returns all review fields from the single-comment route through the real ent
     '../entities/plugin': { get: async () => [] },
     '../entities/comment': comment,
     '../entities/user': {},
-    '../lib/sendEmail': () => {},
+    '../lib/notifyByEmail': () => {},
+    '../lib/rateLimits': { reviewLimiter },
     './plugin': { escapeHtml },
   });
   const res = { send: vi.fn(), status: vi.fn() };
@@ -136,7 +140,8 @@ it.each([
     '../entities/plugin': { get: async () => [{ name: 'Example' }] },
     '../entities/comment': comment,
     '../entities/user': {},
-    '../lib/sendEmail': sendEmail,
+    '../lib/notifyByEmail': sendEmail,
+    '../lib/rateLimits': { reviewLimiter },
     './plugin': { escapeHtml },
   };
   const module = { exports: {} };
@@ -151,7 +156,8 @@ it.each([
   };
   await module.exports.stack
     .find((layer) => layer.route?.path === '/' && layer.route.methods.post)
-    .route.stack[0].handle({ body: { plugin_id: 'example', comment: text, vote } }, res);
+    .route.stack.at(-1)
+    .handle({ body: { plugin_id: 'example', comment: text, vote } }, res);
   expect(res.statusCode).toBe(status);
   if (status === 400) {
     expect(res.send).toHaveBeenCalledWith({ error: expected });
@@ -163,6 +169,47 @@ it.each([
     if (existing) expect(comment.update).toHaveBeenCalledWith([['comment', expected]], ['id', 3]);
     else expect(comment.insert).toHaveBeenCalledWith(['plugin_id', 'example'], ['user_id', 7], ['comment', expected], ['vote', vote]);
   }
+});
+
+it.each([
+  ['new review', '/', null, 'Comment added', 'New review for your Acode plugin - Example.'],
+  ['updated review', '/', { id: 3, comment: 'Old review', vote: 1 }, 'Comment updated', 'Review update for your Acode plugin - Example.'],
+  ['reply', '/:commentId/reply', { id: 3, user_id: 8 }, 'Reply updated successfully', 'Reply to your comment on Acode plugin - Example.'],
+])('only logs a refused email about a %s', async (_name, routePath, existing, message, subject) => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const sendEmail = vi.fn().mockRejectedValue(Object.assign(new Error('Refused'), { code: 'EENVELOPE' }));
+  const user = { id: 7, authType: 'app' };
+  const dependencies = {
+    express: { Router },
+    '../lib/helpers': { getLoggedInUser: async () => user, getWebLoggedInUser: async () => user },
+    '../lib/pluginReview': {},
+    '../entities/plugin': { get: async () => [{ name: 'Example', user_id: 7 }] },
+    '../entities/comment': {
+      get: vi
+        .fn()
+        .mockResolvedValueOnce(existing ? [existing] : [])
+        .mockResolvedValue([{ id: 3 }]),
+      isValidVote: () => true,
+      getVoteString: () => 'up',
+      insert: vi.fn(),
+      update: vi.fn(),
+    },
+    '../entities/user': { get: async () => [{ name: 'Sam', email: 'sam@example.com' }] },
+    '../lib/notifyByEmail': loadNotifyByEmail(sendEmail),
+    '../lib/rateLimits': { reviewLimiter },
+    './plugin': { escapeHtml },
+  };
+  const module = { exports: {} };
+  vm.runInNewContext(source, { module, require: (name) => dependencies[name] });
+  const res = { send: vi.fn(), status: vi.fn(() => res) };
+  const { route } = module.exports.stack.find((layer) => layer.route?.path === routePath && layer.route.methods.post);
+  expect(route.stack[0].handle).toBe(reviewLimiter);
+  await route.stack.at(-1).handle({ params: { commentId: '3' }, body: { plugin_id: 'example', comment: 'Useful', vote: 1, reply: 'Thanks' } }, res);
+  await vi.waitFor(() => expect(log.mock.calls).toEqual([['Email "%s" failed: %s', subject, 'EENVELOPE']]));
+  expect(sendEmail).toHaveBeenCalledOnce();
+  expect(res.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message }));
+  expect(res.status).not.toHaveBeenCalled();
+  log.mockRestore();
 });
 
 describe('emails about reviews', () => {
@@ -197,14 +244,15 @@ describe('emails about reviews', () => {
       '../entities/plugin': { get: async () => [{ name: 'Example', user_id: 7 }] },
       '../entities/comment': comment,
       '../entities/user': { get: async () => [{ name: 'Sam', email: 'sam@example.com' }] },
-      '../lib/sendEmail': sendEmail,
+      '../lib/notifyByEmail': sendEmail,
+      '../lib/rateLimits': { reviewLimiter },
       './plugin': { escapeHtml },
     };
     const module = { exports: {} };
     vm.runInNewContext(source, { module, console, require: (name) => dependencies[name] });
     const res = { send: vi.fn(), status: vi.fn(() => res) };
     const { route } = module.exports.stack.find((layer) => layer.route?.path === routePath && layer.route.methods.post);
-    await route.stack[0].handle({ params: { commentId: '3' }, body }, res);
+    await route.stack.at(-1).handle({ params: { commentId: '3' }, body }, res);
     expect(res.status).not.toHaveBeenCalled();
     expect(sendEmail).toHaveBeenCalledOnce();
     return { comment, answer: res.send.mock.calls[0][0], message: sendEmail.mock.calls[0][3] };

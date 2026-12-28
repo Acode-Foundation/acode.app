@@ -6,7 +6,7 @@
 - **Database**: SQLite via better-sqlite3 (file: data/db.sqlite3)
 - **Payments**: Razorpay (orders, webhooks, refunds)
 - **Auth**: Cookie/token-based sessions, GitHub OAuth, Google OAuth, SHA-256 password hashing
-- **Email**: Nodemailer via ZeptoMail SMTP
+- **Email**: Nodemailer via ZeptoMail SMTP. Send with `notifyByEmail` (`server/lib/notifyByEmail.js`) when nothing waits for the email: it only logs a refused one. Never call `sendEmail` without `await` or `catch`, because an unhandled rejection ends the process
 - **Scheduling**: cron v4.3.3
 - **Reactivity**: html-tag-js/reactive and html-tag-js/ref (similar to signals)
 - **Routing**: Custom SPA router (history API, no hash) at client/lib/Router.js
@@ -99,7 +99,7 @@ All under /api prefix:
 - /api/plugin(s) — plugin CRUD, download, search, count, ownership transfer (`POST /api/plugin/:id/transfer` sends a request; `GET /api/plugin/transfer-requests`; `POST /api/plugin/transfer-requests/:requestId/accept|decline|cancel`). `POST` and `PUT /api/plugin` answer with `review: true` when the upload is not live: with `reasons` if the security scan held the update, without if the plugin itself isn't approved. The website and the `publish-plugin` Action read it. An answer or email that calls something live or published must ask `hiddenReason(pluginId, status)` first. An upload with the same version changes only the details, never the zip, and gets a `warning`. What plugin.json leaves out stays as it is on an update, also `price` and `minVersionCode`: only `"price": 0` makes a paid plugin free, and the publish page shows the price that stays
 - /api/password — password reset/change
 - /api/otp — OTP verification
-- /api/comments — plugin comments
+- /api/comments — plugin comments. Reviews and replies are limited per account (`reviewLimiter`), because each one sends an email
 - /api/faqs — FAQs
 - /api/admin — admin dashboard, reports; `GET /attention` (counts for the tab badges), `GET /promotions/requests`, `GET /insights/:section` (statistics per tab, `server/lib/adminInsights.js`; days are UTC, revenue is before store fees except for plugin orders on Google Play, whose `amount` the monthly earnings run replaces with Google's payout, so keep them apart, and in-app sponsorships have no stored amount, so the price of their tier is used). `GET /insights/sync` is the Settings sync tab (`server/lib/adminSync.js`): accounts and storage from the database, and requests, failures and downtime from the traffic history
 - /api/admin/live — live admin numbers (traffic, promotions, subscriptions, dashboard) over a WebSocket (`server/lib/adminLive.js`), with topics in `server/lib/adminTopics.js`. The client (`client/pages/admin/live.js`) shares one socket and falls back to `GET /api/admin/live?topic=&param=` while it can't connect, with the same intervals for traffic (`shared/trafficIntervals.js`). The server sends `{ alive: true }` every 30 seconds, and the client replaces a connection that was silent for 75. Only a signed-in web admin on our own origin may connect, and the session is checked again every minute. Nginx must pass `Upgrade` and `Connection` headers and the `Host` for this path

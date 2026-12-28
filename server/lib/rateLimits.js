@@ -28,6 +28,9 @@ async function getRequesterSession(req) {
   return getLoginSession(req);
 }
 
+/** For routes that only accept a login session: a key in the request, valid or not, must not choose another bucket. */
+const sessionKey = createUserOrIpKey((req) => require('./helpers').getLoginSession(req));
+
 function limiter(limit, windowMinutes, options = {}) {
   return rateLimit({
     windowMs: windowMinutes * 60 * 1000,
@@ -123,6 +126,8 @@ module.exports = {
   apiKeyCreateLimiter: limiter(10, 10),
   // Each upload is unzipped and run through the plugin scanner.
   pluginUploadLimiter: limiter(10, 15),
+  // Each review or reply emails the plugin author or the reviewer, also when it only changes.
+  reviewLimiter: [limiter(30, 15, { keyGenerator: sessionKey }), limiter(150, 24 * 60, { keyGenerator: sessionKey })],
   // Admin moderation and deletion touch plugin files on disk.
   pluginAdminLimiter: limiter(120, 15),
   pluginTransferLimiter: limiter(10, 15),

@@ -9,6 +9,7 @@ import * as apiKeyLib from '../../server/lib/apiKey';
 import * as googlePurchaseLib from '../../server/lib/googlePurchase';
 import * as pluginSearch from '../../server/lib/pluginSearch';
 import * as repositoryUrl from '../../shared/repositoryUrl';
+import loadNotifyByEmail from './fixtures/loadNotifyByEmail';
 import createLocalLock from './fixtures/localLock.cjs';
 
 const filename = path.resolve(import.meta.dirname, '../../server/apis/plugin.js');
@@ -126,6 +127,7 @@ beforeEach(() => {
     '../lib/apiKey': apiKeyLib,
     '../lib/razorpay': () => ({ payments: { fetch: razorpayPayment } }),
     '../lib/sendEmail': sendEmail,
+    '../lib/notifyByEmail': loadNotifyByEmail(sendEmail),
     '../lib/exchangeRates': { convertPrice: async (amount) => ({ amount: amount / 10, currency: 'USD', symbol: '$' }) },
     '../lib/googlePurchase': googlePurchaseLib,
     '../lib/checkGooglePurchaseAccounting': checkGooglePurchaseAccounting,
