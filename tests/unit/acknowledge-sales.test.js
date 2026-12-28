@@ -82,11 +82,17 @@ it('goes on after a sale that fails, and reports it without the order', async ()
 
 it.each([
   ['is missing', []],
-  ['is too old', [sale('old', 50)]],
   ['has other columns', [{ ...sale('new', 1), 'Order Charged Timestamp': undefined }]],
 ])('fails if the report %s', async (_name, rows) => {
   reports['sales 2027-1'] = rows;
   await expect(run()).rejects.toThrow('The sales report of Google Play has no recent sales.');
+});
+
+it('still acknowledges the sales in a report that is too old, and reports both problems', async () => {
+  reports['sales 2027-1'] = [sale('bad', 50), sale('good', 50)];
+  getOrder.mockRejectedValueOnce(new Error('down'));
+  await expect(run()).rejects.toThrow('1 sales can’t be acknowledged at Google Play. The sales report of Google Play has no recent sales.');
+  expect(acknowledged()).toEqual(['token-good']);
 });
 
 describe('the daily job', () => {

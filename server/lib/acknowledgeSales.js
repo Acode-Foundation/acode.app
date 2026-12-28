@@ -18,9 +18,6 @@ async function acknowledgeSales(androidpublisher) {
     sales.push(...(await downloadReport(...month.split('-').map(Number), 'sales')));
   }
   const soldAt = (sale) => Number(sale['Order Charged Timestamp']) * 1000;
-  // Also if the report is missing or its columns were renamed. There are sales every day.
-  if (!sales.some((sale) => soldAt(sale) > now - 2 * DAY)) throw new Error('The sales report of Google Play has no recent sales.');
-
   let failed = 0;
   for (const sale of sales) {
     const { 'Order Number': orderId, 'Package ID': packageName, 'SKU ID': productId } = sale;
@@ -34,7 +31,11 @@ async function acknowledgeSales(androidpublisher) {
       console.error(`A sale of ${productId} can’t be acknowledged:`, purchaseErrorReason(error));
     }
   }
-  if (failed) throw new Error(`${failed} sales can’t be acknowledged at Google Play.`);
+  const problems = [];
+  if (failed) problems.push(`${failed} sales can’t be acknowledged at Google Play.`);
+  // Also if the report is missing or its columns were renamed. There are sales every day.
+  if (!sales.some((sale) => soldAt(sale) > now - 2 * DAY)) problems.push('The sales report of Google Play has no recent sales.');
+  if (problems.length) throw new Error(problems.join(' '));
 }
 
 module.exports = acknowledgeSales;
