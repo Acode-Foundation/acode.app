@@ -182,6 +182,28 @@ describe.each(PRODUCTS)('a paid %s order', (product) => {
     expect(owns(product)).toBe(false);
   });
 
+  it('is tried again if the purchase of an order that a webhook refunded meanwhile could not be cancelled', async () => {
+    db.exec(`CREATE TRIGGER refund AFTER ${SAVE[product]} WHEN NOT EXISTS (SELECT 1 FROM razorpay_order WHERE status = 'refunded')
+      BEGIN UPDATE razorpay_order SET status = 'refunded'; END`);
+    razorpay.payments.fetch.mockResolvedValue({ id: PAYMENT, status: 'refunded' });
+    const [table, column, value] = { plugin: ['purchase_order', 'state', 1], acode_pro: ['user', 'acode_pro', 0], sponsor: ['sponsor', 'status', 1] }[
+      product
+    ];
+    await runWithout(`UPDATE OF ${column} ON ${table}`, `NEW.${column} = ${value}`);
+    expect(order().status).toBe('refunded');
+    expect(owns(product)).toBe(true);
+    sendEmail.mockClear();
+
+    await run();
+    expect(order().status).toBe('refunded');
+    expect(owns(product)).toBe(false);
+    // The webhook has sent the email about the refund.
+    expect(sendEmail).not.toHaveBeenCalled();
+    razorpay.payments.fetch.mockClear();
+    await run();
+    expect(razorpay.payments.fetch).not.toHaveBeenCalled();
+  });
+
   it('sends one email if a webhook saves the purchase at the same time', async () => {
     // The first request finds the order paid, and the second one belongs to saving the purchase.
     razorpay.orders.fetch.mockResolvedValueOnce(rzpOrder).mockImplementationOnce(async () => {

@@ -98,13 +98,28 @@ async function syncPendingOrders() {
 async function syncRefundsOnPaidOrders() {
   const ninetyDaysAgo = moment().subtract(90, 'days').format('YYYY-MM-DD HH:mm:ss');
 
-  const ordersToCheck = await RazorpayOrder.for('internal').get('*', [
-    [RazorpayOrder.STATUS, [RazorpayOrder.STATUS_PAID, RazorpayOrder.STATUS_REFUNDING], 'IN'],
-    'AND',
-    [RazorpayOrder.RAZORPAY_PAYMENT_ID, null, 'IS NOT'],
-    'AND',
-    [RazorpayOrder.CREATED_AT, ninetyDaysAgo, '>'],
-  ]);
+  // Also refunded ones with an active purchase: a webhook can record the refund before the purchase is saved, and
+  // cancelling it afterwards can fail.
+  const ordersToCheck = await Entity.execSql(
+    `SELECT * FROM razorpay_order ro
+     WHERE razorpay_payment_id IS NOT NULL AND created_at > ? AND (
+       status IN (?, ?)
+       OR (status = ? AND (
+         EXISTS (SELECT 1 FROM purchase_order WHERE token = ro.razorpay_payment_id AND state <> ?)
+         OR EXISTS (SELECT 1 FROM user WHERE id = ro.user_id AND pro_purchase_token = ro.razorpay_payment_id AND acode_pro = 1)
+         OR EXISTS (SELECT 1 FROM sponsor WHERE token = ro.razorpay_payment_id AND status <> ?)
+       ))
+     )`,
+    [
+      ninetyDaysAgo,
+      RazorpayOrder.STATUS_PAID,
+      RazorpayOrder.STATUS_REFUNDING,
+      RazorpayOrder.STATUS_REFUNDED,
+      Order.STATE_CANCELED,
+      Sponsor.STATE_CANCELED,
+    ],
+    RazorpayOrder,
+  );
 
   console.log(`Checking ${ordersToCheck.length} paid/refunding razorpay orders for refunds`);
 
