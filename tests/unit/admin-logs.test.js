@@ -47,8 +47,8 @@ let abort;
 let checkExpiry;
 let root;
 const answer = (url) => {
-  const { before = Number.POSITIVE_INFINITY, after = 0, level } = Object.fromEntries(new URL(url, 'http://x').searchParams);
-  const found = saved.filter((entry) => entry.id < before && entry.id > after && (!level || entry.level === level));
+  const { before = Number.POSITIVE_INFINITY, after = 0, from = 0, level } = Object.fromEntries(new URL(url, 'http://x').searchParams);
+  const found = saved.filter((entry) => entry.id < before && entry.id > after && entry.lastAt >= from && (!level || entry.level === level));
   return { lines: found.slice(0, 3), more: found.length > 3, newest: saved[0]?.id ?? 0, areas: ['console', 'store'] };
 };
 const queries = () => fetch.mock.calls.map(([url]) => decodeURIComponent(url.split('?')[1]));
@@ -302,9 +302,32 @@ it('removes lines that became too old for the period, also when nothing new come
   await flush();
   checkExpiry();
   expect(texts()).toEqual(['Message 4']);
-  expect(button('Load older').hidden).toBe(true);
   now.mockReturnValue(125 * hour);
   checkExpiry();
   expect(texts()).toEqual([]);
   expect(root.querySelector('.empty-state').textContent).toContain('No lines');
+});
+
+it('still finds older lines after one that was saved late became too old', async () => {
+  const hour = 3600000;
+  const now = vi.spyOn(Date, 'now').mockReturnValue(100 * hour);
+  // The latest line was logged before the others.
+  saved = [7, 6, 5, 4, 3, 2, 1].map((id) => line(id, { lastAt: (id === 7 ? 80 : 90) * hour }));
+  const period = root.querySelectorAll('select')[1];
+  period.value = '24';
+  period.onchange({ target: period });
+  await flush();
+  expect(texts()).toEqual(['Message 7', 'Message 6', 'Message 5']);
+  now.mockReturnValue(105 * hour);
+  checkExpiry();
+  expect(texts()).toEqual(['Message 6', 'Message 5']);
+  button('Load older').click();
+  await flush();
+  expect(texts()).toEqual(['Message 6', 'Message 5', 'Message 4', 'Message 3', 'Message 2']);
+  // Also when nothing is left of what was loaded.
+  for (const entry of saved) entry.lastAt = (entry.id === 1 ? 110 : 90) * hour;
+  now.mockReturnValue(115 * hour);
+  checkExpiry();
+  await flush();
+  expect(texts()).toEqual(['Message 1']);
 });

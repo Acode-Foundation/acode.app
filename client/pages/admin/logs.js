@@ -233,9 +233,9 @@ export default function Logs({ signal }) {
     const recent = lines.filter(({ lastAt }) => lastAt >= start);
     if (recent.length === lines.length) return;
     lines = recent;
-    // The oldest were shown last, so what was not loaded is too old as well.
-    more = false;
-    render();
+    // Older ones can still fit, because workers save their lines a little later than they were logged.
+    if (more && !lines.length) load();
+    else render();
   }
 
   /** Changes only the rows that are different, so that a selection or an open line stays. */
