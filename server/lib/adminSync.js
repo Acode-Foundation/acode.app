@@ -6,6 +6,8 @@
 
 const MINUTE = 60;
 const DAY = 86400;
+/** Requests and failures are counted in blocks of this length, see traffic.js. */
+const BLOCK = 10 * MINUTE;
 const DAYS = 30;
 const TABLES = ['user_settings', 'user_settings_history'];
 const ROUTE = '/api/settings-sync';
@@ -23,6 +25,8 @@ const NEAR_LIMIT = 0.8;
  */
 function createSyncInsights(db, { getTrafficDb, limits, now = Date.now }) {
   const daysAgo = (days) => now() - days * DAY * 1000;
+  /** 24 hours ago, from the start of that block, because blocks can only be counted as a whole. */
+  const lastDayStart = () => Math.floor(daysAgo(1) / 1000 / BLOCK) * BLOCK;
 
   function accounts() {
     // The revision is the time of the last change. Without content, the copy was deleted.
@@ -74,9 +78,9 @@ function createSyncInsights(db, { getTrafficDb, limits, now = Date.now }) {
     return db
       .prepare(
         `SELECT u.id, u.name, t.bytes, t.versions FROM (
-          SELECT user_id, SUM(LENGTH(content)) AS bytes, SUM(earlier) AS versions FROM (
-            SELECT user_id, content, 0 AS earlier FROM user_settings WHERE content IS NOT NULL
-            UNION ALL SELECT user_id, content, 1 FROM user_settings_history
+          SELECT user_id, SUM(bytes) AS bytes, SUM(earlier) AS versions FROM (
+            SELECT user_id, LENGTH(content) AS bytes, 0 AS earlier FROM user_settings WHERE content IS NOT NULL
+            UNION ALL SELECT user_id, LENGTH(content), 1 FROM user_settings_history
           ) GROUP BY user_id ORDER BY bytes DESC LIMIT ?
         ) t JOIN user u ON u.id = t.user_id ORDER BY t.bytes DESC, u.id`,
       )
@@ -101,7 +105,7 @@ function createSyncInsights(db, { getTrafficDb, limits, now = Date.now }) {
 
   /** Requests and server errors of the last 24 hours. */
   function lastDay(traffic) {
-    const since = Math.floor(daysAgo(1) / 1000);
+    const since = lastDayStart();
     const requests = traffic
       .prepare('SELECT COALESCE(SUM(requests), 0) FROM traffic_route WHERE block >= ? AND route LIKE ?')
       .pluck()
@@ -122,7 +126,7 @@ function createSyncInsights(db, { getTrafficDb, limits, now = Date.now }) {
          FROM traffic_failure WHERE block >= ? AND route LIKE ? GROUP BY status, reason
          ORDER BY status >= 500 DESC, month DESC, status LIMIT ?`,
       )
-      .all(Math.floor(daysAgo(1) / 1000), (today - DAYS + 1) * DAY, `%${ROUTE}%`, MAX_LISTED);
+      .all(lastDayStart(), (today - DAYS + 1) * DAY, `%${ROUTE}%`, MAX_LISTED);
   }
 
   /**
@@ -133,20 +137,23 @@ function createSyncInsights(db, { getTrafficDb, limits, now = Date.now }) {
     const from = Math.floor(daysAgo(DAYS) / 1000 / MINUTE) * MINUTE;
     const { first, last } = traffic.prepare('SELECT MIN(minute) AS first, MAX(minute) AS last FROM traffic_minute WHERE minute >= ?').get(from);
     if (first === null) return { since: null, share: null, down: 0, count: 0, outages: [] };
+    // An outage may have started before. Only its part from there on counts.
+    const before = traffic.prepare('SELECT MAX(minute) FROM traffic_minute WHERE minute < ?').pluck().get(from);
+    const start = before === null ? first : from;
     const outages = traffic
       .prepare(
-        `SELECT previous + ${MINUTE} AS start, minute - previous - ${MINUTE} AS seconds
-         FROM (SELECT minute, LAG(minute) OVER (ORDER BY minute) AS previous FROM traffic_minute WHERE minute >= ?)
-         WHERE minute - previous > ${MINUTE} ORDER BY minute DESC`,
+        `SELECT MAX(previous + ${MINUTE}, @start) AS start, minute - MAX(previous + ${MINUTE}, @start) AS seconds
+         FROM (SELECT minute, LAG(minute) OVER (ORDER BY minute) AS previous FROM traffic_minute WHERE minute >= @read)
+         WHERE minute - previous > ${MINUTE} AND minute > @start ORDER BY minute DESC`,
       )
-      .all(from);
+      .all({ start, read: before ?? first });
     const down = outages.reduce((total, { seconds }) => total + seconds, 0);
     return {
-      since: first * 1000,
-      share: 1 - down / (last + MINUTE - first),
+      since: start * 1000,
+      share: 1 - down / (last + MINUTE - start),
       down: down * 1000,
       count: outages.length,
-      outages: outages.slice(0, MAX_LISTED).map(({ start, seconds }) => ({ start: start * 1000, duration: seconds * 1000 })),
+      outages: outages.slice(0, MAX_LISTED).map((outage) => ({ start: outage.start * 1000, duration: outage.seconds * 1000 })),
     };
   }
 

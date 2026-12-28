@@ -125,6 +125,36 @@ it('finds the minutes in which the server did not run', () => {
   });
 });
 
+it('counts an outage that started before the last 30 days from there on', () => {
+  const from = Math.floor(SECONDS / 60) * 60 - 30 * DAY;
+  minutes(from - 600, from - 540, from + 300, from + 360, from + 420, from + 480, from + 540);
+  expect(sync.summary().health.uptime).toEqual({
+    since: from * 1000,
+    share: 0.5,
+    down: 300000,
+    count: 1,
+    outages: [{ start: from * 1000, duration: 300000 }],
+  });
+});
+
+it('does not count an outage that ended before the last 30 days', () => {
+  const from = Math.floor(SECONDS / 60) * 60 - 30 * DAY;
+  minutes(from - 600, from - 60, from, from + 60);
+  expect(sync.summary().health.uptime).toMatchObject({ since: from * 1000, share: 1, count: 0, outages: [] });
+});
+
+it('counts the last 24 hours from the start of a block', () => {
+  // It is 10:00:30, so the block of yesterday at 10:00 is still running into the last 24 hours.
+  const block = TODAY - DAY + 10 * HOUR;
+  for (const start of [block, block - 600]) {
+    route(start, 'GET /api/settings-sync', 5);
+    failure(start, 500, 'GET /api/settings-sync', 'Broken', 2);
+  }
+  const { lastDay, problems } = sync.summary().health;
+  expect(lastDay).toEqual({ requests: 5, errors: 2 });
+  expect(problems).toEqual([{ status: 500, reason: 'Broken', day: 2, month: 4 }]);
+});
+
 it('gives zeros without any data, and the storage also without the traffic history', () => {
   const { accounts, storage, largest, health } = sync.summary();
   expect(accounts).toEqual({ pro: 0, syncing: 0, withoutPro: 0, deleted: 0, changed: { day: 0, week: 0, month: 0 } });
