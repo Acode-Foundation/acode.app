@@ -311,7 +311,8 @@ function ClaudeReview({ scan }) {
     $open.disabled = true;
     try {
       // A link can't carry a file, so the prompt names the downloaded one.
-      await downloadFile(zipOf(scan));
+      // Another version may have been uploaded since the page was opened.
+      await downloadFile(zipOf(scan), scan.zipSha256);
       window.location.assign(claudeLink(reviewPrompt(scan)));
     } catch (error) {
       alert('ERROR', error.message);

@@ -395,6 +395,17 @@ describe('the reason of a rejection', () => {
     expect(await sentAgain()).toEqual([]);
   });
 
+  it('stays if an admin rejects the new version before the upload is finished', async () => {
+    const { result } = await workers[0].runUntil('icon', 'update', { id: ID, version: '2.0.0' });
+    expect(pluginStatus()).toBe(0);
+    const other = await startWorker();
+    await other.run('setStatus', ID, 'reject', undefined, 'Still wrong');
+    workers[0].resume();
+    await result;
+    expect(pluginStatus()).toBe(2);
+    expect(storedReason()).toBe('Still wrong');
+  });
+
   it('does not bring back a plugin that is deleted during the scan', async () => {
     const worker = await startScanningWorker('pass', 3);
     await worker.run('update', { id: ID, version: '2.0.0' });

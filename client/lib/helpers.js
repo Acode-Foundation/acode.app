@@ -181,8 +181,9 @@ export function withRedirect(url, redirect) {
 /**
  * Download a file without leaving the page; throws the server's error instead.
  * @param {string} url
+ * @param {string} [hash] SHA-256 the file must have, for a page that shows details of exactly this file
  */
-export async function downloadFile(url) {
+export async function downloadFile(url, hash) {
   const res = await fetch(url);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -190,7 +191,14 @@ export async function downloadFile(url) {
   }
 
   const name = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'download.zip';
-  const href = URL.createObjectURL(await res.blob());
+  const blob = await res.blob();
+  if (hash) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+    if ([...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('') !== hash) {
+      throw new Error('The file has changed since this page was opened. Reload the page and try again.');
+    }
+  }
+  const href = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = href;
   link.download = name;

@@ -1161,15 +1161,17 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
             decision: decideUpdate(scan),
             zipBuffer: pluginZip.data,
           };
-          const published = await publishWithScanRecord(record, () => publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon }));
-          // A fixed version of a rejected plugin goes back to the admins. The reason stays until one of them decides again.
-          // Only from rejected: the owner or an admin may have deleted the plugin during the scan.
-          const resubmitted =
+          let resubmitted = null;
+          // A plugin that is rejected only during this upload stays rejected.
+          const onResubmitted =
             current.status === Plugin.STATUS_REJECTED &&
-            db
-              .prepare('UPDATE plugin SET status = ? WHERE id = ? AND status = ? RETURNING status_change_message AS reason')
-              .get(Plugin.STATUS_PENDING, pluginId, Plugin.STATUS_REJECTED);
-          return { held: false, skuErrors: published, resubmitted: resubmitted && { ...resubmitted, decision: record.decision } };
+            ((reason) => {
+              resubmitted = { reason, decision: record.decision };
+            });
+          const published = await publishWithScanRecord(record, () =>
+            publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon, onResubmitted }),
+          );
+          return { held: false, skuErrors: published, resubmitted };
         } finally {
           await fs.promises.rm(uploadPath, { force: true });
         }
@@ -2253,9 +2255,10 @@ async function discardHeldUpdates(pluginId) {
  * @param {string} pluginId
  * @param {Array<[string, any]>} updates
  * @param {string} name plugin name to register the SKU under
- * @param {{ zipFrom: string, icon?: string, iconFrom?: string }} source
+ * @param {{ zipFrom: string, icon?: string, iconFrom?: string, onResubmitted?: false | ((reason: string | null) => void) }} source
+ *   `onResubmitted` makes a rejected plugin pending again and gets the reason of the rejection
  */
-async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom }) {
+async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom, onResubmitted }) {
   const skuErrors = await registerPriceChange(lock, pluginId, updates, name);
   lock.renew();
   await replaceWithRollback({
@@ -2269,7 +2272,13 @@ async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, ico
       if (!db.prepare('SELECT 1 FROM plugin WHERE id = ?').get(pluginId)) {
         throw new Error(`Plugin ${pluginId} no longer exists`);
       }
-      await Plugin.update(updates, [Plugin.ID, pluginId]);
+      // A fixed version of a rejected plugin goes back to the admins, in the same write as its version, so that a rejection
+      // of this version stays. The reason is kept until an admin decides again.
+      const rejection =
+        onResubmitted &&
+        db.prepare('SELECT status_change_message AS reason FROM plugin WHERE id = ? AND status = ?').get(pluginId, Plugin.STATUS_REJECTED);
+      await Plugin.update(rejection ? [...updates, [Plugin.STATUS, Plugin.STATUS_PENDING]] : updates, [Plugin.ID, pluginId]);
+      if (rejection) onResubmitted(rejection.reason);
     },
   });
 

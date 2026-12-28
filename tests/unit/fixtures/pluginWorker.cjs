@@ -66,6 +66,13 @@ fs.promises.rename = async (from, to) => {
   if (from.endsWith('.upload')) await reach('swap');
 };
 
+// The moment the new version is saved but its icon is not.
+const { writeFile } = fs.promises;
+fs.promises.writeFile = async (file, ...rest) => {
+  if (path.basename(path.dirname(String(file))) === 'icons') await reach('icon');
+  return writeFile(file, ...rest);
+};
+
 const { rm } = fs.promises;
 fs.promises.rm = async (file, options) => {
   if (path.basename(path.dirname(String(file))) === 'pending') await reach('discard');
