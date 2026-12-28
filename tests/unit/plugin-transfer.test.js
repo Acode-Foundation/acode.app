@@ -6,6 +6,7 @@ import { Router } from 'express';
 import JSZip from 'jszip';
 import moment from 'moment';
 import * as apiKeyLib from '../../server/lib/apiKey';
+import escapeHtml from '../../server/lib/escapeHtml';
 import * as googlePurchaseLib from '../../server/lib/googlePurchase';
 import * as pluginSearch from '../../server/lib/pluginSearch';
 import * as repositoryUrl from '../../shared/repositoryUrl';
@@ -126,6 +127,7 @@ beforeEach(() => {
     '../lib/apiKey': apiKeyLib,
     '../lib/razorpay': () => ({}),
     '../lib/sendEmail': sendEmail,
+    '../lib/escapeHtml': escapeHtml,
     '../lib/exchangeRates': {},
     '../lib/googlePurchase': googlePurchaseLib,
     '../lib/checkGooglePurchaseAccounting': vi.fn(),

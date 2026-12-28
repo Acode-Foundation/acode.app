@@ -2,6 +2,7 @@ const Plugin = require('../entities/plugin');
 const User = require('../entities/user');
 const RazorpayOrder = require('../entities/razorpayOrder');
 const sendEmail = require('./sendEmail');
+const escapeHtml = require('./escapeHtml');
 const { formatAmount } = require('./helpers');
 const { getSubunitDigits, getCurrencySymbol } = require('./currencyMap');
 
@@ -17,7 +18,7 @@ function sponsorWelcomeMessage(tier) {
 }
 
 function pluginWelcomeMessage(pluginName, symbol, amount) {
-  return `You've successfully purchased <strong>${pluginName}</strong> for ${symbol}${amount}.<br><br>You can now download and use the plugin right away. If you run into any issues or have questions, feel free to reach out at <a href="https://acode.app/contact">acode.app/contact</a>.<br><br>Thank you for supporting the Acode ecosystem and the developer behind this plugin!`;
+  return `You've successfully purchased <strong>${escapeHtml(pluginName)}</strong> for ${symbol}${amount}.<br><br>You can now download and use the plugin right away. If you run into any issues or have questions, feel free to reach out at <a href="https://acode.app/contact">acode.app/contact</a>.<br><br>Thank you for supporting the Acode ecosystem and the developer behind this plugin!`;
 }
 
 /**

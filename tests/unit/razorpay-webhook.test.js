@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import vm from 'node:vm';
 import { Router } from 'express';
+import escapeHtml from '../../server/lib/escapeHtml';
 
 const filename = path.resolve(import.meta.dirname, '../../server/apis/razorpay.js');
 const source = fs.readFileSync(filename, 'utf8');
@@ -13,6 +14,7 @@ let fetchPayments;
 let webhook;
 let db;
 let sendEmail;
+let plugin;
 let execSql;
 
 beforeEach(() => {
@@ -45,13 +47,14 @@ beforeEach(() => {
   };
   purchaseOrder = { get: vi.fn(), update: vi.fn() };
   fetchPayments = vi.fn().mockResolvedValue({ items: [{ status: 'failed' }] });
+  plugin = { name: 'Test plugin' };
   const dependencies = {
     'node:crypto': {},
     'node:fs': {},
     'node:path': path,
     express: { Router },
     '../entities/entity': { execSql },
-    '../entities/plugin': { ID: 'id', NAME: 'name', get: vi.fn().mockResolvedValue([{ name: 'Test plugin' }]) },
+    '../entities/plugin': { ID: 'id', NAME: 'name', get: vi.fn(async () => [plugin]) },
     '../entities/purchaseOrder': purchaseOrder,
     '../entities/user': {
       ID: 'id',
@@ -66,6 +69,7 @@ beforeEach(() => {
     '../entities/sponsor': {},
     '../lib/helpers': {},
     '../lib/sendEmail': sendEmail,
+    '../lib/escapeHtml': escapeHtml,
     '../../constants.mjs': {},
     '../lib/razorpay': () => ({ orders: { fetchPayments } }),
     '../lib/currencyMap': {},
@@ -133,6 +137,16 @@ it('records a failed attempt without cancelling purchase ownership or blocking a
   expect(sendEmail).toHaveBeenCalledOnce();
   await failPayment();
   expect(sendEmail).toHaveBeenCalledOnce();
+});
+
+it('escapes the plugin name in the email about a failed payment', async () => {
+  plugin.name = `<a href="https://evil.test">Tom & Jerry's</a>`;
+  await failPayment();
+  const [, , subject, message] = sendEmail.mock.calls[0];
+  expect(subject).toBe('Your payment was not completed');
+  expect(message).toContain('<strong>&lt;a href=&quot;https://evil.test&quot;&gt;Tom &amp; Jerry&#39;s&lt;/a&gt;</strong>');
+  expect(message).not.toContain('<a href="https://evil.test">');
+  expect(message).toContain('<a href="https://acode.app/orders">Orders page</a>');
 });
 
 it('guards the update when a captured webhook races the failed attempt', async () => {

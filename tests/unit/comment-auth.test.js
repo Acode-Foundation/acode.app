@@ -1,11 +1,9 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { Router } from 'express';
+import escapeHtml from '../../server/lib/escapeHtml';
 
 const source = fs.readFileSync(new URL('../../server/apis/comment.js', import.meta.url), 'utf8');
-// The real function, without loading the whole plugin API and its database
-const pluginSource = fs.readFileSync(new URL('../../server/apis/plugin.js', import.meta.url), 'utf8');
-const escapeHtml = vm.runInNewContext(`(${pluginSource.match(/^function escapeHtml\([\s\S]*?^}/m)[0]})`);
 
 it.each([
   [null, 401, 'Unauthorized'],

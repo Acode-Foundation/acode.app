@@ -21,6 +21,7 @@ const { getApiKeyAuth } = require('../lib/apiKeyAuth');
 const { SCOPE_PLUGIN_CREATE, SCOPE_PLUGIN_PUBLISH, MAX_PLUGINS_PER_KEY, hasScope } = require('../lib/apiKey');
 const getRazorpay = require('../lib/razorpay');
 const sendEmail = require('../lib/sendEmail');
+const escapeHtml = require('../lib/escapeHtml');
 const { convertPrice } = require('../lib/exchangeRates');
 const { googlePurchaseAmount, googlePurchaseCompletion, purchaseErrorReason } = require('../lib/googlePurchase');
 const checkGooglePurchaseAccounting = require('../lib/checkGooglePurchaseAccounting');
@@ -2755,10 +2756,6 @@ function sendRefusal(res, { httpStatus, error, code }) {
 
 function pluginLink(pluginId, name) {
   return `<a href='https://acode.app/plugin/${encodeURIComponent(pluginId)}'><strong>${escapeHtml(name)}</strong></a>`;
-}
-
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 }
 
 function validatePlugin(json, icon, readmeFile) {
