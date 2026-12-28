@@ -154,6 +154,8 @@ const commands = {
   },
   setDeveloperStatus: (id, status, reason) =>
     call('put', '/user/:id/developer-status', { params: { id }, body: { status, reason }, router: requireServer('./apis/admin') }),
+  transfer: (id, email) => call('post', '/:id/transfer', { params: { id }, body: { email, agreed: true } }),
+  answerTransfer: (requestId, action) => call('post', '/transfer-requests/:requestId/:action', { params: { requestId, action } }),
   users: (query) => call('get', '/users', { query, router: requireServer('./apis/admin') }),
   emails: () => emails,
   // Such as while another process keeps the database locked for longer than a query waits.

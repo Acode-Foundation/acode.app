@@ -301,11 +301,11 @@ const DEVELOPER_STATUS_EMAILS = {
   [DeveloperStatus.LIMITED]: [
     'Your plugin publishing is limited',
     `Every update of your plugins now waits for a review before it goes live, and you can have one new plugin waiting for approval at a time.
-Your published plugins stay available.`,
+You can't transfer plugins to another account. Your published plugins stay available.`,
   ],
   [DeveloperStatus.SUSPENDED]: [
     'Your plugin publishing is suspended',
-    "You can't submit new plugins or updates with your Acode account. Your published plugins and your earnings are not affected.",
+    "You can't submit new plugins or updates with your Acode account, or transfer plugins to another one. Your published plugins and your earnings are not affected.",
   ],
 };
 

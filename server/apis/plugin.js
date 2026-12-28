@@ -1218,9 +1218,17 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
               resubmitted = { reason, decision: record.decision };
             });
           const published = await publishWithScanRecord(record, () =>
-            publishUpdate(lock, pluginId, updates, name, { zipFrom: uploadPath, icon, onResubmitted }),
+            publishUpdate(lock, pluginId, updates, name, {
+              zipFrom: uploadPath,
+              icon,
+              onResubmitted,
+              refuseResubmission: () => uploadRefusal(Plugin.STATUS_REJECTED),
+            }),
           );
           return { held: false, skuErrors: published, resubmitted };
+        } catch (error) {
+          if (error.refusal) return { denied: error.refusal };
+          throw error;
         } finally {
           await fs.promises.rm(uploadPath, { force: true });
         }
@@ -1675,6 +1683,13 @@ router.post('/:id/transfer', pluginTransferLimiter, async (req, res) => {
       return;
     }
 
+    // The new owner would publish updates without the review, so the plugin stays with a restricted developer.
+    const restricted = DeveloperStatus.transferRefusal(user.id);
+    if (restricted) {
+      sendRefusal(res, restricted);
+      return;
+    }
+
     // Every check that doesn't depend on the address comes before looking it up. Otherwise a blocked plugin
     // would answer differently for registered and unknown addresses without sending or counting anything.
     if (hasWaitingUpdate(plugin.id)) {
@@ -1849,6 +1864,8 @@ router.post('/transfer-requests/:requestId/:action', pluginTransferLimiter, asyn
           // per developer, and a move in the middle of it could pay a share twice or not at all.
           if (updateEarnings.isRunning()) return 'earnings-run';
           if (!activeTransferRequest(request.id)) return 'answered';
+          // The owner may have been limited or suspended after they sent the request.
+          if (DeveloperStatus.transferRefusal(request.from_user_id)) return 'restricted';
           // Conditional on the sender still owning it, and the record is written in the same transaction,
           // so history never misses a move and a plugin can never move twice.
           const moved = db
@@ -1886,6 +1903,11 @@ router.post('/transfer-requests/:requestId/:action', pluginTransferLimiter, asyn
 
     if (outcome === 'waiting') {
       res.status(409).send({ error: 'This plugin has an update waiting for review. Accept the transfer after the update is reviewed.' });
+      return;
+    }
+    if (outcome === 'restricted') {
+      // Why is between the owner and the admins.
+      res.status(409).send({ error: "The current owner can't transfer plugins at the moment." });
       return;
     }
     if (outcome === 'held') {
@@ -2315,10 +2337,12 @@ async function discardHeldUpdates(pluginId) {
  * @param {string} pluginId
  * @param {Array<[string, any]>} updates
  * @param {string} name plugin name to register the SKU under
- * @param {{ zipFrom: string, icon?: string, iconFrom?: string, onResubmitted?: false | ((reason: string | null) => void) }} source
- *   `onResubmitted` makes a rejected plugin pending again and gets the reason of the rejection
+ * @param {{ zipFrom: string, icon?: string, iconFrom?: string, onResubmitted?: false | ((reason: string | null) => void),
+ *   refuseResubmission?: () => import('../entities/developerStatus').Refusal | null }} source
+ *   `onResubmitted` makes a rejected plugin pending again and gets the reason of the rejection. `refuseResubmission` can
+ *   refuse that: the old zip is restored, and the thrown error has the `refusal`
  */
-async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom, onResubmitted }) {
+async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, iconFrom, onResubmitted, refuseResubmission }) {
   const skuErrors = await registerPriceChange(lock, pluginId, updates, name);
   lock.renew();
   await replaceWithRollback({
@@ -2342,6 +2366,9 @@ async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, ico
         rejection =
           onResubmitted &&
           db.prepare('SELECT status_change_message AS reason FROM plugin WHERE id = ? AND status = ?').get(pluginId, Plugin.STATUS_REJECTED);
+        // Uploads of the developer's other plugins don't wait for this lock, so they are counted in the same write.
+        const refusal = rejection && refuseResubmission?.();
+        if (refusal) throw Object.assign(new Error(refusal.error), { refusal });
         saved = Plugin.update(rejection ? [...updates, [Plugin.STATUS, Plugin.STATUS_PENDING]] : updates, [Plugin.ID, pluginId]);
       }).immediate();
       await saved;

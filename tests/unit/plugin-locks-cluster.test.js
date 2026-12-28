@@ -740,6 +740,54 @@ describe('the status of a developer', () => {
     expect(rowVersion('other.old')).toBe('1.0.0');
   });
 
+  it('counts rejected plugins that two workers send back for a review at the same moment', async () => {
+    const first = await developer({ status: 'limited', plugins: ['other.one', 'other.two'] });
+    const second = await startScanningWorker('pass');
+    await second.run('signInAs', DEVELOPER);
+    db.prepare("UPDATE plugin SET status = 2 WHERE id LIKE 'other.%'").run();
+
+    // Its checks are done and its new zip is in place, but it is not pending yet.
+    const updating = await first.runUntil('swap', 'update', { id: 'other.one', version: '2.0.0' });
+    expect(await second.run('update', { id: 'other.two', version: '2.0.0' })).toMatchObject({ status: 200 });
+    first.resume();
+    expect(await updating.result).toMatchObject({ status: 409, body: { code: 'pending_limit' } });
+
+    expect([statusOf('other.one'), statusOf('other.two')]).toEqual([2, 0]);
+    // The refused one is as it was before.
+    expect([rowVersion('other.one'), await zipVersion('other.one')]).toEqual(['1.0.0', '1.0.0']);
+    expect(backups()).toEqual([]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM plugin_scan WHERE plugin_id = 'other.one' AND version = '2.0.0'").get().n).toBe(0);
+  });
+
+  it.each(['limited', 'suspended'])('does not let a %s developer transfer a plugin to another account', async (status) => {
+    const worker = await developer({ status, plugins: ['other.live'] });
+    expect(await worker.run('transfer', 'other.live', 'dev@example.com')).toMatchObject({
+      status: 403,
+      body: { code: 'transfer_restricted', error: expect.stringContaining(REASON) },
+    });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM plugin_transfer_request').get().n).toBe(0);
+  });
+
+  it('refuses a transfer that was requested before the developer was limited, until they are normal again', async () => {
+    const worker = await developer({ plugins: ['other.live'] });
+    db.prepare("INSERT INTO user (id, name, email, password) VALUES (3, 'New', 'new@example.com', 'x')").run();
+    const { status, body } = await worker.run('transfer', 'other.live', 'new@example.com');
+    expect(status).toBe(200);
+    await worker.run('setDeveloperStatus', DEVELOPER, 'limited', REASON);
+
+    const owner = () => db.prepare("SELECT user_id FROM plugin WHERE id = 'other.live'").get().user_id;
+    await worker.run('signInAs', 3);
+    const refused = await worker.run('answerTransfer', body.requestId, 'accept');
+    expect(refused.status).toBe(409);
+    // The reason is not for the new owner.
+    expect(refused.body.error).not.toContain(REASON);
+    expect(owner()).toBe(DEVELOPER);
+
+    await worker.run('setDeveloperStatus', DEVELOPER, 'normal', 'Fixed');
+    expect(await worker.run('answerTransfer', body.requestId, 'accept')).toMatchObject({ status: 200 });
+    expect(owner()).toBe(3);
+  });
+
   it('publishes updates that pass the scan while it is normal', async () => {
     const worker = await developer({ plugins: ['other.live'] });
     expect(await worker.run('update', { id: 'other.live', version: '1.1.0' })).toMatchObject({ status: 200 });

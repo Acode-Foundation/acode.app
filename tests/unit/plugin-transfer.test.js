@@ -114,6 +114,7 @@ beforeEach(() => {
     '../entities/developerStatus': {
       suspension: () => null,
       pendingLimit: () => null,
+      transferRefusal: () => null,
       current: () => ({ status: 'normal' }),
       NORMAL: 'normal',
       LIMITED: 'limited',

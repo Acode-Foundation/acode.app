@@ -98,6 +98,17 @@ class DeveloperStatus extends Entity {
   }
 
   /**
+   * Why the developer can't give a plugin to another account, or null. Its updates would no longer wait for a review there.
+   * @param {number} userId
+   * @returns {Refusal | null}
+   */
+  transferRefusal(userId) {
+    const { status, reason } = this.current(userId);
+    if (status === this.NORMAL) return null;
+    return { httpStatus: 403, code: 'transfer_restricted', error: `Your account can't transfer plugins. Reason: ${reason}` };
+  }
+
+  /**
    * Why no more plugins of the developer can wait for an approval, or null. Admins have no limit.
    * @param {number} userId
    * @param {string} pluginId the uploaded plugin, which isn't counted
