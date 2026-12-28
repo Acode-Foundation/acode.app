@@ -12,7 +12,8 @@ let base;
 const content = Buffer.from('0123456789');
 
 beforeAll(async () => {
-  directory = fs.mkdtempSync(path.join(os.tmpdir(), 'acode-asset-http-'));
+  // A hidden folder, such as `.claude` above a worktree, must not keep the files of the site from being sent.
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), '.acode-asset-http-'));
   for (const name of ['demo.1234abcd.mp4', 'main.js']) fs.writeFileSync(path.join(directory, name), content);
   const app = express();
   app.get('/:name', (req, res, next) => sendPublicAsset(req, res, path.join(directory, path.basename(req.params.name)), next));

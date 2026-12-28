@@ -340,7 +340,7 @@ async function main() {
   app.get('/sponsor/image/:filename', sponsorImageLimiter, sendSponsorImage());
 
   app.get('/manifest.json', (_req, res) => {
-    res.sendFile(path.resolve(__dirname, './manifest.json'));
+    res.sendFile('manifest.json', { root: __dirname });
   });
 
   app.get('/:filename', (req, res, next) => {

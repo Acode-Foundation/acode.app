@@ -35,7 +35,8 @@ function sendPublicAsset(req, res, file, next) {
   }
   res.type(path.extname(file));
   res.setHeader('Cache-Control', isHashed(file) ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate');
-  res.sendFile(selected, { cacheControl: false }, (error) => {
+  // With a root, because Express refuses paths with a hidden folder in them, such as a worktree in `.claude`.
+  res.sendFile(path.basename(selected), { root: path.dirname(selected), cacheControl: false }, (error) => {
     // sendFile has already supplied Content-Range. Keep the protocol response
     // instead of letting the application's generic error handler turn it into 500.
     if (error?.status === 416 && !res.headersSent) return res.status(416).end();
