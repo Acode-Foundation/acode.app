@@ -9,6 +9,7 @@ import * as apiKeyLib from '../../server/lib/apiKey';
 import * as googlePurchaseLib from '../../server/lib/googlePurchase';
 import * as pluginSearch from '../../server/lib/pluginSearch';
 import * as repositoryUrl from '../../shared/repositoryUrl';
+import loadNotifyByEmail from './fixtures/loadNotifyByEmail';
 import createLocalLock from './fixtures/localLock.cjs';
 
 const filename = path.resolve(import.meta.dirname, '../../server/apis/plugin.js');
@@ -126,6 +127,7 @@ beforeEach(() => {
     '../lib/apiKey': apiKeyLib,
     '../lib/razorpay': () => ({}),
     '../lib/sendEmail': sendEmail,
+    '../lib/notifyByEmail': loadNotifyByEmail(sendEmail),
     '../lib/exchangeRates': {},
     '../lib/googlePurchase': googlePurchaseLib,
     '../lib/checkGooglePurchaseAccounting': vi.fn(),
@@ -251,14 +253,14 @@ describe('plugin transfer request', () => {
   });
 
   it('logs a failed email by its subject, without the address', async () => {
-    const error = vi.spyOn(routerConsole, 'error');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     // Providers often quote the recipient in the error text.
     sendEmail.mockRejectedValueOnce(
       Object.assign(new Error('550 <owner@example.com>: mailbox unavailable'), { code: 'EENVELOPE', responseCode: 550 }),
     );
     expect((await transfer()).statusCode).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(error).toHaveBeenCalledWith('Plugin transfer email "%s" failed: %s', 'Plugin transfer request sent', 'EENVELOPE 550');
+    expect(error).toHaveBeenCalledWith('Email "%s" failed: %s', 'Plugin transfer request sent', 'EENVELOPE 550');
     expect(JSON.stringify(error.mock.calls)).not.toContain('@example.com');
     error.mockRestore();
   });
