@@ -106,7 +106,7 @@ All under /api prefix:
 - /api/admin/live — live admin numbers (traffic, promotions, subscriptions, dashboard) over a WebSocket (`server/lib/adminLive.js`), with topics in `server/lib/adminTopics.js`. The client (`client/pages/admin/live.js`) shares one socket and falls back to `GET /api/admin/live?topic=&param=` while it can't connect, with the same intervals for traffic (`shared/trafficIntervals.js`). The server sends `{ alive: true }` every 30 seconds, and the client replaces a connection that was silent for 75. Only a signed-in web admin on our own origin may connect, and the session is checked again every minute. Nginx must pass `Upgrade` and `Connection` headers and the `Host` for this path
 - /api/promotions — active promotions; `POST /api/promotions/impressions` (`{ id }`) counts one shown on screen
 - /api/pro-link — the request of the signed-in account to link Pro from a store (`GET`, multipart `POST` with `store`, `orderId` and `receipt`, `DELETE` withdraws it). Admins list them with `GET /api/admin/pro-links?status=`, open a receipt with `GET /api/admin/pro-links/:id/receipt` and decide with `PUT /api/admin/pro-links/:id` (`{ status: 'approved' | 'rejected' | 'removed', reason }`)
-- /api/store-notifications — webhooks for purchases, refunds and other events of the stores: `POST /app-store` (signed by Apple) and `POST /google-play` (Pub/Sub push with a token of Google). They only check who sent it and log what happened, never the order or the buyer, see `docs/store-notifications.md`. `main.js` mounts this route itself, before the body parsers, because its limit is much lower
+- /api/store-notifications — webhooks for purchases, refunds and other events of the stores: `POST /app-store` (signed by Apple) and `POST /google-play` (Pub/Sub push with a token of Google). They check who sent it and log what happened, never the order or the buyer, and acknowledge purchases on Google Play, see `docs/store-notifications.md`. `main.js` mounts this route itself, before the body parsers, because its limit is much lower
 - /api/sponsor(s) — sponsor management
 - /api/razorpay — payment processing. `create-sponsor-order` and `verify-sponsor` work without an account (see Sponsorships of guests)
 - /api/settings-sync — settings and key bindings of Pro users, only for app sessions (`docs/settings-sync.md`)
@@ -154,6 +154,7 @@ All entities extend Entity base class (server/entities/entity.js) for generic SQ
 - Plugin publish/update workflow with review system
 - Plugin download tracking, voting (up/down)
 - Paid plugins via Razorpay + Google Play licensing integration
+- Google Play refunds a purchase that nobody acknowledges within three days. Only `acknowledgeGooglePurchase` (`server/lib/googlePurchase.js`) does it, for every product: the webhook calls it when Google announces a purchase, which Google repeats for a week until it worked, and the daily job (`server/lib/acknowledgeSales.js`) for sales in Google's report that were missed. The Android app doesn't, except that using up a sponsorship also acknowledges it, and versions up to 1.13.12 still do, so the webhook leaves them the first minute
 - International pricing: currency detection via Accept-Language, real-time INR conversion (ExchangeRate-API), 146 Razorpay-supported currencies
 - Acode Pro subscription
 - Multi-auth (email/password, GitHub OAuth, Google OAuth)

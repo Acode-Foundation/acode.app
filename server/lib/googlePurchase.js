@@ -1,5 +1,8 @@
 const moment = require('moment');
 
+/** Pub/Sub waits 10 seconds for the webhook, and announces the purchase again if Google didn't answer in time. */
+const REQUEST_OPTIONS = { timeout: 4000, retryConfig: { noResponseRetries: 0 } };
+
 function googlePurchaseAmount(rawAmount) {
   const amount = typeof rawAmount === 'number' || (typeof rawAmount === 'string' && rawAmount.trim()) ? Number(rawAmount) : NaN;
   if (amount < 0 || !Number.isSafeInteger(Math.round(amount * 100))) throw new Error('Purchase amount unavailable.');
@@ -19,4 +22,39 @@ function googlePurchaseCompletion(order, price) {
   };
 }
 
-module.exports = { googlePurchaseAmount, googlePurchaseCompletion };
+/**
+ * Looks up a purchase, and acknowledges it if nobody has, because Google Play refunds it after three days otherwise. This is the
+ * only place on the server that does it: the webhook calls it when Google announces a purchase, and `acknowledgeSales` every day
+ * for what was missed.
+ * @param {import('googleapis').androidpublisher_v3.Androidpublisher} androidpublisher
+ * @param {{ packageName: string, productId: string, token: string }} product
+ * @returns {Promise<import('googleapis').androidpublisher_v3.Schema$ProductPurchase>} the purchase
+ */
+async function acknowledgeGooglePurchase(androidpublisher, { packageName, productId, token }) {
+  const { products } = androidpublisher.purchases;
+  const lookUp = async () => (await products.get({ packageName, productId, token }, REQUEST_OPTIONS)).data;
+  const purchase = await lookUp();
+  if (!canBeAcknowledged(purchase)) return purchase;
+  try {
+    await products.acknowledge({ packageName, productId, token, requestBody: {} }, REQUEST_OPTIONS);
+  } catch (error) {
+    // Google refuses it if the app or another server was faster.
+    const current = await lookUp();
+    if (canBeAcknowledged(current)) throw error;
+    return current;
+  }
+  console.log(`Acknowledged on Google Play: ${productId}, ${packageName}`);
+  return purchase;
+}
+
+/** Pending and cancelled ones can't be. */
+function canBeAcknowledged({ purchaseState, acknowledgementState }) {
+  return Number(purchaseState) === 0 && Number(acknowledgementState) !== 1;
+}
+
+/** Why a purchase failed, for the log. The messages of Google's client can contain the token of the purchase. */
+function purchaseErrorReason(error) {
+  return error.config ? `Google Play: ${error.code ?? error.name}` : error.message;
+}
+
+module.exports = { googlePurchaseAmount, googlePurchaseCompletion, acknowledgeGooglePurchase, purchaseErrorReason };

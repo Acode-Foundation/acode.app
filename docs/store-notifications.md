@@ -2,16 +2,28 @@
 
 The App Store and Google Play tell the server about purchases, refunds and more. Each event is written to the server log with
 its type, product, app or environment, and time, but never the order or the buyer: `App Store event: …` and
-`Google Play event: …`. Nothing else is done with it yet. Google doesn't name the product of a refund. An event that has no
+`Google Play event: …`. Google doesn't name the product of a refund. An event that has no
 name of its own here is logged by the name of its field, such as `pendingRefundReviewNotification`, which is a refund that
 Google wants an answer about within 24 hours.
+
+Purchases on Google Play are also acknowledged, because Google refunds a purchase that nobody acknowledges within three days.
+This needs the service account in `data/key.json` to have the permission **Manage orders and subscriptions** in Play Console.
+Each one that the server acknowledged is logged as `Acknowledged on Google Play: …`, with its product and app. If it doesn't
+work, the answer is `503`, so Google announces the purchase again for a week. The daily job also looks for sales in Google's sales
+report that were missed, and sends an email if one can't be acknowledged. Nothing else is done with the events yet.
+
+Versions of the app up to 1.13.12 acknowledge a purchase too, and show the buyer an error if the server was faster. So the
+webhook answers `425` during the first minute of a purchase, and Google announces it again a little later. These answers are
+expected, about three for each sale, and are listed in the failed requests of the Traffic tab. The event is logged when it is
+done.
 
 | Store | Webhook | Trusted because |
 | --- | --- | --- |
 | App Store | `POST /api/store-notifications/app-store` | Apple signs it |
 | Google Play | `POST /api/store-notifications/google-play` | Google signs a token for our service account and audience |
 
-Both answer `204` when they are done, `401` if the sender can't be trusted and `503` if that can't be checked right now.
+Both answer `204` when they are done, `401` if the sender can't be trusted and `503` if that can't be checked, or a purchase
+can't be acknowledged, right now. `425` is explained above.
 The stores send a notification again after anything but 2xx: Apple five times, over about six and a half days (in its sandbox
 never), and Pub/Sub for as long as the subscription keeps messages.
 
@@ -55,4 +67,4 @@ Purchases of license testers look like paid ones in the log, because Google only
 
 What is set up, in the project `acode-editor-496418`: the topic `play-notifications`, the service account `play-push`, and the
 subscriptions `play-notifications-prod` (`acode.app`) and `play-notifications-dev` (`dev.acode.app`). Both get every
-notification of both apps.
+notification of both apps, so a dev server acknowledges real purchases too, which does no harm.
