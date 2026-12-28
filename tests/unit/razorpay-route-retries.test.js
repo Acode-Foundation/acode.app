@@ -16,6 +16,7 @@ const SAVE = {
   sponsor: 'UPDATE OF status ON sponsor',
 };
 const CANCEL = { ...SAVE, plugin: 'UPDATE OF state ON purchase_order' };
+const CANCELLED = { plugin: 'NEW.state = 1', acode_pro: 'NEW.acode_pro = 0', sponsor: 'NEW.status = 1' };
 const VERIFY = { plugin: 'verify', acode_pro: 'verify-pro', sponsor: 'verify-sponsor' };
 // Sponsors get no email about a refund.
 const REFUND_EMAILS = { plugin: 1, acode_pro: 1, sponsor: 0 };
@@ -236,6 +237,21 @@ describe.each(PAID)('a paid %s order reported by %s', (product, route) => {
     await send(route, product);
     expect(order().status).toBe('refunded');
     expect(owns(product)).toBe(false);
+  });
+
+  it('is cancelled by the order check if that failed after such a refund', async () => {
+    db.exec(`CREATE TRIGGER refund BEFORE ${SAVE[product]} BEGIN UPDATE razorpay_order SET status = 'refunded'; END`);
+    await without(CANCEL[product], CANCELLED[product], () => send(route, product));
+    db.exec('DROP TRIGGER refund');
+    refundAtRazorpay();
+    expect(order().status).toBe('refunded');
+    expect(owns(product)).toBe(true);
+    sendEmail.mockClear();
+    await check();
+    expect(order().status).toBe('refunded');
+    expect(owns(product)).toBe(false);
+    // The webhook that recorded the refund sent the email.
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });
 
