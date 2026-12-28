@@ -202,6 +202,22 @@ describe('a run that fails before it reaches a developer', () => {
     expect(calcEarnings.total).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['completed', async () => {}],
+    [
+      'failed',
+      async () => {
+        throw new Error('Invalid key');
+      },
+    ],
+  ])('only logs a refused email that the scheduled job %s', async (result, signIn) => {
+    setAuth.mockImplementation(signIn);
+    sendEmail.mockRejectedValue(new Error('Refused'));
+    await load('crons/updateEarnings.js')();
+    const refused = ['Email "%s" failed: %s', `Monthly cron job ${result}`, 'unknown error'];
+    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(...refused));
+  });
+
   it('skips developers whose month is saved, and those who had no plugin yet', async () => {
     db.prepare('INSERT INTO user_earnings (user_id, amount, month, year) VALUES (101, 5, 9, 2026)').run();
     db.prepare("UPDATE plugin SET created_at = '2026-11-01 00:00:00' WHERE user_id = 103").run();

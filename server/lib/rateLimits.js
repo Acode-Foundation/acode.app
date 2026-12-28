@@ -123,6 +123,8 @@ module.exports = {
   apiKeyCreateLimiter: limiter(10, 10),
   // Each upload is unzipped and run through the plugin scanner.
   pluginUploadLimiter: limiter(10, 15),
+  // Each review or reply emails the plugin author or the reviewer, also when it only changes.
+  reviewLimiter: [limiter(30, 15), limiter(150, 24 * 60)],
   // Admin moderation and deletion touch plugin files on disk.
   pluginAdminLimiter: limiter(120, 15),
   pluginTransferLimiter: limiter(10, 15),

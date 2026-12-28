@@ -122,4 +122,16 @@ describe('the daily job', () => {
     await daily();
     expect(subjects()[0][0]).toBe('Daily cron job completed');
   });
+
+  it.each([
+    ['completed', 1],
+    ['failed', 100],
+  ])('only logs a refused email that it %s', async (result, hoursAgo) => {
+    reports['sales 2027-1'] = [sale('good', hoursAgo)];
+    sendEmail.mockRejectedValue(new Error('Refused'));
+    await daily();
+    const refused = ['Email "%s" failed: %s', `Daily cron job ${result}`, 'unknown error'];
+    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(...refused));
+    expect(sendEmail).toHaveBeenCalledOnce();
+  });
 });

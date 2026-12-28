@@ -4,6 +4,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 import Database from 'better-sqlite3';
 import { Router } from 'express';
+import moment from 'moment';
+import loadNotifyByEmail from './fixtures/loadNotifyByEmail';
 
 let reviews;
 let recalculate;
@@ -222,4 +224,31 @@ it('answers 404 for a payment method that does not exist', async () => {
   expect(res.send).toHaveBeenCalledWith({ error: 'Payment method not found' });
   await handle({ params: { id: '1' } }, res);
   expect(res.send).toHaveBeenLastCalledWith({ id: 1 });
+});
+
+it('only logs a refused email about a sent payment', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const source = fs.readFileSync(new URL('../../server/apis/admin.js', import.meta.url), 'utf8');
+  const dependencies = Object.fromEntries([...source.matchAll(/require\('([^']+)'\)/g)].map(([, name]) => [name, {}]));
+  const payment = { id: 5, user_id: 7 };
+  Object.assign(dependencies, {
+    'node:path': path,
+    express: { Router },
+    moment,
+    '../lib/adminInsights': { createInsights: () => ({}) },
+    '../lib/adminSync': { createSyncInsights: () => ({}) },
+    '../lib/settingsDocument': { LIMITS: {} },
+    '../entities/payment': { STATUS_PAID: 2, statusInt: () => 2, update: async () => {}, get: async () => [payment] },
+    '../entities/user': { get: async () => [{ name: 'Dev', email: 'dev@example.com' }] },
+    '../lib/notifyByEmail': loadNotifyByEmail(vi.fn().mockRejectedValue(Object.assign(new Error('Refused'), { code: 'EENVELOPE' }))),
+  });
+  const module = { exports: {} };
+  vm.runInNewContext(source, { __dirname: '/', module, require: (name) => dependencies[name], console });
+  const res = { send: vi.fn() };
+  await module.exports.stack
+    .find((layer) => layer.route?.path === '/payment' && layer.route.methods.patch)
+    .route.stack[0].handle({ body: { id: 5, status: 'paid' } }, res);
+  await vi.waitFor(() => expect(log.mock.calls).toEqual([['Email "%s" failed: %s', 'Payment Sent', 'EENVELOPE']]));
+  expect(res.send).toHaveBeenCalledExactlyOnceWith(payment);
+  log.mockRestore();
 });

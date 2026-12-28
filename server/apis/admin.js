@@ -17,6 +17,7 @@ const PluginScan = require('../entities/pluginScan');
 const DeveloperStatus = require('../entities/developerStatus');
 const downloadSalesReportCsv = require('../lib/downloadSalesCsv');
 const sendEmail = require('../lib/sendEmail');
+const notifyByEmail = require('../lib/notifyByEmail');
 const { validateModeRegex } = require('../lib/modeRegex');
 const { createDashboardAnalytics } = require('../lib/adminDashboardContract');
 const { getAdminExchangeRateResponse } = require('../lib/adminExchangeRate');
@@ -421,7 +422,7 @@ router.patch('/payment', async (req, res) => {
   const lastMonth = moment().subtract(1, 'month').format('MM-YYYY');
   const message = `Your payment for ${lastMonth} has been sent.`;
 
-  sendEmail(user.email, user.name, 'Payment Sent', message);
+  notifyByEmail(user.email, user.name, 'Payment Sent', message);
 });
 
 router.delete('/user/:id', async (req, res) => {

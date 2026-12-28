@@ -4,7 +4,8 @@ const { canDeleteReview } = require('../lib/pluginReview');
 const Comment = require('../entities/comment');
 const Plugin = require('../entities/plugin');
 const user = require('../entities/user');
-const sendEmail = require('../lib/sendEmail');
+const notifyByEmail = require('../lib/notifyByEmail');
+const { reviewLimiter } = require('../lib/rateLimits');
 
 const router = Router();
 
@@ -51,7 +52,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', reviewLimiter, async (req, res) => {
   try {
     const loggedInUser = await getLoggedInUser(req);
     // message to be sent as notification to plugin author
@@ -137,7 +138,7 @@ router.post('/', async (req, res) => {
         await Comment.update(updates, [Comment.ID, alreadyVoted.id]);
         res.send({ message: 'Comment updated', id: alreadyVoted.id, comment, vote });
 
-        sendEmail(plugin.author_email, plugin.author, `Review update for your Acode plugin - ${plugin.name}.`, getNotificationMessage());
+        notifyByEmail(plugin.author_email, plugin.author, `Review update for your Acode plugin - ${plugin.name}.`, getNotificationMessage());
 
         return;
       }
@@ -159,7 +160,7 @@ router.post('/', async (req, res) => {
     res.send({ message: 'Comment added', id: row.id, comment, vote });
     voteMessage = vote !== Comment.VOTE_NULL ? `${loggedInUser.name} voted ${Comment.getVoteString(vote)}` : '';
     commentMessage = comment ? `${loggedInUser.name} commented: ${comment}` : '';
-    sendEmail(plugin.author_email, plugin.author, `New review for your Acode plugin - ${plugin.name}.`, getNotificationMessage());
+    notifyByEmail(plugin.author_email, plugin.author, `New review for your Acode plugin - ${plugin.name}.`, getNotificationMessage());
   } catch (error) {
     res.status(500).send({ error: error.message });
   }
@@ -210,7 +211,7 @@ router.patch('/toggle-flag/:id', async (req, res) => {
   }
 });
 
-router.post('/:commentId/reply', async (req, res) => {
+router.post('/:commentId/reply', reviewLimiter, async (req, res) => {
   try {
     const { commentId } = req.params;
     const { reply } = req.body;
@@ -246,7 +247,7 @@ router.post('/:commentId/reply', async (req, res) => {
 
     try {
       const [commenter] = await user.get([user.NAME, user.EMAIL], [user.ID, comment.user_id]);
-      sendEmail(commenter.email, commenter.name, `Reply to your comment on Acode plugin - ${plugin.name}.`, `<p>${reply}</p>`);
+      notifyByEmail(commenter.email, commenter.name, `Reply to your comment on Acode plugin - ${plugin.name}.`, `<p>${reply}</p>`);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error(error);
