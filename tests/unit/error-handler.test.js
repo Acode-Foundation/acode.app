@@ -2,6 +2,7 @@ import path from 'node:path';
 import express from 'express';
 
 const errorHandler = require('../../server/lib/errorHandler');
+const { sendPublicAsset } = require('../../server/lib/publicAssets');
 
 let server;
 let logged;
@@ -16,9 +17,9 @@ beforeEach(async () => {
     throw Object.assign(new Error('Invalid credentials of the service account'), { status: 401 });
   });
   app.get('/decode', () => decodeURIComponent('%c0'));
-  app.get('/missing-file', (_req, res) => res.sendFile('missing.txt', { root: __dirname }));
-  // Found or not: Express refuses to send a full path with a folder that starts with a dot.
-  app.get('/hidden-file', (_req, res) => res.sendFile(path.join(__dirname, '.hidden', 'main.js')));
+  app.get('/missing-file', (req, res, next) => sendPublicAsset(req, res, path.join(__dirname, 'missing.js'), next));
+  // Found or not: Express refuses to send a file below a folder that starts with a dot.
+  app.get('/hidden-file', (req, res, next) => sendPublicAsset(req, res, path.join(__dirname, '.hidden', 'main.js'), next));
   app.get('/upload', () => {
     throw new Error('Unexpected end of form');
   });
