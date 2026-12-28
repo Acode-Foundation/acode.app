@@ -2,12 +2,13 @@ const Plugin = require('../entities/plugin');
 const User = require('../entities/user');
 const RazorpayOrder = require('../entities/razorpayOrder');
 const sendEmail = require('./sendEmail');
+const escapeHtml = require('./escapeHtml');
 
 const PRO_REFUND_MESSAGE =
   'Your <strong>Acode Pro</strong> refund has been initiated and should reflect in your account within 5-7 business days.<br><br>We\'re sad to see you go, and we\'d honestly love to know what made you change your mind. Was it something we could do better? A missing feature? Or just not the right time?<br><br>If you have a moment, please drop us a note at <a href="https://acode.app/contact">acode.app/contact</a> \u2014 your feedback genuinely helps us improve Acode for everyone.<br><br>The door is always open if you ever want to come back.';
 
 function pluginRefundMessage(pluginName) {
-  return `Your refund for <strong>${pluginName}</strong> has been initiated and should reflect in your account within 5-7 business days.<br><br>We'd honestly love to know what made you change your mind. Was it something we could do better? A missing feature? Or just not the right fit?<br><br>If you have a moment, please drop us a note at <a href="https://acode.app/contact">acode.app/contact</a> \u2014 your feedback genuinely helps us improve Acode for everyone.<br><br>The door is always open if you ever want to come back.`;
+  return `Your refund for <strong>${escapeHtml(pluginName)}</strong> has been initiated and should reflect in your account within 5-7 business days.<br><br>We'd honestly love to know what made you change your mind. Was it something we could do better? A missing feature? Or just not the right fit?<br><br>If you have a moment, please drop us a note at <a href="https://acode.app/contact">acode.app/contact</a> \u2014 your feedback genuinely helps us improve Acode for everyone.<br><br>The door is always open if you ever want to come back.`;
 }
 
 /**

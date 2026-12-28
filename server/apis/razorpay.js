@@ -11,6 +11,7 @@ const AppConfig = require('../entities/appConfig');
 const Sponsor = require('../entities/sponsor');
 const { getLoggedInUser, getWebLoggedInUser, parseDbTime, detectUserCurrency, formatAmount } = require('../lib/helpers');
 const sendEmail = require('../lib/sendEmail');
+const escapeHtml = require('../lib/escapeHtml');
 const { REFUND_WINDOW_MS } = require('../../constants.mjs');
 const getRazorpay = require('../lib/razorpay');
 const { CURRENCIES, getAllCurrencies, getSubunitDigits } = require('../lib/currencyMap');
@@ -864,7 +865,7 @@ router.post('/webhook', async (req, res) => {
             failedUser.email,
             failedUser.name,
             'Your payment was not completed',
-            `Your payment for <strong>${itemName}</strong> could not be completed. No charges were made. You can try again anytime from the ${isSponsor ? '<a href="https://acode.app/become-sponsor">sponsorship page</a>' : '<a href="https://acode.app/orders">Orders page</a>'}.<br><br>If you need help, reach out at <a href="https://acode.app/contact">acode.app/contact</a>.`,
+            `Your payment for <strong>${escapeHtml(itemName)}</strong> could not be completed. No charges were made. You can try again anytime from the ${isSponsor ? '<a href="https://acode.app/become-sponsor">sponsorship page</a>' : '<a href="https://acode.app/orders">Orders page</a>'}.<br><br>If you need help, reach out at <a href="https://acode.app/contact">acode.app/contact</a>.`,
           ).catch((err) => console.error('Failed to send payment failure email:', err));
         }
         break;

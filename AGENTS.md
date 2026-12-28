@@ -245,7 +245,7 @@ PORT, HOST, NODE_ENV, SALT, admin credentials, email SMTP, Razorpay keys (PG_KEY
 - **Dialogs** (`client/components/dialogs`): `alert`, `confirm` (returns a Promise<boolean>), `prompt`, `select` (returns the chosen option or null). Don't use `window.alert/confirm`.
 - **Forms posting to the API → `AjaxForm`** (`client/components/ajaxForm`).
 - API handlers: one Express Router per resource file in server/apis/
-- Emails: the message of `sendEmail` is HTML (only the name in the greeting is escaped), so pass user text such as names, comments and reasons through `escapeHtml` of `server/apis/plugin.js`
+- Emails: the message of `sendEmail` is HTML (only the name in the greeting is escaped), so pass user text such as names, plugin names, comments and reasons through `server/lib/escapeHtml.js`
 - Database: one Entity class per table in server/entities/
 
 **NOTE**: Update AGENTS.md with your changes to keep it up to date.
