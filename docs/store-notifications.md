@@ -10,7 +10,12 @@ Purchases on Google Play are also acknowledged, because Google refunds a purchas
 This needs the service account in `data/key.json` to have the permission **Manage orders and subscriptions** in Play Console.
 Each one that the server acknowledged is logged as `Acknowledged on Google Play: …`, with its product and app. If it doesn't
 work, the answer is `503`, so Google announces the purchase again for a week. The daily job also looks for sales in Google's sales
-report that were missed, and sends an email if one can't be acknowledged. Nothing else is done with the events yet.
+report that were missed, and sends an email if one can't be acknowledged.
+
+A refund takes the purchase from the Acode account that it is linked to (`server/lib/refundPurchase.js`). Pro stays if the
+account has another purchase of it, and the person gets an email if it doesn't. A plugin from Google Play is only taken away if Google
+says that the purchase is cancelled, because a refund in Play Console can let the person keep it. Partial refunds change nothing. The daily
+job also looks at all refunds of the last 30 days on Google Play, and at the linked orders of the paid app, whose refunds Google doesn't seem to report. If a refund can't be handled, the answer is `503`.
 
 Versions of the app up to 1.13.12 acknowledge a purchase too, and show the buyer an error if the server was faster. So the
 webhook answers `425` during the first minute of a purchase, and Google announces it again a little later. These answers are
@@ -23,7 +28,7 @@ done.
 | Google Play | `POST /api/store-notifications/google-play` | Google signs a token for our service account and audience |
 
 Both answer `204` when they are done, `401` if the sender can't be trusted and `503` if that can't be checked, or a purchase
-can't be acknowledged, right now. `425` is explained above.
+can't be acknowledged or a refund handled, right now. `425` is explained above.
 The stores send a notification again after anything but 2xx: Apple five times, over about six and a half days (in its sandbox
 never), and Pub/Sub for as long as the subscription keeps messages.
 

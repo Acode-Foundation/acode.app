@@ -51,8 +51,10 @@ export default async function LinkPro() {
   );
 
   function render() {
-    if (user.acode_pro) content.replaceChildren(<Notice tone='good' text={`Acode Pro is on your account, ${user.email}.`} />);
-    else if (request?.status === 'pending') content.replaceChildren(<Waiting />);
+    const waiting = request?.status === 'pending' ? [<Waiting />] : [];
+    // The app can have linked another purchase meanwhile.
+    if (user.acode_pro) content.replaceChildren(<Notice tone='good' text={`Acode Pro is on your account, ${user.email}.`} />, ...waiting);
+    else if (waiting.length) content.replaceChildren(...waiting);
     else content.replaceChildren(...(request ? [<Refused />] : []), <RequestForm />);
   }
 
@@ -60,7 +62,7 @@ export default async function LinkPro() {
     const withdrawButton = <Button label='Withdraw request' onclick={() => withdraw(withdrawButton)} />;
     return (
       <div className='link-pro-waiting'>
-        <Notice tone='info' text={`Your request is waiting for a review. We’ll email ${user.email} when it’s done.`} />
+        <Notice tone='info' text={`Your request is waiting for a review. We’ll email ${user.email} after the review.`} />
         <Facts
           items={[
             { name: 'Bought on', value: STORES[request.store].label },
@@ -145,7 +147,7 @@ export default async function LinkPro() {
         />
         <small className='hint'>
           A screenshot or PDF of the receipt that shows the order ID and the date, up to {MAX_RECEIPT_MB} MB. You can cover your address and card.
-          Only our admins see it, and it’s deleted 30 days after the review.
+          Only our admins see it, and it’s deleted at most 30 days after the review.
         </small>
 
         <p className='error' role='alert'>

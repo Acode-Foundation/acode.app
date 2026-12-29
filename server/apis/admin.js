@@ -655,7 +655,14 @@ router.get('/pro-links', (req, res) => {
   res.set('Cache-Control', 'no-store');
   const { status = ProLinkRequest.STATUS_PENDING } = req.query;
   if (!ProLinkRequest.STATUSES.includes(status)) return res.status(400).json({ error: 'Unknown status' });
-  res.json({ requests: ProLinkRequest.list(status), pending: ProLinkRequest.countPending() });
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const limit = 20;
+  res.json({
+    requests: ProLinkRequest.list(status, { search, page, limit }),
+    pages: Math.ceil(ProLinkRequest.count(status, search) / limit),
+    pending: ProLinkRequest.countPending(),
+  });
 });
 
 router.get('/pro-links/:id/receipt', (req, res) => {
@@ -680,7 +687,9 @@ router.put('/pro-links/:id', async (req, res, next) => {
         return res.status(400).json({ error: `The reason can have up to ${ProLinkRequest.REASON_MAX_LENGTH} characters` });
       }
       const decide = status === ProLinkRequest.STATUS_REMOVED ? 'remove' : 'reject';
-      notifyRequester(ProLinkRequest[decide](id, reason, req.adminUser.id), status, reason);
+      const request = ProLinkRequest[decide](id, reason, req.adminUser.id);
+      // The email says that Pro is gone, but the account can have another purchase.
+      if (request.lostPro !== false) notifyRequester(request, status, reason);
     } else {
       return res.status(400).json({ error: 'Unknown status' });
     }

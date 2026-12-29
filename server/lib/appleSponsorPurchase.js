@@ -92,7 +92,7 @@ function tokenEnvironment(token) {
   return Environment.PRODUCTION;
 }
 
-/** Without `online`, a certificate that Apple has revoked is accepted, so nothing may be trusted because of that. */
+/** Without `online`, a certificate that Apple has revoked is accepted, so nothing may be trusted because of that alone. */
 function verifier(environment, online = true) {
   const key = `${environment} ${online}`;
   if (!verifiers.has(key)) verifiers.set(key, new SignedDataVerifier(roots, online, environment, bundleId, 6815644799));

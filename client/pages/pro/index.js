@@ -156,7 +156,10 @@ export default async function Pro({ redirect }) {
   }
 
   async function handleRefund() {
-    const confirmed = await confirm('Refund Acode Pro', 'Are you sure you want to refund? You will lose all Pro features.');
+    const confirmed = await confirm(
+      'Refund Acode Pro',
+      'Are you sure you want to refund? You will lose Pro, unless your account has another purchase of it.',
+    );
     if (!confirmed) return;
 
     showLoading();

@@ -266,4 +266,34 @@ it('deletes receipts 30 days after the decision and keeps the order id', async (
   // Still waiting, so it is needed.
   expect((await call('admin', `/admin/pro-links/${bob.id}/receipt`)).status).toBe(200);
   expect(ProLinkRequest.list('approved')).toMatchObject([{ order_id: APPLE.orderId, receipt_type: null }]);
+
+  // Otherwise the 30 days would start again.
+  await decide(bob.id, { status: 'approved' });
+  await decide(bob.id, { status: 'removed', reason: 'Refunded' });
+  expect((await call('admin', `/admin/pro-links/${bob.id}/receipt`)).status).toBe(404);
+});
+
+it('finds every request for admins, in pages and by email, name or order id', async () => {
+  const add = db.prepare(`INSERT INTO pro_link_request (user_id, store, order_id, purchase_id, purchased_at, status, decided_at)
+    VALUES (?, 'google_play', ?, ?, '2026-01-02', 'approved', current_timestamp)`);
+  for (let i = 0; i < 25; i += 1) add.run(i ? 51 : 50, `GPA.${100 + i}`, `GPA.${100 + i}`);
+  const find = async (query) => (await call('admin', `/admin/pro-links?status=approved&${query}`)).data;
+  const first = await find('');
+  expect([first.pages, first.requests.length, (await find('page=2')).requests.length]).toEqual([2, 20, 5]);
+  for (const search of ['ANN@example', 'ann', 'gpa.100']) {
+    expect(await find(`search=${search}`)).toMatchObject({ pages: 1, requests: [{ order_id: 'GPA.100' }] });
+  }
+  expect(await find('search=%25')).toMatchObject({ pages: 0, requests: [] });
+});
+
+it('keeps the address out of the log if an email is refused', async () => {
+  const { notifyRequester } = load('lib/proLink.js');
+  const print = vi.spyOn(console, 'error').mockImplementation(() => {});
+  sendEmail.mockRejectedValue(
+    Object.assign(new Error('550 <ann@example.com>'), { code: 'EENVELOPE', responseCode: 550, rejected: ['ann@example.com'] }),
+  );
+  notifyRequester({ user_name: 'Ann', user_email: 'ann@example.com', store: 'app_store', order_id: 'X' }, 'removed', 'Refunded');
+  await vi.waitFor(() => expect(print).toHaveBeenCalled());
+  expect(print.mock.calls).toEqual([['Failed to email about a Pro link request:', 'EENVELOPE 550']]);
+  print.mockRestore();
 });

@@ -9,6 +9,7 @@ const Entity = require('./entity');
 require('./apiKey');
 require('./userSettings');
 require('./proLinkRequest');
+require('./purchaseOrder');
 
 config({ path: path.resolve(__dirname, '../../.env') });
 
@@ -108,6 +109,29 @@ class User extends Entity {
     return guest.id;
   }
 
+  /**
+   * Removes Pro that was paid for on the website, after a refund. It stays if Pro from a store is linked to the account.
+   * @param {string} paymentId
+   */
+  removeWebsitePro(paymentId) {
+    db.prepare(
+      `UPDATE user
+       SET acode_pro = EXISTS (SELECT 1 FROM pro_link_request WHERE user_id = user.id AND status = 'approved'),
+           pro_purchase_token = NULL,
+           pro_purchased_at = NULL
+       WHERE pro_purchase_token = ?`,
+    ).run(paymentId);
+  }
+
+  /**
+   * Lets plugins that a deleted account bought on Google Play be linked to another one. The order itself stays, because the
+   * developer earned from it.
+   * @param {number} userId
+   */
+  releasePlugins(userId) {
+    db.prepare("UPDATE purchase_order SET user_id = NULL WHERE user_id = ? AND COALESCE(provider, 'google_play') = 'google_play'").run(userId);
+  }
+
   async delete(where) {
     const [column, id, comparison = '='] = Array.isArray(where) ? where : [];
     const isExactIdCondition = column === this.ID && id != null && !Array.isArray(id) && comparison === '=' && where.length <= 3;
@@ -140,6 +164,7 @@ class User extends Entity {
       db.prepare('DELETE FROM user_settings WHERE user_id = ?').run(row.id);
       // With this, a store purchase of Pro can be linked to another account.
       db.prepare('DELETE FROM pro_link_request WHERE user_id = ?').run(row.id);
+      this.releasePlugins(row.id);
       db.prepare('DELETE FROM otp WHERE email = ? OR email LIKE ? OR email LIKE ?').run(
         row.email,
         `account-delete:${row.id}:%`,

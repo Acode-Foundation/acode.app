@@ -93,7 +93,7 @@ export default async function Admin({ queries = {} }) {
     },
     {
       ...ADMIN_TABS.proLinks,
-      description: 'Pro from the App Store or Google Play, to add to an account',
+      description: 'Store purchases to add to an account',
       content: () => <ProLinks signal={signal} onCount={(count) => attention.count('proLinks', count)} />,
     },
     {

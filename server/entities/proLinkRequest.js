@@ -1,9 +1,13 @@
 const Entity = require('./entity');
+const { STORES } = require('../../shared/proLink');
 const db = require('../lib/db');
 
-// Requests to add Pro that was bought in a store to an account. The store has confirmed the order before a request is saved
-// (lib/proStoreOrder.js). Its purchase belongs to the first account that asks, which the second index enforces, until that
-// request is rejected, removed or withdrawn or the account is deleted.
+// Pro that was bought in a store and the account it belongs to. The app links it with the token of the purchase, which counts
+// as approved at once (`decided_by` stays empty). On the website people ask with the order id, and an admin decides. The store
+// has confirmed the order in both cases (lib/proStoreOrder.js). A purchase belongs to the first account that asks, which the
+// second index enforces, until that request is rejected, removed or withdrawn or the account is deleted. An account can have
+// several purchases, and keeps Pro as long as one of them is left.
+// `package_name` is the app on Google Play, because a refund of the paid app has to be looked up (lib/refundPurchase.js).
 // The receipt comes last, so that reading a request doesn't load it. It is deleted some time after the decision.
 const table = `CREATE TABLE IF NOT EXISTS pro_link_request (
   id INTEGER PRIMARY KEY,
@@ -12,6 +16,7 @@ const table = `CREATE TABLE IF NOT EXISTS pro_link_request (
   order_id TEXT NOT NULL,
   purchase_id TEXT NOT NULL,
   purchased_at TEXT NOT NULL,
+  package_name TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'removed')),
   reason TEXT,
   created_at TIMESTAMP DEFAULT (current_timestamp),
@@ -24,6 +29,9 @@ const table = `CREATE TABLE IF NOT EXISTS pro_link_request (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pro_link_request_pending ON pro_link_request (user_id) WHERE status = 'pending';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pro_link_request_purchase ON pro_link_request (store, purchase_id) WHERE status IN ('pending', 'approved');
 CREATE INDEX IF NOT EXISTS idx_pro_link_request_status ON pro_link_request (status, id)`;
+
+/** An empty search matches everything. */
+const MATCHES = "instr(lower(u.name || ' ' || u.email || ' ' || r.order_id), lower(?))";
 
 /** @typedef {'pending' | 'approved' | 'rejected' | 'removed'} Status `removed` was approved before */
 
@@ -50,10 +58,13 @@ class ProLinkRequest extends Entity {
     super(table);
   }
 
-  /** The newest request of an account, without its receipt. */
+  /** The request of an account that waits, or the one that was decided last, without its receipt. The app adds newer rows. */
   latestOf(userId) {
     return db
-      .prepare('SELECT id, store, order_id, status, reason, created_at, decided_at FROM pro_link_request WHERE user_id = ? ORDER BY id DESC LIMIT 1')
+      .prepare(
+        `SELECT id, store, order_id, status, reason, created_at, decided_at FROM pro_link_request
+         WHERE user_id = ? ORDER BY decided_at DESC NULLS FIRST, id DESC LIMIT 1`,
+      )
       .get(userId);
   }
 
@@ -87,15 +98,17 @@ class ProLinkRequest extends Entity {
    * @param {string} request.orderId
    * @param {string} request.purchaseId
    * @param {string} request.purchasedAt
+   * @param {string} [request.packageName]
    * @param {{ type: string, content: Buffer }} request.receipt
    */
-  add({ userId, store, orderId, purchaseId, purchasedAt, receipt }) {
+  add({ userId, store, orderId, purchaseId, purchasedAt, packageName = null, receipt }) {
     const add = db.transaction(() => {
       // Again, because both can have changed while the store was asked.
       this.check({ userId, store, orderId, purchaseId });
       db.prepare(
-        'INSERT INTO pro_link_request (user_id, store, order_id, purchase_id, purchased_at, receipt_type, receipt) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      ).run(userId, store, orderId, purchaseId, purchasedAt, receipt.type, receipt.content);
+        `INSERT INTO pro_link_request (user_id, store, order_id, purchase_id, purchased_at, package_name, receipt_type, receipt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(userId, store, orderId, purchaseId, purchasedAt, packageName, receipt.type, receipt.content);
     });
     add.immediate();
   }
@@ -112,17 +125,37 @@ class ProLinkRequest extends Entity {
   /**
    * For the admin panel: those that wait longest first, and the latest decisions first.
    * @param {Status} status
+   * @param {object} [options]
+   * @param {string} [options.search] a part of the name, the email or the order id
    */
-  list(status, limit = 100) {
+  list(status, { search = '', page = 1, limit = 100 } = {}) {
     const order = status === this.STATUS_PENDING ? 'r.id' : 'r.decided_at DESC, r.id DESC';
     return db
       .prepare(
         `SELECT r.id, r.user_id, r.store, r.order_id, r.purchased_at, r.status, r.reason, r.created_at, r.decided_at, r.receipt_type,
-           u.name AS user_name, u.email AS user_email, a.name AS decided_by_name
+           u.name AS user_name, u.email AS user_email, a.name AS decided_by_name,
+           (SELECT COUNT(*) FROM pro_link_request o WHERE o.user_id = r.user_id AND o.status = 'approved')
+             + (COALESCE(u.pro_purchase_token, u.pro_purchased_at) IS NOT NULL) AS pro_purchases
          FROM pro_link_request r JOIN user u ON u.id = r.user_id LEFT JOIN user a ON a.id = r.decided_by
-         WHERE r.status = ? ORDER BY ${order} LIMIT ?`,
+         WHERE r.status = ? AND ${MATCHES} ORDER BY ${order} LIMIT ? OFFSET ?`,
       )
-      .all(status, limit);
+      .all(status, search, limit, (page - 1) * limit);
+  }
+
+  /** How many `list` finds on all pages. */
+  count(status, search = '') {
+    return db
+      .prepare(`SELECT COUNT(*) FROM pro_link_request r JOIN user u ON u.id = r.user_id WHERE r.status = ? AND ${MATCHES}`)
+      .pluck()
+      .get(status, search);
+  }
+
+  /** The linked orders of an app on Google Play. */
+  approvedOrders(packageName) {
+    return db
+      .prepare("SELECT purchase_id FROM pro_link_request WHERE store = 'google_play' AND package_name = ? AND status = ?")
+      .pluck()
+      .all(packageName, this.STATUS_APPROVED);
   }
 
   /** @returns {{ type: string, content: Buffer } | undefined} */
@@ -136,14 +169,13 @@ class ProLinkRequest extends Entity {
   }
 
   /**
-   * Adds Pro to the account. It gets no payment id and no purchase date, because these are for payments on the website:
+   * Adds Pro to the account, or one more purchase of it. The account gets no payment id and no purchase date, because these are for payments on the website:
    * they would offer a refund there and list the order as one of Razorpay.
    */
   approve(id, adminId) {
     const approve = db.transaction(() => {
       const request = this.#find(id, [this.STATUS_PENDING]);
-      const { changes } = db.prepare('UPDATE user SET acode_pro = 1 WHERE id = ? AND COALESCE(acode_pro, 0) = 0').run(request.user_id);
-      if (!changes) throw new ProLinkError(409, 'This account already has Pro, so it doesn’t need this order. Reject the request instead.');
+      this.#addPro(request.user_id);
       this.#decide(id, this.STATUS_APPROVED, null, adminId);
       return request;
     });
@@ -159,15 +191,75 @@ class ProLinkRequest extends Entity {
     return reject.immediate();
   }
 
-  /** Takes Pro away again, such as after a refund in the store, unless it was paid for on the website meanwhile. */
+  /**
+   * Links a purchase that the app proved to have, without a review.
+   * @param {object} purchase
+   * @param {number} purchase.userId
+   * @param {string} purchase.store
+   * @param {string} purchase.purchaseId
+   * @param {string} purchase.purchasedAt
+   * @param {string} [purchase.packageName]
+   * @returns {'linked' | 'taken' | 'reserved' | 'removed'} `taken` if another account has it, `reserved` if another one asked
+   * for it and waits, `removed` if an admin took it from this one
+   */
+  link({ userId, store, purchaseId, purchasedAt, packageName = null }) {
+    const link = db.transaction(() => {
+      // It can have been deleted while the store was asked.
+      const role = db.prepare('SELECT role FROM user WHERE id = ?').pluck().get(userId);
+      if (!role || role === 'deleted') throw new ProLinkError(401, 'Please sign in again.');
+      const current = db
+        .prepare('SELECT id, user_id, status FROM pro_link_request WHERE store = ? AND purchase_id = ? AND status IN (?, ?)')
+        .get(store, purchaseId, this.STATUS_PENDING, this.STATUS_APPROVED);
+      if (current && current.user_id !== userId) return current.status === this.STATUS_PENDING ? 'reserved' : 'taken';
+      if (!current) {
+        // Otherwise the app would undo the decision the next time it starts.
+        const removed = db
+          .prepare('SELECT 1 FROM pro_link_request WHERE user_id = ? AND store = ? AND purchase_id = ? AND status = ? AND decided_by IS NOT NULL')
+          .get(userId, store, purchaseId, this.STATUS_REMOVED);
+        if (removed) return 'removed';
+        db.prepare(
+          `INSERT INTO pro_link_request (user_id, store, order_id, purchase_id, purchased_at, package_name, status, decided_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, current_timestamp)`,
+        ).run(userId, store, purchaseId, purchaseId, purchasedAt, packageName, this.STATUS_APPROVED);
+      } else if (current.status === this.STATUS_PENDING) {
+        this.#decide(current.id, this.STATUS_APPROVED, null, null);
+      }
+      this.#addPro(userId);
+      return 'linked';
+    });
+    return link.immediate();
+  }
+
+  /**
+   * Takes a purchase from an account again. Pro stays if the account has another one, or paid for it on the website, which older
+   * payments only show by their date. The receipt goes too, because `deleteOldReceipts` would count from now.
+   */
   remove(id, reason, adminId) {
     const remove = db.transaction(() => {
       const request = this.#find(id, [this.STATUS_APPROVED]);
-      db.prepare('UPDATE user SET acode_pro = 0 WHERE id = ? AND pro_purchase_token IS NULL').run(request.user_id);
       this.#decide(id, this.STATUS_REMOVED, reason, adminId);
-      return request;
+      db.prepare('UPDATE pro_link_request SET receipt = NULL, receipt_type = NULL WHERE id = ?').run(id);
+      const { changes } = db
+        .prepare(
+          `UPDATE user SET acode_pro = 0 WHERE id = ? AND acode_pro = 1 AND pro_purchase_token IS NULL AND pro_purchased_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM pro_link_request WHERE user_id = user.id AND status = ?)`,
+        )
+        .run(request.user_id, this.STATUS_APPROVED);
+      return { ...request, lostPro: changes > 0 };
     });
     return remove.immediate();
+  }
+
+  /**
+   * Removes a purchase that the store refunded. One that still waits stays, because approving it asks the store again.
+   * @returns {object | undefined} what `remove` returns, or nothing if the purchase isn't linked
+   */
+  refund(store, purchaseId) {
+    const linked = db
+      .prepare('SELECT id FROM pro_link_request WHERE store = ? AND purchase_id = ? AND status = ?')
+      .pluck()
+      .get(store, purchaseId, this.STATUS_APPROVED);
+    return linked && this.remove(linked, `${STORES[store].label} refunded this purchase.`, null);
   }
 
   /** The order id stays, because it shows which orders are used. */
@@ -178,6 +270,10 @@ class ProLinkRequest extends Entity {
          WHERE receipt IS NOT NULL AND status <> ? AND decided_at <= datetime('now', ?)`,
       )
       .run(this.STATUS_PENDING, this.RECEIPT_KEPT_FOR).changes;
+  }
+
+  #addPro(userId) {
+    db.prepare('UPDATE user SET acode_pro = 1 WHERE id = ? AND acode_pro IS NOT 1').run(userId);
   }
 
   #find(id, statuses) {

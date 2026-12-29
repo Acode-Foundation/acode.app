@@ -112,17 +112,7 @@ async function syncRefundsOnPaidOrders() {
             [Order.TOKEN, order.razorpay_payment_id],
           );
 
-          await User.update(
-            [
-              [User.ACODE_PRO, 0],
-              [User.PRO_PURCHASE_TOKEN, null],
-              [User.PRO_PURCHASED_AT, null],
-            ],
-            [
-              [User.PRO_PURCHASE_TOKEN, order.razorpay_payment_id],
-              [User.ACODE_PRO, 1],
-            ],
-          );
+          User.removeWebsitePro(order.razorpay_payment_id);
         }
 
         notifyRefund(order.razorpay_payment_id).catch((err) => console.error('Failed to send refund email via cron:', err));

@@ -38,6 +38,9 @@ function load(file, dependencies) {
     document,
     fetch,
     FormData,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
     AbortController,
     console,
     require(name) {
@@ -67,6 +70,7 @@ const LinkPro = load('client/pages/linkPro/index.js', {
 const ProLinks = load('client/pages/admin/proLinks.js', {
   ...common,
   ...dialogs,
+  'components/input': Input,
   'components/refreshButton': ({ onRefresh }) => ({ button: document.createElement('button'), run: onRefresh }),
   'components/ui/empty': empty,
   'components/ui/segments': Segments,
@@ -135,6 +139,8 @@ it('shows why a request was rejected above the form, and no form once the accoun
   expect(removed.querySelector('.notice').textContent).toBe(`Order ${request.orderId} is no longer linked to your account. Refunded`);
   user.acode_pro = 1;
   expect((await openPage({ ...request, status: 'approved' })).querySelector('form')).toBeNull();
+  // The app linked another purchase meanwhile.
+  expect(buttonNamed(await openPage({ ...request, status: 'pending' }), 'Withdraw request')).toBeDefined();
 });
 
 describe('admin tab', () => {
@@ -187,10 +193,20 @@ describe('admin tab', () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ status: 'removed', reason: 'Refunded' });
   });
 
+  it('searches from the first page on', async () => {
+    const root = await openTab('pending');
+    answer({ requests: [], pages: 0, pending: 3 });
+    const input = root.querySelector('input[type=search]');
+    input.value = ' ann@example.com ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.waitFor(() => expect(root.textContent).toContain('Nothing found'));
+    expect(fetch.mock.lastCall[0]).toBe('/api/admin/pro-links?status=pending&search=ann%40example.com&page=1');
+  });
+
   it('never shows an outdated list after an error', async () => {
     const root = await openTab('pending');
     answer({ error: 'Unavailable' }, false);
-    buttonNamed(root, 'Approved').click();
+    buttonNamed(root, 'Linked').click();
     await vi.waitFor(() => expect(root.querySelector('.notice').textContent).toBe('Unavailable'));
     expect(root.querySelector('.panel')).toBeNull();
   });

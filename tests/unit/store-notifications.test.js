@@ -23,6 +23,8 @@ let origin;
 let googleKeys;
 let lookUp;
 let acknowledge;
+let loaded;
+let sendEmail;
 
 beforeEach(async () => {
   vi.stubEnv('GOOGLE_PLAY_PUSH_AUDIENCE', AUDIENCE);
@@ -46,7 +48,9 @@ beforeEach(async () => {
   vi.spyOn(google, 'androidpublisher').mockReturnValue({ purchases: { products: { get: lookUp, acknowledge } } });
 
   // Fresh modules for every test, because they keep the keys of Google and the certificates of Apple that were checked.
-  const loaded = loadWithDb(':memory:');
+  Object.assign(process.env, { ADMIN_EMAIL: 'admin@example.com', ADMIN_NAME: 'Admin', ADMIN_PASSWORD: 'x' });
+  sendEmail = vi.fn(async () => {});
+  loaded = loadWithDb(':memory:', { 'lib/sendEmail.js': sendEmail });
   const app = express();
   app.use('/api/store-notifications', loaded.load('apis/storeNotifications.js'));
   app.use(loaded.load('lib/errorHandler.js'));
@@ -54,6 +58,8 @@ beforeEach(async () => {
     server = app.listen(0, '127.0.0.1', resolve);
   });
   origin = `http://127.0.0.1:${server.address().port}/api/store-notifications`;
+  // Loading the modules prints something too.
+  for (const print of [console.log, console.warn, console.error]) print.mockClear();
 });
 
 afterEach(async () => {
@@ -72,6 +78,12 @@ function post(route, body, headers) {
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 }
+
+function linkPro(store, purchaseId) {
+  loaded.db.exec("INSERT INTO user (id, name, email, password) VALUES (50, 'Ann', 'ann@example.com', '')");
+  loaded.load('entities/proLinkRequest.js').link({ userId: 50, store, purchaseId, purchasedAt: '2026-01-02' });
+}
+const hasPro = () => loaded.db.prepare('SELECT acode_pro FROM user WHERE id = 50').pluck().get();
 
 /** Everything that was printed. */
 const printed = () => [console.log, console.warn, console.error].flatMap(({ mock }) => mock.calls);
@@ -172,6 +184,34 @@ describe('Google Play', () => {
     expect(console.log).not.toHaveBeenCalled();
     expect(await push(envelope({ ...voided(), eventTimeMillis: undefined }))).toBe(204);
     expect(console.log.mock.calls[0][0]).toBe('Google Play event: refunded, com.foxdebug.acodefree, unknown time');
+  });
+
+  it('takes Pro from the account after a full refund only', async () => {
+    linkPro('google_play', GPA);
+    expect(await push(envelope(voided(GPA, { refundType: 2 })))).toBe(204);
+    expect(hasPro()).toBe(1);
+    expect(await push(envelope(voided()))).toBe(204);
+    expect(hasPro()).toBe(0);
+    expect(sendEmail).toHaveBeenCalledOnce();
+  });
+
+  it('asks for a refund again while Google can’t say whether the plugin is lost', async () => {
+    loaded.load('entities/comment.js');
+    loaded.db.pragma('foreign_keys = OFF');
+    vi.spyOn(loaded.load('entities/plugin.js'), 'get').mockResolvedValue([{ sku: 'plugin_1' }]);
+    loaded.db.exec("INSERT INTO purchase_order (package, amount, plugin_id, token, state) VALUES ('app', 1, 'one', 'token', 0)");
+    const state = () => loaded.db.prepare('SELECT state FROM purchase_order').pluck().get();
+    lookUp.mockRejectedValueOnce(Object.assign(new Error('secret'), { status: 500 }));
+    expect(await push(envelope(voided()))).toBe(503);
+    expect([state(), console.log.mock.calls]).toEqual([0, []]);
+    lookUp.mockResolvedValue({ data: { purchaseState: 1 } });
+    expect(await push(envelope(voided()))).toBe(204);
+    expect(state()).toBe(1);
+    // The Google account of the buyer was deleted, so Google only knows that it was refunded.
+    loaded.db.exec('UPDATE purchase_order SET state = 0');
+    lookUp.mockRejectedValue(Object.assign(new Error('secret'), { status: 410 }));
+    expect(await push(envelope(voided()))).toBe(204);
+    expect(state()).toBe(1);
   });
 
   it('does not ask again for a message that can’t be read', async () => {
@@ -367,8 +407,24 @@ describe('App Store', () => {
   });
 
   it('still logs a genuine one if its transaction can’t be read', async () => {
-    expect(await send(payload('REFUND', { transactionSigner: stranger }))).toBe(204);
-    expect(printed()).toEqual([['App Store event: REFUND (unreadable transaction), Production, 2026-12-20T00:00:00.000Z']]);
+    expect(await send(payload('ONE_TIME_CHARGE', { transactionSigner: stranger }))).toBe(204);
+    expect(printed()).toEqual([['App Store event: ONE_TIME_CHARGE (unreadable transaction), Production, 2026-12-20T00:00:00.000Z']]);
+  });
+
+  it('asks for a refund again if its transaction can’t be read', async () => {
+    const error = 'The transaction of a refund can’t be read right now.';
+    expect(await send(payload('REFUND', { transactionSigner: stranger }))).toEqual([503, error]);
+    expect(console.error.mock.calls).toEqual([[error, expect.stringMatching(/^[A-Z_]+/)]]);
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  it('takes Pro from the account after a refund, but not after a declined one', async () => {
+    linkPro('app_store', PURCHASE);
+    expect(await send(payload('REFUND_DECLINED'))).toBe(204);
+    expect(hasPro()).toBe(1);
+    expect(await send(payload('REFUND'))).toBe(204);
+    expect(hasPro()).toBe(0);
+    expect(sendEmail).toHaveBeenCalledOnce();
   });
 
   it('refuses what Apple has not signed', async () => {

@@ -10,6 +10,7 @@ function loadUser(db) {
   const userPath = require.resolve('../../server/entities/user');
   delete require.cache[entityPath];
   delete require.cache[userPath];
+  delete require.cache[require.resolve('../../server/entities/purchaseOrder')];
 
   const originalLoad = Module._load;
   Module._load = function load(request, parent, isMain) {
@@ -65,7 +66,6 @@ function createDatabase() {
       id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES user(id), name TEXT, email TEXT, website TEXT,
       image TEXT, tagline TEXT, public INTEGER, token TEXT
     );
-    CREATE TABLE purchase_order (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES user(id), plugin_id TEXT REFERENCES plugin(id));
     CREATE TABLE razorpay_order (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES user(id));
     CREATE TABLE payment (
       id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES user(id),
@@ -98,7 +98,8 @@ function createDatabase() {
     INSERT INTO plugin VALUES ('plugin.one', 2, 'Plugin One', 10, 0);
     INSERT INTO comment VALUES (1, 2, 'plugin.one', 'Keep me');
     INSERT INTO sponsor VALUES (1, 2, 'Sponsor', 'sponsor@example.com', 'https://sponsor.example.com', 'identity.png', 'Tagline', 1, 'token');
-    INSERT INTO purchase_order VALUES (1, 2, 'plugin.one');
+    INSERT INTO purchase_order (id, user_id, plugin_id, package, amount, token, provider)
+      VALUES (1, 2, 'plugin.one', 'web', 10, 'pay_1', 'razorpay'), (2, 2, 'plugin.one', 'com.foxdebug.acode', 10, 'play', 'google_play');
     INSERT INTO razorpay_order VALUES (1, 2);
     INSERT INTO payment VALUES (1, 2, 1, 1);
     INSERT INTO user_earnings VALUES (1, 2, 1);
@@ -195,9 +196,14 @@ describe('User.delete anonymization', () => {
       expect(await User.getUsersByFilter(filter)).toEqual([]);
       expect(await User.countUsersByFilter(filter)).toBe(0);
     }
-    for (const table of ['plugin', 'comment', 'sponsor', 'purchase_order', 'razorpay_order', 'payment', 'user_earnings']) {
+    for (const table of ['plugin', 'comment', 'sponsor', 'razorpay_order', 'payment', 'user_earnings']) {
       expect(db.prepare(`SELECT COUNT(*) count FROM ${table}`).get().count).toBe(1);
     }
+    // A purchase from Google Play can be linked to another account.
+    expect(db.prepare('SELECT id, user_id FROM purchase_order').all()).toEqual([
+      { id: 1, user_id: 2 },
+      { id: 2, user_id: null },
+    ]);
     expect(db.prepare("SELECT u.name FROM plugin p JOIN user u ON u.id = p.user_id WHERE p.id = 'plugin.one'").get().name).toBe('Deleted User');
     await User.update([User.NAME, 'Restored'], [User.ID, 2]);
     expect(db.prepare('SELECT name FROM user WHERE id = 2').get().name).toBe('Restored');

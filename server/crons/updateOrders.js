@@ -4,6 +4,7 @@ const path = require('node:path');
 const moment = require('moment');
 const setAuth = require('../lib/gapis');
 const acknowledgeSales = require('../lib/acknowledgeSales');
+const { refundMissed } = require('../lib/refundPurchase');
 const updateOrders = require('../lib/updateOrders');
 const sendEmail = require('../lib/sendEmail');
 
@@ -29,8 +30,13 @@ module.exports = async () => {
 
     const startDate = moment({ year: startYear, month: startMonth }).startOf('month').format('YYYY-MM-DD');
     const endDate = moment({ year: endYear, month: endMonth }).endOf('month').format('YYYY-MM-DD');
-    // Neither may stop the other.
-    const results = await Promise.allSettled([updateOrders(startDate, endDate, google), acknowledgeSales(google.androidpublisher('v3'))]);
+    const androidpublisher = google.androidpublisher('v3');
+    // None may stop the others.
+    const results = await Promise.allSettled([
+      updateOrders(startDate, endDate, google),
+      acknowledgeSales(androidpublisher),
+      refundMissed(androidpublisher),
+    ]);
     const problems = results.filter(({ status }) => status === 'rejected').map(({ reason }) => reason.message);
     if (problems.length) throw new Error(problems.join(' '));
     sendEmail('dellevenjack+notification@gmail.com', 'Ajit Kumar', 'Daily cron job completed', 'Cron job completed successfully');

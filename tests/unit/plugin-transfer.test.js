@@ -128,7 +128,7 @@ beforeEach(() => {
     '../lib/sendEmail': sendEmail,
     '../lib/exchangeRates': {},
     '../lib/googlePurchase': googlePurchaseLib,
-    '../lib/checkGooglePurchaseAccounting': vi.fn(),
+    '../lib/saveGooglePurchase': async () => {},
     '../lib/modeRegex': {},
     '../lib/pluginScanner': { fileInDir: (dir, name) => path.join(dir, name) },
     '../lib/processLock': { createProcessLock: createLocalLock },

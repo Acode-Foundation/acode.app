@@ -62,7 +62,7 @@ function notifyAdmins() {
         ),
       ),
     )
-    .catch((error) => console.error('Failed to notify admins about a Pro link request:', error));
+    .catch((error) => console.error('Failed to notify admins about a Pro link request:', reasonOf(error)));
 }
 
 /**
@@ -85,8 +85,13 @@ function notifyRequester(request, outcome, reason) {
     removed: ['Acode Pro was removed from your account', `<p>Your ${order} is no longer linked to your Acode account.</p>${why}`],
   }[outcome];
   sendEmail(request.user_email, request.user_name, subject, message).catch((error) =>
-    console.error('Failed to email about a Pro link request:', error),
+    console.error('Failed to email about a Pro link request:', reasonOf(error)),
   );
+}
+
+/** Only codes for the log, because the errors of a mail server contain the address. */
+function reasonOf(error) {
+  return [error?.code, error?.responseCode].filter(Boolean).join(' ') || (error?.name ?? 'unknown');
 }
 
 module.exports = { readReceipt, receiptHeaders, notifyAdmins, notifyRequester };

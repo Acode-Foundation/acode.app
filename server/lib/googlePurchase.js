@@ -52,9 +52,27 @@ function canBeAcknowledged({ purchaseState, acknowledgementState }) {
   return Number(purchaseState) === 0 && Number(acknowledgementState) !== 1;
 }
 
+/**
+ * Whether Google Play says that it doesn't know what it was asked for. If the server can't sign in to Google, the status can be
+ * 400 too, which says nothing about a purchase.
+ * @param {any} error
+ * @param {number[]} [statuses]
+ */
+function isUnknownToGooglePlay(error, statuses = [400, 404, 410]) {
+  if (String(error.config?.url).startsWith('https://oauth2.googleapis.com/')) return false;
+  return statuses.includes(Number(error.status ?? error.code));
+}
+
 /** Why a purchase failed, for the log. The messages of Google's client can contain the token of the purchase. */
 function purchaseErrorReason(error) {
   return error.config ? `Google Play: ${error.code ?? error.name}` : error.message;
 }
 
-module.exports = { googlePurchaseAmount, googlePurchaseCompletion, acknowledgeGooglePurchase, purchaseErrorReason };
+module.exports = {
+  REQUEST_OPTIONS,
+  googlePurchaseAmount,
+  googlePurchaseCompletion,
+  acknowledgeGooglePurchase,
+  isUnknownToGooglePlay,
+  purchaseErrorReason,
+};

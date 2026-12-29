@@ -13,6 +13,8 @@ import createLocalLock from './fixtures/localLock.cjs';
 
 const filename = path.resolve(import.meta.dirname, '../../server/apis/plugin.js');
 const source = fs.readFileSync(filename, 'utf8');
+const saveFilename = path.resolve(import.meta.dirname, '../../server/lib/saveGooglePurchase.js');
+const saveSource = fs.readFileSync(saveFilename, 'utf8');
 const paidPlugin = { id: 'test.plugin', sku: 'plugin_test', price: 100, user_id: 2, status: 1, status_text: 'approved' };
 let plugin;
 let order;
@@ -128,7 +130,7 @@ beforeEach(() => {
     '../lib/sendEmail': sendEmail,
     '../lib/exchangeRates': { convertPrice: async (amount) => ({ amount: amount / 10, currency: 'USD', symbol: '$' }) },
     '../lib/googlePurchase': googlePurchaseLib,
-    '../lib/checkGooglePurchaseAccounting': checkGooglePurchaseAccounting,
+    '../lib/saveGooglePurchase': loadSaveGooglePurchase(),
     '../lib/modeRegex': {},
     '../lib/pluginScanner': { fileInDir: (dir, name) => path.join(dir, name) },
     '../lib/processLock': { createProcessLock: createLocalLock },
@@ -165,6 +167,17 @@ beforeEach(() => {
   );
   router = module.exports;
 });
+
+function loadSaveGooglePurchase() {
+  const dependencies = {
+    '../entities/purchaseOrder': order,
+    './checkGooglePurchaseAccounting': checkGooglePurchaseAccounting,
+    './googlePurchase': googlePurchaseLib,
+  };
+  const module = { exports: {} };
+  vm.runInNewContext(saveSource, { module, require: (name) => dependencies[name] }, { filename: saveFilename });
+  return module.exports;
+}
 
 async function request(routePath, { params = {}, query = {}, headers = {}, body = {} } = {}) {
   const req = { params, query, headers, body, ip: '127.0.0.1' };
@@ -243,7 +256,32 @@ describe('paid plugin download access', () => {
     const res = await downloadPlugin();
     expect(res.statusCode).toBe(403);
     expect(res.sendFile).not.toHaveBeenCalled();
-    expect(order.update).toHaveBeenCalledWith([['state', 1]], ['id', 10]);
+    expect(order.update).toHaveBeenCalledWith(
+      [
+        ['state', 1],
+        ['amount', 0],
+      ],
+      ['id', 10],
+    );
+  });
+
+  it('uses the other purchase if the first of two was refunded', async () => {
+    helpers.getLoggedInUser.mockResolvedValue({ id: 3, authType: 'app' });
+    const orders = [
+      { id: 7, provider: 'razorpay', token: 'refunded' },
+      { id: 8, provider: 'google_play', token: 'valid', package: 'com.foxdebug.acode' },
+    ];
+    order.get.mockResolvedValue(orders);
+    razorpayPayment.mockResolvedValue({ status: 'refunded' });
+    const res = await downloadPlugin();
+    expect(res.sendFile).toHaveBeenCalledOnce();
+    expect(order.update).toHaveBeenCalledExactlyOnceWith(
+      [
+        ['state', 1],
+        ['amount', 0],
+      ],
+      ['id', 7],
+    );
   });
 
   it('retains Google Play token validation without a user session', async () => {
@@ -301,7 +339,9 @@ describe('paid plugin download access', () => {
     plugin.get.mockResolvedValue([{ ...paidPlugin, price: route === 'download' ? 'unavailable' : undefined }]);
     order.get
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 10, plugin_id: paidPlugin.id, provider: 'google_play', token: 'old', state: 0, user_id: null }]);
+      .mockResolvedValueOnce([
+        { id: 10, order_id: 'GPA.original', plugin_id: paidPlugin.id, provider: 'google_play', token: 'old', state: 0, user_id: null },
+      ]);
     const res =
       route === 'order'
         ? await request('/order', { body: { id: paidPlugin.id, token: 'replacement', package: 'com.foxdebug.acode' } })
@@ -325,7 +365,9 @@ describe('paid plugin download access', () => {
     order.get
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 10, plugin_id: paidPlugin.id, provider: 'google_play', token: 'old', state: 0, user_id: null }]);
+      .mockResolvedValueOnce([
+        { id: 10, order_id: 'GPA.original', plugin_id: paidPlugin.id, provider: 'google_play', token: 'old', state: 0, user_id: null },
+      ]);
     order.insert.mockRejectedValue(Object.assign(new Error('Duplicate order'), { code: 'SQLITE_CONSTRAINT_UNIQUE' }));
     const res = await request('/order', { body: { id: paidPlugin.id, token: 'replacement', package: 'com.foxdebug.acode' } });
     expect(res.statusCode).toBe(200);
@@ -346,7 +388,9 @@ describe('paid plugin download access', () => {
     order.insert.mockRejectedValue(Object.assign(new Error('Duplicate order'), { code: 'SQLITE_CONSTRAINT_UNIQUE' }));
     order.get
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 10, plugin_id: paidPlugin.id, provider: 'google_play', token: 'old', state: 0, user_id: userId }]);
+      .mockResolvedValueOnce([
+        { id: 10, order_id: 'GPA.original', plugin_id: paidPlugin.id, provider: 'google_play', token: 'old', state: 0, user_id: userId },
+      ]);
     const res = await request('/order', { body: { id: paidPlugin.id, token: 'replacement', package: 'com.foxdebug.acode' } });
     expect(res.statusCode).toBe(200);
     expect(order.update.mock.calls[0][0]).toEqual(
@@ -364,7 +408,9 @@ describe('paid plugin download access', () => {
     order.insert.mockRejectedValue(Object.assign(new Error('Duplicate order'), { code: 'SQLITE_CONSTRAINT_UNIQUE' }));
     order.get
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 10, plugin_id: paidPlugin.id, provider: 'google_play', token: 'old', state: 0, user_id: 3 }]);
+      .mockResolvedValueOnce([
+        { id: 10, order_id: 'GPA.original', plugin_id: paidPlugin.id, provider: 'google_play', token: 'old', state: 0, user_id: 3 },
+      ]);
     const res = await request('/order', { body: { id: paidPlugin.id, token: 'replacement', package: 'com.foxdebug.acode' } });
     expect(res.statusCode).toBe(200);
     expect(order.update).not.toHaveBeenCalled();
@@ -397,7 +443,9 @@ describe('paid plugin download access', () => {
   it('returns a readable error if a replacement token is claimed concurrently', async () => {
     order.get
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 10, plugin_id: paidPlugin.id, provider: 'google_play', state: 0, token: 'old', user_id: null }]);
+      .mockResolvedValueOnce([
+        { id: 10, order_id: 'GPA.original', plugin_id: paidPlugin.id, provider: 'google_play', state: 0, token: 'old', user_id: null },
+      ]);
     order.update.mockRejectedValue(Object.assign(new Error('table<purchase_order> sql execution failed.'), { code: 'SQLITE_CONSTRAINT_UNIQUE' }));
     const res = await request('/order', { body: { id: paidPlugin.id, token: 'replacement', package: 'com.foxdebug.acode' } });
     expect(res.statusCode).toBe(403);

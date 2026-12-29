@@ -1,8 +1,9 @@
-const { Environment, OrderLookupStatus } = require('@apple/app-store-server-library');
+const { Environment, InAppOwnershipType, OrderLookupStatus } = require('@apple/app-store-server-library');
 const { google } = require('googleapis');
 const { STORES } = require('../../shared/proLink');
 const { ProLinkError } = require('../entities/proLinkRequest');
-const { askAppStore, verifier } = require('./appleSponsorPurchase');
+const { askAppStore, tokenEnvironment, verifier } = require('./appleSponsorPurchase');
+const { isUnknownToGooglePlay } = require('./googlePurchase');
 
 const androidpublisher = google.androidpublisher('v3');
 
@@ -11,26 +12,45 @@ const PRO_PRODUCT_ID = 'acode_pro_new';
 const FREE_APP = 'com.foxdebug.acodefree';
 /** Buying this app is buying Pro. */
 const PAID_APP = 'com.foxdebug.acode';
-const TIMEOUT = 15000;
+/** Someone waits for the answer, and the app sends its purchases again. */
+const REQUEST_OPTIONS = { timeout: 15000, retryConfig: { noResponseRetries: 0 } };
 
-module.exports = { findProOrder };
+module.exports = { PAID_APP, PRO_PRODUCT_ID, REQUEST_OPTIONS, findProOrder, findProPurchase, isOrderRefunded };
 
 /**
  * Asks the store about an order, so that a request is only accepted for Pro that was paid for and not refunded.
  * @param {'app_store' | 'google_play'} store
  * @param {string} orderId see `parseOrderId`
- * @returns {Promise<{ purchaseId: string, purchasedAt: string }>} `purchaseId` is what the store calls the purchase, which
- * stays the same if it has several orders
+ * @returns {Promise<{ purchaseId: string, purchasedAt: string, packageName?: string }>} `purchaseId` is what the store calls the
+ * purchase, which stays the same if it has several orders. Only Google Play has a `packageName`
  * @throws {ProLinkError} If the order can't be used, or the store can't be asked
  */
-async function findProOrder(store, orderId) {
+function findProOrder(store, orderId) {
+  return ask(store, () => (store === 'app_store' ? findAppStoreOrder(orderId) : findGooglePlayOrder(orderId)));
+}
+
+/**
+ * The same for a purchase that the app has. Its token proves who bought it, so nobody has to compare a receipt.
+ * @param {'app_store' | 'google_play'} store
+ * @param {object} purchase
+ * @param {string} purchase.token on the App Store, the transaction that Apple signed
+ * @param {string} [purchase.packageName] only for Google Play
+ * @param {boolean} [purchase.allowSandbox] In the sandbox of the App Store, every tester of the app gets Pro for free
+ * @returns {Promise<{ purchaseId: string, purchasedAt: string, packageName?: string }>} as from `findProOrder`
+ * @throws {ProLinkError}
+ */
+function findProPurchase(store, { token, packageName, allowSandbox = false }) {
+  return ask(store, () => (store === 'app_store' ? findAppStorePurchase(token, allowSandbox) : findGooglePlayPurchase(packageName, token)));
+}
+
+async function ask(store, find) {
   try {
-    return await (store === 'app_store' ? findAppStoreOrder(orderId) : findGooglePlayOrder(orderId));
+    return await find();
   } catch (error) {
     if (error instanceof ProLinkError) throw error;
     // Never accept an order that wasn't checked. The error has no order id in it, which must not get into the log.
     const reason = error.code ?? error.httpStatusCode ?? error.status ?? error.name;
-    console.error(`Failed to look up a Pro order in ${STORES[store].label}: ${reason} ${error.errorMessage ?? ''}`.trim());
+    console.error(`Failed to look up Pro in ${STORES[store].label}: ${reason} ${error.errorMessage ?? ''}`.trim());
     throw new ProLinkError(503, `We can’t check orders with ${STORES[store].label} right now. Please try again later.`);
   }
 }
@@ -40,8 +60,31 @@ async function findAppStoreOrder(orderId) {
   const { status, signedTransactions = [] } = await askAppStore(Environment.PRODUCTION, (client) => client.lookUpOrderId(orderId));
   if (status !== OrderLookupStatus.VALID) throw notFound('app_store');
   const transactions = await Promise.all(signedTransactions.map((token) => verifier(Environment.PRODUCTION).verifyAndDecodeTransaction(token)));
-  const purchase = transactions.find(({ productId }) => productId === PRO_PRODUCT_ID);
-  if (!purchase) throw notPro();
+  return readTransaction(transactions.find(({ productId }) => productId === PRO_PRODUCT_ID));
+}
+
+async function findAppStorePurchase(token, allowSandbox) {
+  const environment = tokenEnvironment(token);
+  if (environment !== Environment.PRODUCTION && !allowSandbox) throw new ProLinkError(400, 'Test purchases can’t be linked.');
+  let signed;
+  try {
+    // Whether Apple's certificate is still valid today is only checked for Apple's own answer below, which is what counts. An
+    // older purchase can be signed with one that has expired since.
+    signed = await verifier(environment, false).verifyAndDecodeTransaction(token);
+  } catch {
+    throw new ProLinkError(400, 'This purchase isn’t signed by the App Store.');
+  }
+  if (signed.productId !== PRO_PRODUCT_ID) throw notPro();
+  // What was signed stays the same after a refund.
+  const { signedTransactionInfo } = await askAppStore(environment, (client) => client.getTransactionInfo(signed.transactionId));
+  return readTransaction(await verifier(environment).verifyAndDecodeTransaction(signedTransactionInfo));
+}
+
+function readTransaction(purchase) {
+  if (purchase?.productId !== PRO_PRODUCT_ID) throw notPro();
+  if (purchase.inAppOwnershipType === InAppOwnershipType.FAMILY_SHARED) {
+    throw new ProLinkError(400, 'This purchase is shared by your family. Only the person who bought it can link it.');
+  }
   if (purchase.revocationDate != null) throw refunded();
   return { purchaseId: purchase.originalTransactionId || purchase.transactionId, purchasedAt: new Date(purchase.purchaseDate).toISOString() };
 }
@@ -49,30 +92,56 @@ async function findAppStoreOrder(orderId) {
 async function findGooglePlayOrder(orderId) {
   for (const packageName of [FREE_APP, PAID_APP]) {
     const order = await getGooglePlayOrder(packageName, orderId);
-    if (!order) continue;
-    const isPro = order.lineItems?.some(({ productId, paidAppDetails }) =>
-      packageName === PAID_APP ? Boolean(paidAppDetails) || productId === PRO_PRODUCT_ID : productId === PRO_PRODUCT_ID,
-    );
-    if (!isPro) throw notPro();
-    if (order.state === 'PENDING') throw new ProLinkError(409, 'Google Play is still processing this order. Try again once it is paid.');
-    if (['CANCELED', 'PENDING_REFUND', 'REFUNDED'].includes(order.state)) throw refunded();
-    if (!['PROCESSED', 'PARTIALLY_REFUNDED'].includes(order.state)) throw new Error(`Unknown order state ${order.state}`);
-    return { purchaseId: order.orderId || orderId, purchasedAt: new Date(order.createTime).toISOString() };
+    if (order) return readGooglePlayOrder(packageName, orderId, order);
   }
   throw notFound('google_play');
+}
+
+async function findGooglePlayPurchase(packageName, token) {
+  let purchase;
+  try {
+    ({ data: purchase } = await androidpublisher.purchases.products.get({ packageName, productId: PRO_PRODUCT_ID, token }, REQUEST_OPTIONS));
+  } catch (error) {
+    // The token is made up, of another product, or of an account that was deleted.
+    if (isUnknownToGooglePlay(error)) throw notPro();
+    throw error;
+  }
+  if (Number(purchase.purchaseState) === 2) throw pending();
+  if (Number(purchase.purchaseState) !== 0) throw refunded();
+  if (!purchase.orderId) throw new ProLinkError(400, 'Google Play has no order for this purchase, such as with a promo code.');
+  const order = await getGooglePlayOrder(packageName, purchase.orderId);
+  // Google Play has just confirmed the purchase, so this can't be the answer for good.
+  if (!order) throw Object.assign(new Error('The order of a purchase is missing'), { code: 'ORDER_MISSING' });
+  return readGooglePlayOrder(packageName, purchase.orderId, order);
+}
+
+function readGooglePlayOrder(packageName, orderId, order) {
+  const isPro = order.lineItems?.some(({ productId, paidAppDetails }) =>
+    packageName === PAID_APP ? Boolean(paidAppDetails) || productId === PRO_PRODUCT_ID : productId === PRO_PRODUCT_ID,
+  );
+  if (!isPro) throw notPro();
+  if (order.state === 'PENDING') throw pending();
+  if (['CANCELED', 'PENDING_REFUND', 'REFUNDED'].includes(order.state)) throw refunded();
+  if (!['PROCESSED', 'PARTIALLY_REFUNDED'].includes(order.state)) throw new Error(`Unknown order state ${order.state}`);
+  return { purchaseId: order.orderId || orderId, purchasedAt: new Date(order.createTime).toISOString(), packageName };
+}
+
+/** Whether an order on Google Play was refunded completely. False if Google Play doesn't know it any more. */
+async function isOrderRefunded(packageName, orderId) {
+  const order = await getGooglePlayOrder(packageName, orderId);
+  return ['CANCELED', 'REFUNDED'].includes(order?.state);
 }
 
 /** @returns {Promise<import('googleapis').androidpublisher_v3.Schema$Order | null>} null if the app has no such order */
 async function getGooglePlayOrder(packageName, orderId) {
   try {
-    const { data } = await androidpublisher.orders.get({ packageName, orderId }, { timeout: TIMEOUT });
+    const { data } = await androidpublisher.orders.get({ packageName, orderId }, REQUEST_OPTIONS);
     return data;
   } catch (error) {
-    const status = Number(error.status ?? error.code);
+    if (!isUnknownToGooglePlay(error, [400, 404])) throw error;
     // An order of another app can be an invalid request, but so can something that has to be fixed here.
-    if (status === 400) console.warn(`Google Play refused to look up a Pro order of ${packageName} as invalid`);
-    if (status === 400 || status === 404) return null;
-    throw error;
+    if (isUnknownToGooglePlay(error, [400])) console.warn(`Google Play refused to look up a Pro order of ${packageName} as invalid`);
+    return null;
   }
 }
 
@@ -82,6 +151,10 @@ function notFound(store) {
 
 function notPro() {
   return new ProLinkError(400, 'This order is for something else, not for Acode Pro.');
+}
+
+function pending() {
+  return new ProLinkError(409, 'Google Play is still processing this order. Try again once it is paid.');
 }
 
 function refunded() {

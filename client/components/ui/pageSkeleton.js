@@ -105,7 +105,7 @@ const LAYOUTS = [
       return page;
     },
   ],
-  [/^\/link-pro\/?$/, () => form(560, [48, 24], [560, 600], 3, TITLES.linkPro)],
+  [/^\/link-pro\/?$/, () => form(560, [48, 24], [623, 671], 3, TITLES.linkPro)],
   [/^\/transfer-plugin(\/|$)/, () => form(560, [48, 24], [932, 1008], 6)],
   [/^\/(profile|user)\/?$/, ownProfile],
   // Most visitors see no tabs on the profile of someone else.
@@ -125,7 +125,7 @@ export default function pageSkeleton(path, detail) {
 }
 
 /** The tabs of the admin panel that start with a plain text. */
-const TEXTS = ['payments', 'holds', 'proLinks', 'plugins', 'updates', 'users', 'email', 'settings'];
+const TEXTS = ['payments', 'holds', 'plugins', 'updates', 'users', 'email', 'settings'];
 
 // ── Pages ─────────────────────────────────────────────────────
 
@@ -188,7 +188,7 @@ function pro() {
   return page(
     'pro',
     group('', center(line('180px', 41)), at(20, block(106)), at(24, block(274))),
-    group('', block(258), at(20, block(134)), at(20, block(39))),
+    group('', block(258), at(20, block(134)), at(20, block(39)), at(20, center(line('min(320px, 100%)', 32)))),
   );
 }
 

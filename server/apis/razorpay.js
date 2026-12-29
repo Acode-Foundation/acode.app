@@ -952,17 +952,7 @@ router.post('/webhook', async (req, res) => {
             [Order.TOKEN, paymentId],
           );
 
-          await User.update(
-            [
-              [User.ACODE_PRO, 0],
-              [User.PRO_PURCHASE_TOKEN, null],
-              [User.PRO_PURCHASED_AT, null],
-            ],
-            [
-              [User.PRO_PURCHASE_TOKEN, paymentId],
-              [User.ACODE_PRO, 1],
-            ],
-          );
+          User.removeWebsitePro(paymentId);
         }
 
         notifyRefund(paymentId).catch((err) => console.error('Failed to send refund email via webhook:', err));
@@ -1679,14 +1669,7 @@ router.post('/refund-pro', async (req, res) => {
 
     // Reset pro status first so user can't use Pro while refund is processing.
     // If the Razorpay refund call fails, we restore Pro status.
-    await User.update(
-      [
-        [User.ACODE_PRO, 0],
-        [User.PRO_PURCHASE_TOKEN, null],
-        [User.PRO_PURCHASED_AT, null],
-      ],
-      [User.ID, user.id],
-    );
+    User.removeWebsitePro(purchaseToken);
 
     try {
       await getRazorpay().payments.refund(purchaseToken, {

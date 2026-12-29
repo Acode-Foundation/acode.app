@@ -130,6 +130,8 @@ module.exports = {
   pluginScanReadLimiter: limiter(300, 15),
   // Each request decodes a receipt, and each one that is accepted emails the admins.
   proLinkLimiter: [limiter(20, 15), limiter(5, 24 * 60, { skipFailedRequests: true })],
+  // Each purchase is looked up in its store.
+  purchaseLinkLimiter: limiter(30, 15),
   // Only the stores send these, from few addresses. They send again later what was refused.
   storeNotificationLimiter: limiter(600, 1, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),

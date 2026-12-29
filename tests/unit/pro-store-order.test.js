@@ -77,7 +77,11 @@ describe('Google Play', () => {
 
   it('finds Pro bought in the app', async () => {
     getOrder.mockResolvedValue({ data: order });
-    expect(await findProOrder('google_play', GPA)).toEqual({ purchaseId: GPA, purchasedAt: '2026-01-02T00:00:00.123Z' });
+    expect(await findProOrder('google_play', GPA)).toEqual({
+      purchaseId: GPA,
+      purchasedAt: '2026-01-02T00:00:00.123Z',
+      packageName: 'com.foxdebug.acodefree',
+    });
     expect(getOrder).toHaveBeenCalledExactlyOnceWith({ packageName: 'com.foxdebug.acodefree', orderId: GPA }, expect.anything());
   });
 
