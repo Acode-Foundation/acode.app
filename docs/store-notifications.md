@@ -8,9 +8,10 @@ Google wants an answer about within 24 hours.
 
 Purchases on Google Play are also acknowledged, because Google refunds a purchase that nobody acknowledges within three days.
 This needs the service account in `data/key.json` to have the permission **Manage orders and subscriptions** in Play Console.
-Each one that the server acknowledged is logged as `Purchase acknowledged on Google Play`, with its product and app. If it doesn't
-work, the answer is `503`, so Google announces the purchase again for a week. The daily job also looks for sales in Google's sales
-report that were missed, and sends an email if one can't be acknowledged.
+Each one that the server acknowledged is logged as `Purchase acknowledged on Google Play`, with its product and app, or as
+`Purchase was already acknowledged on Google Play` if the app was faster. If it doesn't work, the answer is `503`, so Google
+announces the purchase again for a week. The daily job also looks for sales in Google's sales report that were missed, and sends an
+email if one can't be acknowledged.
 
 A refund takes the purchase from the Acode account that it is linked to (`server/lib/refundPurchase.js`). Pro stays if the
 account has another purchase of it, and the person gets an email if it doesn't. A plugin from Google Play is only taken away if Google

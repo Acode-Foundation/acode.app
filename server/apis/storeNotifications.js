@@ -81,6 +81,10 @@ async function acknowledge({ packageName, oneTimeProductNotification: { notifica
   if (notificationType === PURCHASED && Number(purchase.purchaseState) === 2) {
     throw new StoreNotificationError(503, 'Google Play still has a completed purchase as pending.');
   }
+  // Released versions of the app are often faster. Without this line it would look as if nobody had done it.
+  if (Number(purchase.acknowledgementState) === 1) {
+    log.info('Purchase was already acknowledged on Google Play', { product: sku, app: packageName });
+  }
 }
 
 module.exports = route;

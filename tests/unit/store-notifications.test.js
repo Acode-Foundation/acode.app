@@ -174,7 +174,7 @@ describe('Google Play', () => {
     ['event=pendingRefundReviewNotification', { pendingRefundReviewNotification: { purchaseToken: 'token', orderId: GPA } }],
     ['event=unknown', {}],
   ])('logs %s without the order', async (event, content) => {
-    lookUp.mockResolvedValue({ data: { purchaseState: 0, acknowledgementState: 1 } });
+    lookUp.mockResolvedValue({ data: { purchaseState: 1, acknowledgementState: 0 } });
     const notification = { packageName: 'com.foxdebug.acodefree', eventTimeMillis: String(REFUND_TIME), ...content };
     expect(await push(envelope(notification))).toBe(204);
     expect(console.log.mock.calls).toEqual([line(`Google Play event  ${event} app=com.foxdebug.acodefree time=2026-12-20T00:00:00.000Z`)]);
@@ -268,6 +268,7 @@ describe('Google Play', () => {
 
 describe('acknowledging a purchase on Google Play', () => {
   const PRODUCT = { packageName: 'com.foxdebug.acodefree', productId: 'plugin_1', token: 'secret-token' };
+  const ALREADY_ACKNOWLEDGED = line(`Purchase was already acknowledged on Google Play  product=${PRODUCT.productId} app=${PRODUCT.packageName}`);
   const refusal = (status) => Object.assign(new Error(`${PRODUCT.token} refused`), { status, code: status });
 
   async function announce({ sku = PRODUCT.productId, notificationType = 1, age = 60_000 } = {}) {
@@ -310,12 +311,13 @@ describe('acknowledging a purchase on Google Play', () => {
   });
 
   it.each([
-    ['acknowledged already', { purchaseState: 0, acknowledgementState: 1 }],
-    ['cancelled or refunded', { purchaseState: 1, acknowledgementState: 0 }],
-  ])('does nothing if it is %s', async (_name, data) => {
+    ['acknowledged already', { purchaseState: 0, acknowledgementState: 1 }, [ALREADY_ACKNOWLEDGED]],
+    ['cancelled or refunded', { purchaseState: 1, acknowledgementState: 0 }, []],
+  ])('only logs it if it is %s', async (_name, data, lines) => {
     lookUp.mockResolvedValue({ data });
     expect(await announce()).toBe(204);
     expect(acknowledge).not.toHaveBeenCalled();
+    expect(console.log.mock.calls).toEqual([...lines, [expect.stringContaining('Google Play event  event=purchased')]]);
   });
 
   it('has Google announce a completed purchase again while the lookup still says pending', async () => {
@@ -332,7 +334,7 @@ describe('acknowledging a purchase on Google Play', () => {
     acknowledge.mockRejectedValueOnce(refusal(status));
     expect(await announce()).toBe(204);
     expect(console.error).not.toHaveBeenCalled();
-    expect(console.log.mock.calls).toEqual([[expect.stringContaining('Google Play event  event=purchased')]]);
+    expect(console.log.mock.calls).toEqual([ALREADY_ACKNOWLEDGED, [expect.stringContaining('Google Play event  event=purchased')]]);
   });
 
   it('gives up on a purchase that no longer exists', async () => {
