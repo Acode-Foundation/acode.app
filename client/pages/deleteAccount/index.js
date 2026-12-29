@@ -64,7 +64,7 @@ export default function DeleteAccountPage() {
         <li>Your saved payment details, such as a bank account or PayPal address</li>
         <li>The settings that settings sync saved, with their earlier versions</li>
         <li>Your requests to link Acode Pro, with the receipts</li>
-        <li>The name, email address, website, and tagline of sponsorships that you bought on this website while signed in</li>
+        <li>The name, email address, website, logo, and tagline of sponsorships that you bought on this website while signed in</li>
       </ul>
       <p>Acode can still be listed in your settings at GitHub, Google, or Apple. You can remove it there.</p>
       <h2>What we keep</h2>
@@ -90,10 +90,6 @@ export default function DeleteAccountPage() {
         </li>
         <li>
           <strong>Server logs</strong> can contain the number of your deleted account for some time.
-        </li>
-        <li>
-          <strong>The logo of a sponsorship</strong> that you bought on this website while signed in is no longer shown on our pages, but the file can
-          still be opened at its old address. To have it removed, write to us before you delete your account.
         </li>
         <li>
           <strong>Sponsorships that you bought in the app or without signing in</strong> are not linked to your account, so they stay. Write to us to

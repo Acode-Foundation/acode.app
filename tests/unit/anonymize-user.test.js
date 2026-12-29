@@ -4,6 +4,7 @@ const { comparePassword, encryptPassword } = require('../../server/password');
 const migration = require('../../server/migrations/016_add_apple_auth');
 const { logAppleError } = require('../../server/lib/appleOAuth');
 let revokeAppleToken;
+let removeSponsorImage;
 
 function loadUser(db) {
   const entityPath = require.resolve('../../server/entities/entity');
@@ -16,6 +17,7 @@ function loadUser(db) {
   Module._load = function load(request, parent, isMain) {
     if (request === '../lib/db' && parent?.filename.startsWith(`${process.cwd()}/server/entities/`)) return db;
     if (request === '../lib/appleOAuth' && parent?.filename === userPath) return { revokeAppleToken, logAppleError };
+    if (request === '../lib/sponsorImage' && parent?.filename === userPath) return { removeSponsorImage };
     return originalLoad.call(this, request, parent, isMain);
   };
 
@@ -115,6 +117,7 @@ describe('User.delete anonymization', () => {
 
   beforeEach(() => {
     revokeAppleToken = vi.fn(async () => {});
+    removeSponsorImage = vi.fn(async () => {});
     ({ db, User } = createDatabase());
   });
 
@@ -215,6 +218,26 @@ describe('User.delete anonymization', () => {
     expect(db.prepare("SELECT COUNT(*) count FROM user WHERE email = 'normal@example.com'").get().count).toBe(1);
   });
 
+  it('deletes the logos of its sponsorships, and only those', async () => {
+    db.exec(`INSERT INTO sponsor (id, user_id, name, email, image) VALUES
+      (2, 2, 'Second', 'sponsor@example.com', 'second.webp'), (3, 2, 'No logo', 'sponsor@example.com', ''),
+      (4, 2, 'No logo', 'sponsor@example.com', NULL), (5, 65421, 'Someone else', 'reported@example.com', 'other.png'),
+      (6, NULL, 'Bought in the app', 'normal@example.com', 'app.png')`);
+    await User.delete([User.ID, 2]);
+    expect(removeSponsorImage.mock.calls).toEqual([['identity.png'], ['second.webp']]);
+    expect(db.prepare("SELECT image FROM sponsor WHERE image != '' ORDER BY id").pluck().all()).toEqual(['other.png', 'app.png']);
+  });
+
+  it('still erases the account when a logo cannot be deleted, and goes on with the next one', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    db.exec("INSERT INTO sponsor (id, user_id, name, email, image) VALUES (2, 2, 'Second', 'sponsor@example.com', 'second.webp')");
+    removeSponsorImage.mockRejectedValueOnce(new Error('EACCES'));
+    await expect(User.delete([User.ID, 2])).resolves.toEqual([]);
+    expect(removeSponsorImage).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Logo of a deleted account not deleted'));
+    expect(db.prepare('SELECT role FROM user WHERE id = 2').get().role).toBe('deleted');
+  });
+
   it('rejects broad deletion conditions without changing matching users', async () => {
     await expect(User.delete([User.ROLE, 'user'])).rejects.toThrow('User deletion requires an exact ID condition');
     await expect(
@@ -306,6 +329,7 @@ describe('User.delete anonymization', () => {
     expect(db.prepare('SELECT name, role FROM user WHERE id = 2').get()).toEqual({ name: 'Normal User', role: 'user' });
     expect(db.prepare('SELECT COUNT(*) count FROM login WHERE user_id = 2').get().count).toBe(1);
     expect(db.prepare('SELECT paypal_email FROM payment_method WHERE id = 1').get().paypal_email).toBe('paypal@example.com');
+    expect(removeSponsorImage).not.toHaveBeenCalled();
     db.exec('DROP TRIGGER reject_sponsor_scrub');
     await expect(User.delete([User.ID, 2])).resolves.toEqual([]);
     expect(revokeAppleToken).toHaveBeenCalledTimes(2);

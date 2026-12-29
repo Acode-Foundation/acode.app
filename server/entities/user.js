@@ -3,7 +3,9 @@ const path = require('node:path');
 const { config } = require('dotenv');
 const db = require('../lib/db');
 const { revokeAppleToken, logAppleError } = require('../lib/appleOAuth');
+const { removeSponsorImage } = require('../lib/sponsorImage');
 const { encryptPassword } = require('../password');
+const log = require('../lib/log')('sponsor');
 const Entity = require('./entity');
 // Loaded for their tables: account deletion revokes the user's API keys and deletes synced settings and receipts.
 require('./apiKey');
@@ -157,6 +159,7 @@ class User extends Entity {
     const email = `deleted-user-${row.id}-${crypto.randomUUID()}@acode.invalid`;
     const password = encryptPassword(crypto.randomBytes(32).toString('hex'));
     const anonymize = db.transaction(() => {
+      const logos = db.prepare("SELECT image FROM sponsor WHERE user_id = ? AND image != ''").pluck().all(row.id);
       db.prepare('DELETE FROM login WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM app_auth_code WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM api_key WHERE user_id = ?').run(row.id);
@@ -220,9 +223,13 @@ class User extends Entity {
              primary_auth = NULL
          WHERE id = ?`,
       ).run(email, this.ROLE_DELETED, password, row.id);
+      return logos;
     });
 
-    anonymize();
+    // Only once the account is gone, so that a failed deletion keeps the logos. Anyone with the address of one could open it.
+    for (const logo of anonymize()) {
+      await removeSponsorImage(logo).catch((error) => log.warn('Logo of a deleted account not deleted', { error }));
+    }
     return [];
   }
 
