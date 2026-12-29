@@ -33,14 +33,14 @@ it('indexes the payout queries and allows each month to be saved once', () => {
 
 it('reports duplicate months without keeping the server from starting or changing money', () => {
   addSame();
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   migration.up(db);
-  expect(warn.mock.calls[0][1]).toBe('[{"user_id":7,"year":2026,"month":8}]');
+  expect(error).toHaveBeenCalledWith(expect.stringContaining('count=1 months="user 7 2026-9"'));
   expect(db.prepare('SELECT COUNT(*) AS count FROM user_earnings').get().count).toBe(2);
   // New duplicates are refused although the unique index could not be created.
   expect(addSame).toThrow('already saved');
   db.prepare('INSERT INTO user_earnings (user_id, year, month, amount) VALUES (7, 2026, 9, 10)').run();
   db.exec('UPDATE user_earnings SET amount = 11 WHERE month = 8');
   expect(plan('SELECT * FROM user_earnings WHERE user_id = 1 AND year = 1 AND month = 1')).toContain('idx_user_earnings_user_period');
-  warn.mockRestore();
+  error.mockRestore();
 });

@@ -1,5 +1,9 @@
-/* eslint-disable no-console */
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
+
+const createLog = require('./lib/log');
+// First, so that a crash while the rest is loaded is saved too.
+createLog.start();
+const log = createLog('server');
 
 const fs = require('node:fs');
 const http = require('node:http');
@@ -19,7 +23,7 @@ const Plugin = require('./entities/plugin');
 const User = require('./entities/user');
 const { getLoggedInUser, getWebLoggedInUser } = require('./lib/helpers');
 const { redirectPromotionHost } = require('./lib/promotionHost');
-const { promotionRedirectLimiter, sponsorImageLimiter, ogImageLimiter, pluginIconLimiter } = require('./lib/rateLimits');
+const { promotionRedirectLimiter, sponsorImageLimiter, ogImageLimiter, pluginIconLimiter, manifestLimiter } = require('./lib/rateLimits');
 const { redirectSignedIn } = require('./lib/guestOnly');
 const storeRedirect = require('./lib/storeRedirect');
 const { traffic } = require('./lib/traffic');
@@ -339,8 +343,8 @@ async function main() {
 
   app.get('/sponsor/image/:filename', sponsorImageLimiter, sendSponsorImage());
 
-  app.get('/manifest.json', (_req, res) => {
-    res.sendFile(path.resolve(__dirname, './manifest.json'));
+  app.get('/manifest.json', manifestLimiter, (_req, res) => {
+    res.sendFile('manifest.json', { root: __dirname });
   });
 
   app.get('/:filename', (req, res, next) => {
@@ -562,14 +566,14 @@ async function start() {
   try {
     require('./lib/promotions').trackingOrigin();
   } catch (error) {
-    console.error(`Promotion tracking unavailable: ${error.message}. Configure PROMOTION_TRACKING_ORIGIN before serving promotions.`);
+    log.error('Promotions unavailable, PROMOTION_TRACKING_ORIGIN must be set', { error });
   }
   await migrationRunner.run();
   // Settle plugin updates interrupted by a previous shutdown before serving requests. Other cluster workers may be
   // publishing meanwhile; their plugins are left alone.
   const pluginApi = require('./apis/plugin');
-  await pluginApi.reconcilePublishingScans().catch((error) => console.error('Failed to reconcile plugin scans:', error));
-  await pluginApi.sweepStagedFiles().catch((error) => console.error('Failed to sweep staged plugin files:', error));
+  await pluginApi.reconcilePublishingScans().catch((error) => log.error('Interrupted plugin updates not settled', { error }));
+  await pluginApi.sweepStagedFiles().catch((error) => log.error('Leftover plugin uploads not removed', { error }));
   require('./crons');
   await main();
   traffic.start();
@@ -577,7 +581,7 @@ async function start() {
   const server = http.createServer({ shouldUpgradeCallback: adminLive.shouldUpgrade }, app);
   server.on('upgrade', adminLive.handleUpgrade);
   server.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+    log.info('Worker started', { pid: process.pid, port: PORT, node: process.version });
   });
 }
 

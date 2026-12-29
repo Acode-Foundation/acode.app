@@ -21,6 +21,7 @@ const activateSponsor = require('../lib/activateSponsor');
 const notifyRefund = require('../lib/notifyRefund');
 const { decodeSponsorImage } = require('../lib/sponsorImage');
 const { sponsorOrderLimiter, sponsorVerifyLimiter } = require('../lib/rateLimits');
+const log = require('../lib/log')('payment');
 const { safeSponsorWebsite } = require('../../shared/sponsorWebsite');
 
 const router = Router();
@@ -235,7 +236,7 @@ router.post('/create-order', async (req, res) => {
           [RazorpayOrder.ID, reuseOrderId],
         );
       } catch (err) {
-        console.error('Failed to update razorpay_order:', err);
+        log.error('Plugin order not updated', { error: err, order: reuseOrderId, user: user.id, plugin: plugin.id });
         res.status(500).send({ error: 'Failed to update order' });
         return;
       }
@@ -252,7 +253,7 @@ router.post('/create-order', async (req, res) => {
           [RazorpayOrder.RECEIPT, receipt],
         );
       } catch (err) {
-        console.error('Failed to insert razorpay_order:', err);
+        log.error('Plugin order not saved', { error: err, user: user.id, plugin: plugin.id });
 
         const [raceRec] = await RazorpayOrder.get(
           [RazorpayOrder.RAZORPAY_ORDER_ID, RazorpayOrder.STATUS, RazorpayOrder.AMOUNT, RazorpayOrder.CURRENCY],
@@ -294,7 +295,7 @@ router.post('/create-order', async (req, res) => {
       displayCurrency: converted.currency,
     });
   } catch (error) {
-    console.error('Razorpay create order error:', error);
+    log.error('Plugin order not created', { error });
     res.status(500).send({ error: 'Failed to create order' });
   }
 });
@@ -345,7 +346,7 @@ router.post('/verify', async (req, res) => {
             [RazorpayOrder.RAZORPAY_ORDER_ID, razorpay_order_id],
             [RazorpayOrder.STATUS, RazorpayOrder.STATUS_CREATED],
           ],
-        ).catch((err) => console.error('Failed to set pending status in verify:', err));
+        ).catch((err) => log.error('Plugin order not marked as pending', { error: err, user: user.id, plugin: rzpOrder.notes?.pluginId }));
       }
 
       res.status(400).send({
@@ -389,7 +390,7 @@ router.post('/verify', async (req, res) => {
 
     res.send({ success: true, message: 'Payment verified and purchase recorded' });
   } catch (error) {
-    console.error('Razorpay verify error:', error);
+    log.error('Plugin payment not verified', { error });
     res.status(500).send({ error: 'Failed to verify payment' });
   }
 });
@@ -415,7 +416,7 @@ router.get('/check-ownership/:pluginId', async (req, res) => {
 
     res.send({ owned: !!order });
   } catch (error) {
-    console.error('Check ownership error:', error);
+    log.error('Plugin ownership not checked', { error });
     res.status(500).send({ error: 'Failed to check ownership' });
   }
 });
@@ -489,7 +490,7 @@ router.get('/my-purchases{/:pluginId}', async (req, res) => {
     // Filter out nulls (deleted plugins)
     res.send(purchasedPlugins.filter(Boolean));
   } catch (error) {
-    console.error('My purchases error:', error);
+    log.error('Purchases not loaded', { error });
     res.status(500).send({ error: 'Failed to fetch purchases' });
   }
 });
@@ -650,7 +651,7 @@ router.get('/orders', async (req, res) => {
 
     res.send(combined);
   } catch (error) {
-    console.error('Orders list error:', error);
+    log.error('Orders not loaded', { error });
     res.status(500).send({ error: 'Failed to fetch orders' });
   }
 });
@@ -768,7 +769,7 @@ router.get('/orders/:orderId', async (req, res) => {
       refundEligible,
     });
   } catch (error) {
-    console.error('Order detail error:', error);
+    log.error('Order not loaded', { error });
     res.status(500).send({ error: 'Failed to fetch order' });
   }
 });
@@ -790,13 +791,12 @@ router.get('/orders/:orderId', async (req, res) => {
  */
 router.post('/webhook', async (req, res) => {
   try {
-    console.log(`[Razorpay webhook] received`);
     const webhookSecret = process.env.PG_WEBHOOK_SECRET;
     const isProduction = process.env.NODE_ENV === 'production';
 
     // Require webhook secret in production
     if (isProduction && !webhookSecret) {
-      console.error('Webhook secret not configured in production');
+      log.error('Razorpay webhook secret is missing');
       res.status(500).send({ error: 'Webhook not configured' });
       return;
     }
@@ -814,7 +814,7 @@ router.post('/webhook', async (req, res) => {
         signature.length !== expectedSignature.length ||
         !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))
       ) {
-        console.warn('Webhook signature verification failed');
+        log.warn('Razorpay webhook with a wrong signature refused');
         res.status(400).send({ error: 'Invalid signature' });
         return;
       }
@@ -822,6 +822,7 @@ router.post('/webhook', async (req, res) => {
 
     // Parse the raw body to get event data
     const { event, payload } = JSON.parse(rawBody.toString());
+    log.debug('Razorpay webhook received', { event });
 
     switch (event) {
       case 'payment.captured': {
@@ -833,7 +834,9 @@ router.post('/webhook', async (req, res) => {
         if (rzpRecord) {
           // Razorpay can deliver it again after a refund.
           if ([RazorpayOrder.STATUS_CANCELLED, RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED].includes(rzpRecord.status)) {
-            console.log(`Ignoring payment.captured for ${rzpRecord.status} order ${orderId}`);
+            // Paid after it was cancelled, so the buyer may have got nothing, and nothing looks at it again.
+            const level = rzpRecord.status === RazorpayOrder.STATUS_CANCELLED ? 'error' : 'debug';
+            log[level]('Payment of a closed order ignored', { event, order: rzpRecord.id, status: rzpRecord.status });
             break;
           }
           if (!(await recordPayment(orderId, paymentId))) break;
@@ -851,7 +854,7 @@ router.post('/webhook', async (req, res) => {
         // An order can have both failed and captured attempts, delivered out of order.
         // A failed attempt must never revoke an already purchased plugin.
         const [record] = await RazorpayOrder.get(
-          [RazorpayOrder.STATUS, RazorpayOrder.RAZORPAY_PAYMENT_ID],
+          [RazorpayOrder.ID, RazorpayOrder.STATUS, RazorpayOrder.RAZORPAY_PAYMENT_ID],
           [RazorpayOrder.RAZORPAY_ORDER_ID, orderId],
         );
         const failureStates = [RazorpayOrder.STATUS_CREATED, RazorpayOrder.STATUS_PENDING];
@@ -864,7 +867,7 @@ router.post('/webhook', async (req, res) => {
           }
           if (payments.items?.some((attempt) => ['created', 'authorized', 'captured', 'refunded'].includes(attempt.status))) break;
         } catch (error) {
-          console.error('Failed to verify Razorpay order %s: %s', orderId, error.message);
+          log.error('Failed payment not checked with Razorpay', { error, order: record.id });
           // Invalid/missing provider orders need investigation, not endless webhook retries.
           const status = Number(error.statusCode ?? error.response?.status);
           if (status === 400 || status === 404) break;
@@ -902,7 +905,7 @@ router.post('/webhook', async (req, res) => {
             failedUser.name,
             'Your payment was not completed',
             `Your payment for <strong>${escapeHtml(itemName)}</strong> could not be completed. No charges were made. You can try again anytime from the ${isSponsor ? '<a href="https://acode.app/become-sponsor">sponsorship page</a>' : '<a href="https://acode.app/orders">Orders page</a>'}.<br><br>If you need help, reach out at <a href="https://acode.app/contact">acode.app/contact</a>.`,
-          ).catch((err) => console.error('Failed to send payment failure email:', err));
+          ).catch((err) => log.error('Payment failure email not sent', { error: err, user: failedRzpOrder.user_id }));
         }
         break;
       }
@@ -918,13 +921,12 @@ router.post('/webhook', async (req, res) => {
         if (rzpRecord) {
           // Razorpay can deliver it again after a refund.
           if ([RazorpayOrder.STATUS_CANCELLED, RazorpayOrder.STATUS_REFUNDING, RazorpayOrder.STATUS_REFUNDED].includes(rzpRecord.status)) {
-            console.log(`Ignoring order.paid for ${rzpRecord.status} order ${orderId}`);
+            // Paid after it was cancelled, so the buyer may have got nothing, and nothing looks at it again.
+            const level = rzpRecord.status === RazorpayOrder.STATUS_CANCELLED ? 'error' : 'debug';
+            log[level]('Payment of a closed order ignored', { event, order: rzpRecord.id, status: rzpRecord.status });
             break;
           }
-          if (rzpRecord.status === RazorpayOrder.STATUS_PAID) {
-            console.log(`Ignoring duplicate order.paid for already-paid order ${orderId}`);
-            break;
-          }
+          if (rzpRecord.status === RazorpayOrder.STATUS_PAID) break;
           // Open while the payment is looked up, also if an earlier attempt failed.
           if (!(await recordPayment(orderId, null))) break;
         }
@@ -946,8 +948,6 @@ router.post('/webhook', async (req, res) => {
         const orderId = payment.order_id;
         const paymentId = payment.id;
 
-        console.log(`[Razorpay webhook] ${event} for order ${orderId}, payment ${paymentId}`);
-
         // Transition from 'created' to 'pending' — payment was attempted, bank is processing.
         await RazorpayOrder.update(
           [
@@ -958,17 +958,16 @@ router.post('/webhook', async (req, res) => {
             [RazorpayOrder.RAZORPAY_ORDER_ID, orderId],
             [RazorpayOrder.STATUS, RazorpayOrder.STATUS_CREATED],
           ],
-        ).catch((err) => console.error(`Failed to set pending status via ${event} webhook:`, err));
+        ).catch((err) => log.error('Order not marked as pending', { error: err, event }));
         break;
       }
 
       case 'refund.created': {
         const paymentId = payload.refund.entity.payment_id;
-        console.log(`refund.created webhook for payment ${paymentId} (awaiting refund.processed)`);
         if (paymentId) {
           const [order] = await RazorpayOrder.get([RazorpayOrder.STATUS], [RazorpayOrder.RAZORPAY_PAYMENT_ID, paymentId]);
           if (order && order.status !== RazorpayOrder.STATUS_REFUNDED && order.status !== RazorpayOrder.STATUS_REFUNDING) {
-            markRefunding(paymentId).catch((err) => console.error('Failed to set refunding status via webhook:', err));
+            markRefunding(paymentId).catch((err) => log.error('Order not marked as refunding', { error: err }));
           }
         }
         break;
@@ -977,11 +976,9 @@ router.post('/webhook', async (req, res) => {
       case 'refund.processed': {
         const paymentId = payload.refund.entity.payment_id;
         if (!paymentId) {
-          console.warn('refund.processed webhook: no payment_id found');
+          log.warn('Refund without a payment ignored', { event });
           break;
         }
-
-        console.log(`Processing refund.processed webhook for payment ${paymentId}`);
 
         // Not 'refunded' until the purchase is cancelled, so that the order check repeats it if that fails.
         await markRefunding(paymentId);
@@ -996,19 +993,22 @@ router.post('/webhook', async (req, res) => {
           [RazorpayOrder.STATUS_REFUNDED, paymentId, RazorpayOrder.STATUS_REFUNDING],
           RazorpayOrder,
         );
-        if (refunded) notifyRefund(paymentId).catch((err) => console.error('Failed to send refund email via webhook:', err));
+        if (refunded) {
+          log.info('Refund processed', { product: refundOrder?.product_type });
+          notifyRefund(paymentId).catch((err) => log.error('Refund email not sent', { error: err, product: refundOrder?.product_type }));
+        }
 
         break;
       }
 
       default:
-        console.log(`Unhandled webhook event: ${event}`);
+        log.debug('Razorpay event not handled', { event });
     }
 
     // Always respond 200 to acknowledge receipt
     res.status(200).send({ status: 'ok' });
   } catch (error) {
-    console.error('Webhook error:', error);
+    log.error('Razorpay webhook not processed', { error });
     // Still respond 200 to prevent Razorpay from retrying
     res.status(200).send({ status: 'error', message: error.message });
   }
@@ -1048,7 +1048,7 @@ router.get('/payment-status/:paymentId', async (req, res) => {
       orderId: payment.order_id,
     });
   } catch (error) {
-    console.error('Payment status error:', error);
+    log.error('Payment status not loaded', { error });
     res.status(500).send({ error: 'Failed to fetch payment status' });
   }
 });
@@ -1098,7 +1098,7 @@ router.get('/pro-status', async (req, res) => {
       purchasedAt: user.pro_purchased_at || null,
     });
   } catch (error) {
-    console.error('Pro status error:', error);
+    log.error('Acode Pro status not loaded', { error });
     res.status(500).send({ error: 'Failed to fetch pro status' });
   }
 });
@@ -1125,7 +1125,7 @@ router.get('/sponsor-prices', async (req, res) => {
 
     res.send(result);
   } catch (error) {
-    console.error('Sponsor prices error:', error);
+    log.error('Sponsor prices not loaded', { error });
     res.status(500).send({ error: 'Failed to fetch sponsor prices' });
   }
 });
@@ -1233,7 +1233,7 @@ router.post('/create-pro-order', async (req, res) => {
           [RazorpayOrder.ID, reuseOrderId],
         );
       } catch (err) {
-        console.error('Failed to update razorpay_order (pro):', err);
+        log.error('Acode Pro order not updated', { error: err, order: reuseOrderId, user: user.id });
         res.status(500).send({ error: 'Failed to update order' });
         return;
       }
@@ -1250,7 +1250,7 @@ router.post('/create-pro-order', async (req, res) => {
           [RazorpayOrder.RECEIPT, receipt],
         );
       } catch (err) {
-        console.error('Failed to insert razorpay_order (pro):', err);
+        log.error('Acode Pro order not saved', { error: err, user: user.id });
 
         const [raceRec] = await RazorpayOrder.get(
           [RazorpayOrder.RAZORPAY_ORDER_ID, RazorpayOrder.STATUS, RazorpayOrder.AMOUNT, RazorpayOrder.CURRENCY],
@@ -1287,7 +1287,7 @@ router.post('/create-pro-order', async (req, res) => {
       displayCurrency: converted.currency,
     });
   } catch (error) {
-    console.error('Razorpay create pro order error:', error);
+    log.error('Acode Pro order not created', { error });
     res.status(500).send({ error: 'Failed to create order' });
   }
 });
@@ -1344,7 +1344,7 @@ router.post('/verify-pro', async (req, res) => {
             [RazorpayOrder.RAZORPAY_ORDER_ID, razorpay_order_id],
             [RazorpayOrder.STATUS, RazorpayOrder.STATUS_CREATED],
           ],
-        ).catch((err) => console.error('Failed to set pending status in verify-pro:', err));
+        ).catch((err) => log.error('Acode Pro order not marked as pending', { error: err, user: user.id }));
       }
 
       res.status(400).send({
@@ -1371,7 +1371,7 @@ router.post('/verify-pro', async (req, res) => {
     const expectedPrice = Number(await AppConfig.getValue('acode_pro_price'));
     const orderInrPrice = Number(rzpOrder.notes?.original_amount_inr);
     if (orderInrPrice && orderInrPrice !== expectedPrice) {
-      console.warn(`Pro price changed: notes INR ${orderInrPrice} vs config ${expectedPrice}. Accepting payment.`);
+      log.warn('Acode Pro bought at an earlier price', { paid: orderInrPrice, price: expectedPrice, user: user.id });
     }
     const orderTargetCurrency = rzpOrder.notes?.target_currency;
     if (orderTargetCurrency && !CURRENCIES[orderTargetCurrency]) {
@@ -1388,7 +1388,7 @@ router.post('/verify-pro', async (req, res) => {
 
     res.send({ success: true, message: 'Acode Pro activated' });
   } catch (error) {
-    console.error('Razorpay verify pro error:', error);
+    log.error('Acode Pro payment not verified', { error });
     res.status(500).send({ error: 'Failed to verify payment' });
   }
 });
@@ -1543,7 +1543,7 @@ router.post('/create-sponsor-order', sponsorOrderLimiter, async (req, res) => {
       );
     } catch (error) {
       // Without both there would be nothing to activate after the payment.
-      console.error('Failed to save the sponsor order:', error);
+      log.error('Sponsor order not saved', { error, user: userId });
       removeImageFile(imageFilename);
       await Sponsor.delete([Sponsor.ORDER_ID, order.id]).catch(() => {});
       res.status(500).send({ error: 'Failed to create order' });
@@ -1561,7 +1561,7 @@ router.post('/create-sponsor-order', sponsorOrderLimiter, async (req, res) => {
       displayCurrency: converted.currency,
     });
   } catch (error) {
-    console.error('Razorpay create sponsor order error:', error);
+    log.error('Sponsor order not created', { error });
     res.status(500).send({ error: 'Failed to create order' });
   }
 });
@@ -1604,7 +1604,7 @@ router.post('/verify-sponsor', sponsorVerifyLimiter, async (req, res) => {
             [RazorpayOrder.RAZORPAY_ORDER_ID, razorpay_order_id],
             [RazorpayOrder.STATUS, RazorpayOrder.STATUS_CREATED],
           ],
-        ).catch((err) => console.error('Failed to set pending status in verify-sponsor:', err));
+        ).catch((err) => log.error('Sponsor order not marked as pending', { error: err, user: user?.id }));
       }
 
       res.status(400).send({
@@ -1640,7 +1640,7 @@ router.post('/verify-sponsor', sponsorVerifyLimiter, async (req, res) => {
 
     res.send({ success: true, message: 'Thank you for sponsoring Acode!' });
   } catch (error) {
-    console.error('Razorpay verify sponsor error:', error);
+    log.error('Sponsor payment not verified', { error });
     res.status(500).send({ error: 'Failed to verify payment' });
   }
 });
@@ -1696,14 +1696,14 @@ router.post('/refund-pro', async (req, res) => {
         refundErr?.error?.code === 'BAD_REQUEST_ERROR' && refundErr?.error?.description === 'The payment has been fully refunded already';
 
       if (isAlreadyRefunded) {
-        console.log(`Pro refund: payment ${purchaseToken} was already refunded`);
-        markRefunding(purchaseToken).catch((err) => console.error('Failed to update razorpay_order refund status:', err));
+        log.info('Acode Pro was already refunded', { user: user.id });
+        markRefunding(purchaseToken).catch((err) => log.error('Acode Pro order not marked as refunding', { error: err, user: user.id }));
         res.send({ success: true, message: 'This payment was already refunded.' });
         return;
       }
 
       // Razorpay refund failed — restore Pro status so user isn't left in limbo
-      console.error('Razorpay refund API failed, restoring Pro status:', refundErr);
+      log.error('Acode Pro refund failed at Razorpay', { error: refundErr, user: user.id });
       await User.update(
         [
           [User.ACODE_PRO, 1],
@@ -1716,11 +1716,11 @@ router.post('/refund-pro', async (req, res) => {
       return;
     }
 
-    markRefunding(purchaseToken).catch((err) => console.error('Failed to update razorpay_order refund status:', err));
+    markRefunding(purchaseToken).catch((err) => log.error('Acode Pro order not marked as refunding', { error: err, user: user.id }));
 
     res.send({ success: true, message: 'Refund initiated. It may take 5-7 business days to reflect.' });
   } catch (error) {
-    console.error('Razorpay refund pro error:', error);
+    log.error('Acode Pro refund not processed', { error });
     res.status(500).send({ error: 'Failed to process refund' });
   }
 });
@@ -1789,7 +1789,7 @@ router.post('/refund-plugin', async (req, res) => {
         refundErr?.error?.code === 'BAD_REQUEST_ERROR' && refundErr?.error?.description === 'The payment has been fully refunded already';
       if (!isAlreadyRefunded) throw refundErr;
 
-      console.log(`Plugin refund: payment ${order.token} was already refunded`);
+      log.info('Plugin was already refunded', { purchase: order.id, user: user.id, plugin: order.plugin_id });
     }
 
     // Update order state to canceled and zero out amount
@@ -1801,11 +1801,13 @@ router.post('/refund-plugin', async (req, res) => {
       [Order.ID, order.id],
     );
 
-    markRefunding(order.token).catch((err) => console.error('Failed to update razorpay_order refund status:', err));
+    markRefunding(order.token).catch((err) =>
+      log.error('Plugin order not marked as refunding', { error: err, purchase: order.id, user: user.id, plugin: order.plugin_id }),
+    );
 
     res.send({ success: true, message: 'Refund initiated. It may take 5-7 business days to reflect.' });
   } catch (error) {
-    console.error('Razorpay refund plugin error:', error);
+    log.error('Plugin refund not processed', { error });
     res.status(500).send({ error: 'Failed to process refund' });
   }
 });
@@ -1845,7 +1847,7 @@ router.get('/currency-config', async (req, res) => {
 
     res.send(detectUserCurrency(req));
   } catch (error) {
-    console.error('Currency config error:', error);
+    log.error('Currency not loaded', { error });
     res.status(500).send({ error: 'Failed to fetch currency config' });
   }
 });
@@ -1854,7 +1856,7 @@ router.get('/currencies', (_req, res) => {
   try {
     res.send(getAllCurrencies());
   } catch (error) {
-    console.error('Currencies list error:', error);
+    log.error('Currencies not loaded', { error });
     res.status(500).send({ error: 'Failed to fetch currencies' });
   }
 });
@@ -1898,15 +1900,15 @@ router.post('/cancel-order', async (req, res) => {
     const [verify] = await RazorpayOrder.get([RazorpayOrder.STATUS], [RazorpayOrder.RAZORPAY_ORDER_ID, razorpayOrderId]);
 
     if (!verify || verify.status !== RazorpayOrder.STATUS_CANCELLED) {
-      console.error(`Cancel-order update failed for ${razorpayOrderId}: read-back status=${verify?.status}`, { razorpayOrderId });
+      log.error('Order still not cancelled after the update', { order: order.id, status: verify?.status, user: user.id });
       res.status(500).send({ error: 'Failed to cancel order. Please try again.' });
       return;
     }
 
-    console.log(`Order ${razorpayOrderId} cancelled by user ${user.id}`);
+    log.info('Order cancelled', { order: order.id, user: user.id });
     res.send({ success: true, message: 'Order cancelled', status: verify.status });
   } catch (error) {
-    console.error('Cancel order error:', error);
+    log.error('Order not cancelled', { error });
     res.status(500).send({ error: 'Failed to cancel order' });
   }
 });

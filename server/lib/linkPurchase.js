@@ -4,6 +4,7 @@ const ProLinkRequest = require('../entities/proLinkRequest');
 const Order = require('../entities/purchaseOrder');
 const User = require('../entities/user');
 const { isUnknownToGooglePlay } = require('./googlePurchase');
+const log = require('./log')('store');
 const { PRO_PRODUCT_ID, REQUEST_OPTIONS, findProPurchase } = require('./proStoreOrder');
 const saveGooglePurchase = require('./saveGooglePurchase');
 const { googlePackages } = require('./sponsorPurchase');
@@ -38,7 +39,7 @@ async function linkPurchase(user, purchase) {
       return { status, message: error.message };
     }
     // Never the message, which can contain the token.
-    console.error(`A purchase of ${productId} can’t be linked:`, error.code ?? error.status ?? error.name);
+    log.error('Purchase not linked', { product: productId, error: String(error.code ?? error.status ?? error.name) });
     return { status: 'unavailable', message: 'We can’t link this purchase right now. Please try again later.' };
   }
 }

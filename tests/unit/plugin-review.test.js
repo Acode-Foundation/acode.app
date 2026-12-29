@@ -23,7 +23,7 @@ it('counts legacy written reviews using the same whitespace rule as the client',
   try {
     db.exec(`CREATE TABLE user (id INTEGER PRIMARY KEY, name TEXT, email TEXT, github TEXT, website TEXT, verified INTEGER);
       CREATE TABLE comment (id INTEGER PRIMARY KEY, plugin_id TEXT, comment TEXT);`);
-    const Entity = loadEntity('entity', { '../lib/db': db });
+    const Entity = loadEntity('entity', { '../lib/db': db, '../lib/log': require('../../server/lib/log') });
     const plugin = loadEntity('plugin', { './entity': Entity, '../lib/writtenReview': require('../../server/lib/writtenReview') });
     db.prepare('INSERT INTO plugin (id) VALUES (?)').run('example');
     const insert = db.prepare('INSERT INTO comment (plugin_id, comment) VALUES (?, ?)');

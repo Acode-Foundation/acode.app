@@ -1,5 +1,6 @@
 const StoreNotificationError = require('./storeNotificationError');
 const storeEventTime = require('./storeEventTime');
+const log = require('./log')('store');
 
 const KEYS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
@@ -65,7 +66,7 @@ function readGooglePlayNotification(body) {
   try {
     return JSON.parse(Buffer.from(body.message.data, 'base64').toString('utf8')) ?? {};
   } catch {
-    console.warn('Ignored a notification of Google Play that can’t be read');
+    log.warn('Unreadable notification of Google Play ignored');
   }
 }
 
@@ -73,9 +74,9 @@ function readGooglePlayNotification(body) {
 function logGooglePlayEvent(notification) {
   const { packageName, eventTimeMillis, oneTimeProductNotification: product, voidedPurchaseNotification: voided } = notification;
   let event;
-  if (product) event = `${ONE_TIME_EVENTS[product.notificationType] ?? `type ${product.notificationType}`} ${product.sku}`;
+  if (product) event = ONE_TIME_EVENTS[product.notificationType] ?? `type ${product.notificationType}`;
   else if (voided) event = REFUND_EVENTS[voided.refundType] ?? `refunded (type ${voided.refundType})`;
   else if (notification.testNotification) event = 'test';
   else event = Object.keys(notification).find((key) => key.endsWith('Notification')) ?? 'unknown';
-  console.log(`Google Play event: ${event}, ${packageName}, ${storeEventTime(eventTimeMillis)}`);
+  log.info('Google Play event', { event, product: product?.sku, app: packageName, time: storeEventTime(eventTimeMillis) });
 }

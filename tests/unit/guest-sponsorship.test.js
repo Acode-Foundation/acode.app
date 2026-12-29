@@ -208,13 +208,20 @@ it('gives a paid renewal a new term, also in a row with the end of the last one'
 
 it('reports a payment without a sponsorship, but not a repeated one', async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const { orderId } = await create();
+  const { orderId } = await create({}, 101);
+  const { id } = db.prepare('SELECT id FROM razorpay_order WHERE razorpay_order_id = ?').get(orderId);
   await event('payment.captured', orderId);
   await event('payment.captured', orderId);
   expect(error).not.toHaveBeenCalled();
   db.prepare('DELETE FROM sponsor WHERE order_id = ?').run(orderId);
   await event('payment.captured', orderId);
-  expect(error.mock.calls).toEqual([[expect.stringContaining('no sponsorship'), orderId, `pay_${orderId}`]]);
+  // The order is deleted along with an abandoned sponsorship.
+  db.prepare('DELETE FROM razorpay_order WHERE id = ?').run(id);
+  await event('payment.captured', orderId);
+  expect(error.mock.calls).toEqual([
+    [expect.stringMatching(new RegExp(`no sponsorship for it {2}order=${id} user=101$`))],
+    [expect.stringMatching(/no sponsorship for it {2}user=101$/)],
+  ]);
   error.mockRestore();
 });
 

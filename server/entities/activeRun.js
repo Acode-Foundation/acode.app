@@ -1,5 +1,6 @@
 const Entity = require('./entity');
 const db = require('../lib/db');
+const log = require('../lib/log')('db');
 
 // Long runs that other processes have to know about: cluster workers, and scripts started by hand.
 const table = `CREATE TABLE IF NOT EXISTS active_run (
@@ -39,7 +40,7 @@ class ActiveRun extends Entity {
       try {
         action();
       } catch (error) {
-        console.error(`Failed to update the active ${name} run:`, error);
+        log.error('Active run not updated', { run: name, error });
       }
     };
     const beat = () =>

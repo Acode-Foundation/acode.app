@@ -18,6 +18,7 @@ function load(file, dependencies) {
     console,
     Date,
     require(name) {
+      if (name === '../lib/log') return require('../../server/lib/log');
       if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
       return dependencies[name];
     },

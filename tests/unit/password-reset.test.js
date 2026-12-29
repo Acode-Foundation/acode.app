@@ -26,7 +26,6 @@ beforeEach(async () => {
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(new URL('../../server/apis/password.js', import.meta.url), 'utf8'), {
     module,
-    console: { error: () => {} },
     require: (name) =>
       ({
         express: { Router },
@@ -36,6 +35,7 @@ beforeEach(async () => {
         '../lib/emailCode': { consumeEmailCode: (...args) => consumeEmailCode(...args) },
         '../lib/helpers': { getWebLoggedInUser: async () => null },
         '../lib/rateLimits': { emailCodeCheckLimiter: (_req, _res, next) => next() },
+        '../lib/log': () => ({ error() {} }),
         '../password': {
           comparePassword: () => false,
           encryptPassword: (p) => `hash:${p}`,

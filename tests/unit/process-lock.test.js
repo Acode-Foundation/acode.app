@@ -114,14 +114,14 @@ describe('createProcessLock', () => {
   });
 
   it('returns the result even if the release fails, and releases it later', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(first.store, 'release').mockImplementationOnce(() => {
       throw new Error('database is locked');
     });
     await expect(first.withLock('p', async () => 'done')).resolves.toBe('done');
     expect(rows()).toHaveLength(1);
     await expect(second.withLock('p', async () => 'next')).resolves.toBe('next');
-    error.mockRestore();
+    warn.mockRestore();
   });
 
   it('takes over at once from a process that is gone', async () => {

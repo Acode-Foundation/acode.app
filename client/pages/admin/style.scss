@@ -84,6 +84,40 @@
   }
 }
 
+// Beside the choices of a tab that updates itself (liveControls.js).
+#admin {
+  .live-controls {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+
+    @media (max-width: 700px) {
+      width: 100%;
+      justify-content: space-between;
+    }
+  }
+
+  .live-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--page-muted);
+    font-size: 0.82rem;
+
+    &::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #0aac23;
+    }
+
+    &[data-paused='true']::before {
+      background: #7c8493;
+    }
+  }
+}
+
 // What only one tab has.
 #admin {
   .user-verified {

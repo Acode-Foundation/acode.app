@@ -3,6 +3,7 @@ const Plugin = require('../entities/plugin');
 const moment = require('moment');
 const { googlePurchaseCompletion, purchaseErrorReason } = require('./googlePurchase');
 const checkGooglePurchaseAccounting = require('./checkGooglePurchaseAccounting');
+const log = require('./log')('cron');
 
 const args = process.argv.slice(2);
 const startDateArg = args[0];
@@ -19,7 +20,7 @@ if (startDateArg && endDateArg) {
 
     await updateOrder(startDateArg, endDateArg, google);
   })().catch((error) => {
-    console.error(error);
+    log.error('Orders not updated', { error });
     process.exitCode = 1;
   });
 }
@@ -51,7 +52,7 @@ async function updateOrder(startDate, endDate, google) {
 
       const [plugin] = await Plugin.get([Plugin.SKU, Plugin.PRICE], [Plugin.ID, pluginId]);
       if (!plugin) {
-        console.log(`Plugin ${pluginId} not found`);
+        log.error('Plugin of an order not found', { order: rowId, plugin: pluginId });
         failedOrders.push(rowId);
         continue;
       }
@@ -95,7 +96,7 @@ async function updateOrder(startDate, endDate, google) {
         ]);
       }
     } catch (error) {
-      console.error('Error updating order %s: %s', order.id, purchaseErrorReason(error));
+      log.error('Order not updated', { order: order.id, error: purchaseErrorReason(error) });
       if (error.code === 'GOOGLE_PURCHASE_REVIEW_REQUIRED') heldOrders.push(order.id);
       else failedOrders.push(order.id);
     }

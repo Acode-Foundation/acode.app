@@ -239,7 +239,7 @@ describe('User.delete anonymization', () => {
     await expect(User.delete([User.ID, 2])).resolves.toEqual([]);
     if (token) expect(revokeAppleToken).toHaveBeenCalledWith(token);
     else expect(revokeAppleToken).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith('Apple account deletion revocation failed:', expect.objectContaining({ reason: expect.any(String) }));
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/Apple operation failed {2}operation="account deletion revocation" error=\w+/));
     expect(JSON.stringify(log.mock.calls)).not.toContain('sensitive-provider-response');
     expect(JSON.stringify(log.mock.calls)).not.toContain('encrypted-refresh-token');
     expect(db.prepare('SELECT COUNT(*) count FROM login WHERE user_id = 2').get().count).toBe(0);
@@ -259,7 +259,7 @@ describe('User.delete anonymization', () => {
       const [row] = await User.get(columns, [User.ID, 2]);
       expect(row).not.toHaveProperty('apple_refresh_token');
     }
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       db.exec(
         "CREATE TRIGGER reject_apple_credential BEFORE UPDATE OF apple_refresh_token, password ON user BEGIN SELECT RAISE(ABORT, 'forced failure'); END",

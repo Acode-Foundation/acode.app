@@ -1,11 +1,12 @@
 const { FALLBACK_CURRENCY } = require('./currencyMap');
 const { getSubunitDigits, getCurrencySymbol } = require('./currencyMap');
+const log = require('./log')('rates');
 
 const CACHE_TTL = 3600000;
 const API_URL = `https://v6.exchangerate-api.com/v6/${process.env.EXCHANGERATE_API}/latest/INR`;
 
 if (!process.env.EXCHANGERATE_API) {
-  console.error('EXCHANGERATE_API environment variable is not set. Currency conversion will be unavailable.');
+  log.error('EXCHANGERATE_API is not set, so prices stay in INR');
 }
 
 let cache = {
@@ -34,9 +35,6 @@ async function fetchRates() {
     };
 
     return data.conversion_rates;
-  } catch (error) {
-    console.error('ExchangeRate-API request failed:', error.message);
-    throw error;
   } finally {
     clearTimeout(timeout);
   }
@@ -52,11 +50,11 @@ async function getRates() {
     return { rates, cached: false };
   } catch (error) {
     if (cache.rates) {
-      console.warn('Failed to refresh exchange rates, using stale cache:', error.message);
+      log.warn('Exchange rates not refreshed, older ones are used', { error });
       return { rates: cache.rates, cached: true, stale: true };
     }
 
-    console.error('Failed to fetch exchange rates and no cache available:', error.message);
+    log.error('Exchange rates not loaded, prices stay in INR', { error });
     return null;
   }
 }
@@ -89,7 +87,6 @@ async function convertPrice(amountInINR, targetCurrency) {
 
   const result = await getRates();
   if (!result) {
-    console.warn(`Exchange rates unavailable, returning INR price for ${target}`);
     return {
       rate: 1,
       amount,
@@ -126,7 +123,7 @@ async function refreshRates() {
   try {
     await fetchRates();
   } catch (error) {
-    console.error('refreshRates: failed to refresh rates:', error.message);
+    log.error('Exchange rates not refreshed', { error });
     throw error;
   }
 }

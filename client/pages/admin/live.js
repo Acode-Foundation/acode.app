@@ -7,7 +7,7 @@ import { trafficInterval } from '../../../shared/trafficIntervals';
 
 const PATH = '/api/admin/live';
 const CHECK_INTERVAL = 1000;
-const POLL_INTERVALS = { traffic: trafficInterval, promotions: () => 30000, subscriptions: () => 30000, dashboard: () => 60000 };
+const POLL_INTERVALS = { traffic: trafficInterval, promotions: () => 30000, subscriptions: () => 30000, dashboard: () => 60000, logs: () => 5000 };
 const MAX_RETRY_DELAY = 30000;
 /** The server sends something at least every 30 seconds. A connection can die without the browser noticing, so silence means it is gone. */
 const MAX_SILENCE = 75000;
@@ -25,7 +25,7 @@ let startedAt = 0;
 
 /**
  * @param {object} options
- * @param {'traffic' | 'promotions' | 'subscriptions' | 'dashboard'} options.topic
+ * @param {'traffic' | 'promotions' | 'subscriptions' | 'dashboard' | 'logs'} options.topic
  * @param {() => string | undefined} [options.param] Read again on every check, so it may change
  * @param {() => boolean} options.isActive Whether the numbers are on screen
  * @param {(data: object) => void} options.onData

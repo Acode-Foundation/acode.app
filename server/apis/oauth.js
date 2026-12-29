@@ -17,6 +17,7 @@ const {
   issueTokenAndLogin,
   generateRandomPassword,
 } = require('../lib/oauth');
+const log = require('../lib/log')('auth');
 
 const route = Router();
 route.get(['/github', '/google', '/apple'], (req, res, next) => {
@@ -216,7 +217,7 @@ route.get('/github/callback', oauthCallbackLimiter, async (req, res) => {
       await handleLogin('github', ghUser, req, res, oauthRedirect);
     }
   } catch (error) {
-    console.error('GitHub OAuth error:', error);
+    log.error('GitHub sign-in failed', { error });
     res.redirect(loginErrorRedirect(oauthRedirect, 'Unable to sign in with GitHub. Please try again.'));
   }
 });
@@ -262,7 +263,7 @@ route.get('/google/callback', oauthCallbackLimiter, async (req, res) => {
       await handleLogin('google', googleUser, req, res, oauthRedirect);
     }
   } catch (error) {
-    console.error('Google OAuth error:', error);
+    log.error('Google sign-in failed', { error });
     res.redirect(loginErrorRedirect(oauthRedirect, 'Unable to sign in with Google. Please try again.'));
   }
 });

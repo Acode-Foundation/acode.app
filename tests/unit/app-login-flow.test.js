@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import express from 'express';
 import * as rateLimit from 'express-rate-limit';
 import moment from 'moment';
+import createLog from '../../server/lib/log';
 import { safeAccountRedirect } from '../../shared/accountRedirect';
 import * as paymentMethods from '../../shared/paymentMethods';
 
@@ -695,6 +696,7 @@ function load(path, dependencies, globals = {}) {
     ...globals,
     require(name) {
       if (name in dependencies) return dependencies[name];
+      if (name === '../lib/log') return createLog;
       if (name.startsWith('../entities/')) return {};
       throw new Error(`Unmocked dependency: ${name}`);
     },

@@ -211,6 +211,7 @@ describe('developer earnings', () => {
       '../entities/plugin': {},
       './googlePurchase': {},
       './checkGooglePurchaseAccounting': {},
+      './log': () => ({ error() {} }),
       moment,
     };
     vm.runInNewContext(fs.readFileSync(require.resolve('../../server/lib/updateOrders'), 'utf8'), {

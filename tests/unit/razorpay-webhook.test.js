@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import vm from 'node:vm';
 import { Router } from 'express';
 import escapeHtml from '../../server/lib/escapeHtml';
+import log from '../../server/lib/log';
 
 const filename = path.resolve(import.meta.dirname, '../../server/apis/razorpay.js');
 const source = fs.readFileSync(filename, 'utf8');
@@ -79,6 +80,7 @@ beforeEach(() => {
     '../lib/notifyRefund': vi.fn(),
     '../lib/notifyPurchase': vi.fn(),
     '../lib/sponsorImage': {},
+    '../lib/log': log,
     '../lib/rateLimits': { sponsorOrderLimiter: vi.fn(), sponsorVerifyLimiter: vi.fn() },
     '../../shared/sponsorWebsite': {},
   };

@@ -4,6 +4,7 @@ const { bundleId } = require('../lib/sponsorPurchase');
 const { refreshAppleSponsorPurchase } = require('../lib/appleSponsorPurchase');
 
 const { logSponsorError } = require('../lib/sponsorError');
+const log = require('../lib/log')('cron');
 
 const androidpublisher = google.androidpublisher('v3');
 
@@ -36,7 +37,7 @@ module.exports = async () => {
       } else if (error?.code === 'ETIMEDOUT' || error?.name === 'TypeError' || status === 429 || status >= 500) {
         appleUnavailable = ++appleFailures >= 3;
       }
-      if (appleUnavailable) console.warn('Skipping remaining Apple sponsor checks until the next daily run; Google checks will continue.');
+      if (appleUnavailable) log.warn('Apple sponsor checks skipped until the next daily run');
     }
   }
 };

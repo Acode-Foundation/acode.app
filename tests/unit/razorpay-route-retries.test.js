@@ -288,6 +288,15 @@ describe.each(PRODUCTS)('a %s order', (product) => {
     expect(sendEmail).toHaveBeenCalledOnce();
   });
 
+  it('is left alone if order.paid comes again', async () => {
+    await send('order.paid', product);
+    razorpay.orders.fetchPayments.mockClear();
+    await send('order.paid', product);
+    expect(razorpay.orders.fetchPayments).not.toHaveBeenCalled();
+    expect(order()).toEqual({ status: 'paid', payment: PAYMENT });
+    expect(sendEmail).toHaveBeenCalledOnce();
+  });
+
   it('stays open if Razorpay does not answer order.paid', async () => {
     razorpay.orders.fetchPayments.mockRejectedValueOnce(new Error('Unavailable'));
     await send('order.paid', product);

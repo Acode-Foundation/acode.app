@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import util from 'node:util';
 import vm from 'node:vm';
 import Handlebars from 'handlebars';
 
@@ -6,6 +7,7 @@ it('escapes the greeting name while preserving intentional message HTML', async 
   const sendMail = vi.fn(async () => ({ messageId: 'test' }));
   const module = { exports: {} };
   const dependencies = {
+    'node:util': util,
     nodemailer: { createTransport: () => ({ sendMail }) },
     dotenv: { config() {} },
     handlebars: Handlebars,

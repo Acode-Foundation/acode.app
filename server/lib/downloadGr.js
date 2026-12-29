@@ -4,6 +4,7 @@ const path = require('node:path');
 const JsZip = require('jszip');
 const csvToJSON = require('csvtojson');
 const { Storage } = require('@google-cloud/storage');
+const log = require('./log')('earnings');
 
 const storage = new Storage({
   projectId: 'pc-api-7966583793961491942-480',
@@ -39,7 +40,7 @@ async function downloadReport(year, month, type = 'earnings') {
     throw new Error('Invalid report type');
   }
 
-  console.log(`Downloading report from prefix: ${prefix}`);
+  log.debug('Downloading a Google report', { report: prefix });
   const [files] = await bucket.getFiles({ prefix });
 
   if (files.length === 0) {

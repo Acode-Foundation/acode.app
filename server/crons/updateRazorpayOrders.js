@@ -1,4 +1,3 @@
-/* eslint-disable no-console */
 const updateRazorpayOrders = require('../lib/updateRazorpayOrders');
 const { createNotifier } = require('../lib/cronNotifier');
 

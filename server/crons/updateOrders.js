@@ -7,10 +7,11 @@ const acknowledgeSales = require('../lib/acknowledgeSales');
 const { refundMissed } = require('../lib/refundPurchase');
 const updateOrders = require('../lib/updateOrders');
 const notifyByEmail = require('../lib/notifyByEmail');
+const log = require('../lib/log')('cron');
 
 module.exports = async () => {
   try {
-    config({ path: path.resolve(__dirname, '../.env') });
+    config({ path: path.resolve(__dirname, '../.env'), quiet: true });
     await setAuth();
 
     const now = moment();
@@ -42,6 +43,6 @@ module.exports = async () => {
     notifyByEmail('dellevenjack+notification@gmail.com', 'Ajit Kumar', 'Daily cron job completed', 'Cron job completed successfully');
   } catch (error) {
     notifyByEmail('me@ajitkumar.dev', 'Ajit Kumar', 'Daily cron job failed', `Cron job failed, ${error.message}`);
-    console.error(error);
+    log.error('Daily order sync failed', { error });
   }
 };

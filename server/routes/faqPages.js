@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { faqMetadata } = require('../../shared/faqs');
 const { builtin, findFaq, readFaqCatalog } = require('../lib/faqCatalog');
 const { detailError } = require('../lib/publicMetadata');
+const log = require('../lib/log')('faq');
 
 function faqPages(render, read = readFaqCatalog) {
   const router = Router();
@@ -13,7 +14,7 @@ function faqPages(render, read = readFaqCatalog) {
       if (id) item = await findFaq(id, read);
       else catalog = await read();
     } catch (error) {
-      console.error('Could not load FAQ catalog:', error.message);
+      log.error('Questions not loaded', { error });
       res.set('Cache-Control', 'no-store');
       if (id)
         return res.status(503).send(render(`/faqs/${encodeURIComponent(id)}`, detailError('Question temporarily unavailable', '/faqs', 'All FAQs')));

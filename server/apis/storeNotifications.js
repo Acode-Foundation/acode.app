@@ -4,6 +4,7 @@ const { logAppStoreEvent, readAppStoreNotification } = require('../lib/appStoreN
 const { resume } = require('../lib/failedRequests');
 const { logGooglePlayEvent, readGooglePlayNotification, verifyPushToken } = require('../lib/googlePlayNotification');
 const { acknowledgeGooglePurchase } = require('../lib/googlePurchase');
+const log = require('../lib/log')('store');
 const { storeNotificationLimiter } = require('../lib/rateLimits');
 const { refundGooglePurchase, refundPro } = require('../lib/refundPurchase');
 const StoreNotificationError = require('../lib/storeNotificationError');
@@ -55,7 +56,7 @@ route.post('/google-play', async (req, res) => {
 route.use((error, _req, res, next) => {
   if (!(error instanceof StoreNotificationError)) return next(error);
   // What was refused is only in the failure log, which counts equal ones together, because anyone can send that.
-  if (error.status === 503) console.error(error.message, error.reason);
+  if (error.status === 503) log.error('Store notification not handled', { error: error.message, cause: error.reason });
   res.status(error.status).send({ error: error.message });
 });
 

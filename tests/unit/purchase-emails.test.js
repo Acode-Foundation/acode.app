@@ -18,11 +18,11 @@ async function notify(file, plugin) {
     './escapeHtml': escapeHtml,
     './helpers': { formatAmount: (amount) => amount.toFixed(2) },
     './currencyMap': currencyMap,
+    './log': () => ({ error() {} }),
   };
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(new URL(`../../server/lib/${file}.js`, import.meta.url), 'utf8'), {
     module,
-    console,
     require(name) {
       if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
       return dependencies[name];

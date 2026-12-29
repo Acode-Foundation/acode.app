@@ -294,6 +294,8 @@ it('keeps the address out of the log if an email is refused', async () => {
   );
   notifyRequester({ user_name: 'Ann', user_email: 'ann@example.com', store: 'app_store', order_id: 'X' }, 'removed', 'Refunded');
   await vi.waitFor(() => expect(print).toHaveBeenCalled());
-  expect(print.mock.calls).toEqual([['Email "%s" failed: %s', 'Acode Pro was removed from your account', 'EENVELOPE 550']]);
+  expect(print.mock.calls).toEqual([
+    [expect.stringMatching(/Email not sent {2}subject="Acode Pro was removed from your account" error="EENVELOPE 550"$/)],
+  ]);
   print.mockRestore();
 });

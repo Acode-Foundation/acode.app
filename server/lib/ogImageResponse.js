@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { OG_CACHE_MS, RETRY_MS, CACHE_BYTES, isTemporaryImage } = require('./ogImageCachePolicy');
+const log = require('./log')('image');
 
 const OG_CACHE_CONTROL = `public, max-age=${OG_CACHE_MS / 1000}, stale-while-revalidate=86400`;
 const CACHE_LIMIT = 100;
@@ -19,7 +20,7 @@ function createGenerationQueue(concurrency = 2, queueLimit = 16, timeoutMs = 150
         Object.assign(new Error('OG generation timed out'), { status: 503, code: 'OG_TIMEOUT', retryAfter: Math.ceil(timeoutMs / 1000) });
       const timer = setTimeout(() => {
         // One log per active job, including background refreshes; queue saturation stays quiet.
-        if (started) console.error('OG generation timed out; render slot held until work settles', { label });
+        if (started) log.error('Share image took too long', { image: label });
         finish(reject, timeoutError());
       }, timeoutMs);
       timer.unref?.();
@@ -38,7 +39,7 @@ function createGenerationQueue(concurrency = 2, queueLimit = 16, timeoutMs = 150
       function complete(settle, value) {
         // A response deadline cannot cancel rendering; hold its slot until work settles.
         active--;
-        if (finished && settle === reject) console.error('OG generation failed after its deadline', { label, error: value.message });
+        if (finished && settle === reject) log.error('Share image failed after it took too long', { error: value, image: label });
         finish(settle, value);
         queue.shift()?.();
       }
@@ -135,7 +136,7 @@ function createOgImageHandler(load, fallback, { maxBytes = CACHE_BYTES } = {}) {
           // Keep serving the last successful image if refresh fails; avoid retry storms.
           void refresh(key, req).catch((error) => {
             entry.retryAt = Date.now() + RETRY_MS;
-            if (error.status !== 503) console.error('Failed to refresh OG image:', error);
+            if (error.status !== 503) log.warn('Share image not refreshed, old one kept', { error, image: key });
           });
         }
       } else {

@@ -3,6 +3,7 @@ const sharp = require('sharp');
 const User = require('../entities/user');
 const { ProLinkError } = require('../entities/proLinkRequest');
 const { MAX_RECEIPT_MB, STORES } = require('../../shared/proLink');
+const log = require('./log')('store');
 const notifyByEmail = require('./notifyByEmail');
 const { MAX_INPUT_PIXELS, isKeptFormat } = require('./sponsorImage');
 
@@ -60,7 +61,7 @@ function notifyAdmins() {
         );
       }
     })
-    .catch((error) => console.error('Failed to notify admins about a Pro link request:', error.message));
+    .catch((error) => log.error('Admins not told about a Pro link request', { error }));
 }
 
 /**

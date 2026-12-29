@@ -19,6 +19,7 @@ const {
 } = require('../lib/apiKey');
 const { apiKeyCodeLimiter, apiKeyCreateLimiter } = require('../lib/rateLimits');
 const sendEmail = require('../lib/sendEmail');
+const log = require('../lib/log')('auth');
 
 const route = Router();
 const codeLifetime = 10 * 60 * 1000;
@@ -54,7 +55,7 @@ route.get('/', async (req, res) => {
       limits: { maxActiveKeys: MAX_ACTIVE_KEYS, maxPluginsPerKey: MAX_PLUGINS_PER_KEY, maxNameLength: MAX_NAME_LENGTH },
     });
   } catch (error) {
-    console.error('Failed to list API keys:', error);
+    log.error('API keys not loaded', { error, user: req.keyOwner.id });
     res.status(500).send({ error: 'Unable to load your API keys.' });
   }
 });
@@ -91,7 +92,7 @@ route.post('/confirmation-code', apiKeyCodeLimiter, async (req, res) => {
     res.send({ message: 'A confirmation code has been sent to your account email.' });
   } catch (error) {
     if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') return res.status(429).send({ error: cooldownMessage });
-    console.error('Failed to send API key confirmation code:', error);
+    log.error('API key confirmation code not sent', { error, user: req.keyOwner.id });
     res.status(500).send({ error: 'Unable to send the confirmation code. Please try again.' });
   }
 });
@@ -143,7 +144,7 @@ route.post('/', apiKeyCreateLimiter, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.send({ key: presentKey(key), token });
   } catch (error) {
-    console.error('Failed to create API key:', error);
+    log.error('API key not created', { error, user: req.keyOwner.id });
     res.status(500).send({ error: 'Unable to create the API key. Please try again.' });
   }
 });
@@ -156,7 +157,7 @@ route.delete('/:id', async (req, res) => {
     }
     res.send({ message: 'API key revoked.' });
   } catch (error) {
-    console.error('Failed to revoke API key:', error);
+    log.error('API key not revoked', { error, user: req.keyOwner.id });
     res.status(500).send({ error: 'Unable to revoke the API key. Please try again.' });
   }
 });

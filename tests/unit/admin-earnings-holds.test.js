@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import Database from 'better-sqlite3';
 import { Router } from 'express';
 import moment from 'moment';
+import createLog from '../../server/lib/log';
 import loadNotifyByEmail from './fixtures/loadNotifyByEmail';
 
 let reviews;
@@ -36,6 +37,7 @@ beforeEach(() => {
   Object.assign(dependencies, {
     'node:path': path,
     express: { Router },
+    '../lib/log': () => ({ info: audit, error: vi.fn() }),
     '../lib/helpers': { getWebLoggedInUser: async () => admin },
     '../lib/earningsReview': reviews,
     '../lib/adminInsights': { createInsights: () => ({}) },
@@ -49,7 +51,6 @@ beforeEach(() => {
     __dirname: path.resolve(import.meta.dirname, '../../server/apis'),
     module,
     require: (name) => dependencies[name],
-    console: { info: audit, error: vi.fn() },
   });
   const router = module.exports;
   request = async (method = 'delete', params = { userId: '7', year: '2026', month: '9' }, body = { snapshot: reviewed }) => {
@@ -96,7 +97,7 @@ it('lists all reasons without caching and clears the explicit zero-based period 
   const cleared = await request();
   expect(cleared.body).toEqual({ success: true, clearedCodes: ['GOOGLE_PURCHASE_REVIEW_REQUIRED'] });
   expect(reviews.clear).toHaveBeenCalledWith(7, 2026, 9, reviewed);
-  expect(audit).toHaveBeenCalledWith(expect.any(String), 1, 7, 2026, 10, 'GOOGLE_PURCHASE_REVIEW_REQUIRED');
+  expect(audit).toHaveBeenCalledWith(expect.any(String), { admin: 1, user: 7, month: '2026-10', codes: 'GOOGLE_PURCHASE_REVIEW_REQUIRED' });
 });
 
 it.each([{ userId: 'x' }, { year: 'NaN' }, { year: '1969' }, { month: '12' }, { month: '-1' }, { month: '1.5' }])(
@@ -110,7 +111,7 @@ it.each([{ userId: 'x' }, { year: 'NaN' }, { year: '1969' }, { month: '12' }, { 
 it('recalculates the requested month and logs it, and reports refusals without logging', async () => {
   expect((await request('post')).body).toEqual({ success: true, earnings: 321.5, remainingCodes: [] });
   expect(recalculate).toHaveBeenCalledWith(7, 2026, 9);
-  expect(audit).toHaveBeenCalledExactlyOnceWith(expect.any(String), 1, 7, 2026, 10, 321.5);
+  expect(audit).toHaveBeenCalledExactlyOnceWith(expect.any(String), { admin: 1, user: 7, month: '2026-10', earnings: 321.5 });
   expect((await request('post', { userId: '7', year: '2026', month: '12' })).statusCode).toBe(400);
   recalculate.mockRejectedValueOnce(Object.assign(new Error('Not available yet'), { statusCode: 409 }));
   expect(await request('post')).toMatchObject({ statusCode: 409, body: { error: 'Not available yet' } });
@@ -148,8 +149,8 @@ function useRealReviews() {
     const module = { exports: {} };
     vm.runInNewContext(fs.readFileSync(new URL(`../../server/${file}`, import.meta.url), 'utf8'), {
       module,
-      console: { log() {}, error() {} },
       require(name) {
+        if (name.endsWith('/log')) return () => ({ debug() {}, info() {}, error() {} });
         if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
         return dependencies[name];
       },
@@ -210,13 +211,14 @@ it('answers 404 for a payment method that does not exist', async () => {
   Object.assign(dependencies, {
     'node:path': path,
     express: { Router },
+    '../lib/log': () => ({}),
     '../lib/adminInsights': { createInsights: () => ({}) },
     '../lib/adminSync': { createSyncInsights: () => ({}) },
     '../lib/settingsDocument': { LIMITS: {} },
     '../entities/paymentMethod': { ID: 'id', get: async ([, id]) => (id === '1' ? [{ id: 1 }] : []) },
   });
   const module = { exports: {} };
-  vm.runInNewContext(source, { __dirname: '/', module, require: (name) => dependencies[name], console });
+  vm.runInNewContext(source, { __dirname: '/', module, require: (name) => dependencies[name] });
   const { handle } = module.exports.stack.find((layer) => layer.route?.path === '/payment-method/:id').route.stack[0];
   const res = { status: vi.fn(() => res), send: vi.fn() };
   await handle({ params: { id: '2' } }, res);
@@ -240,15 +242,18 @@ it('only logs a refused email about a sent payment', async () => {
     '../lib/settingsDocument': { LIMITS: {} },
     '../entities/payment': { STATUS_PAID: 2, statusInt: () => 2, update: async () => {}, get: async () => [payment] },
     '../entities/user': { get: async () => [{ name: 'Dev', email: 'dev@example.com' }] },
+    '../lib/log': createLog,
     '../lib/notifyByEmail': loadNotifyByEmail(vi.fn().mockRejectedValue(Object.assign(new Error('Refused'), { code: 'EENVELOPE' }))),
   });
   const module = { exports: {} };
-  vm.runInNewContext(source, { __dirname: '/', module, require: (name) => dependencies[name], console });
+  vm.runInNewContext(source, { __dirname: '/', module, require: (name) => dependencies[name] });
   const res = { send: vi.fn() };
   await module.exports.stack
     .find((layer) => layer.route?.path === '/payment' && layer.route.methods.patch)
     .route.stack[0].handle({ body: { id: 5, status: 'paid' } }, res);
-  await vi.waitFor(() => expect(log.mock.calls).toEqual([['Email "%s" failed: %s', 'Payment Sent', 'EENVELOPE']]));
+  await vi.waitFor(() =>
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Email not sent  subject="Payment Sent" error=EENVELOPE')),
+  );
   expect(res.send).toHaveBeenCalledExactlyOnceWith(payment);
   log.mockRestore();
 });

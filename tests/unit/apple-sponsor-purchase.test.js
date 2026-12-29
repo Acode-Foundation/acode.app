@@ -192,6 +192,7 @@ describe('daily Apple transaction refresh', () => {
       '../lib/sponsorPurchase': { bundleId: 'app.acode' },
       '../lib/appleSponsorPurchase': { refreshAppleSponsorPurchase },
       '../lib/sponsorError': { logSponsorError: log },
+      '../lib/log': () => ({ warn() {} }),
       googleapis: { google: { androidpublisher: () => ({ purchases: { products: { get: googleGet } } }) } },
     };
     const module = { exports: {} };

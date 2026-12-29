@@ -4,6 +4,7 @@ const { STORES } = require('../../shared/proLink');
 const { ProLinkError } = require('../entities/proLinkRequest');
 const { askAppStore, tokenEnvironment, verifier } = require('./appleSponsorPurchase');
 const { isUnknownToGooglePlay } = require('./googlePurchase');
+const log = require('./log')('store');
 
 const androidpublisher = google.androidpublisher('v3');
 
@@ -50,7 +51,7 @@ async function ask(store, find) {
     if (error instanceof ProLinkError) throw error;
     // Never accept an order that wasn't checked. The error has no order id in it, which must not get into the log.
     const reason = error.code ?? error.httpStatusCode ?? error.status ?? error.name;
-    console.error(`Failed to look up Pro in ${STORES[store].label}: ${reason} ${error.errorMessage ?? ''}`.trim());
+    log.error('Pro not looked up in its store', { store, error: `${reason} ${error.errorMessage ?? ''}`.trim() });
     throw new ProLinkError(503, `We can’t check orders with ${STORES[store].label} right now. Please try again later.`);
   }
 }
@@ -140,7 +141,7 @@ async function getGooglePlayOrder(packageName, orderId) {
   } catch (error) {
     if (!isUnknownToGooglePlay(error, [400, 404])) throw error;
     // An order of another app can be an invalid request, but so can something that has to be fixed here.
-    if (isUnknownToGooglePlay(error, [400])) console.warn(`Google Play refused to look up a Pro order of ${packageName} as invalid`);
+    if (isUnknownToGooglePlay(error, [400])) log.warn('Google Play refused to look up a Pro order as invalid', { app: packageName });
     return null;
   }
 }

@@ -7,13 +7,14 @@ const Sponsor = require('../entities/sponsor');
 const getRazorpay = require('./razorpay');
 const ensurePurchaseOwnership = require('./ensurePurchaseOwnership');
 const notifyRefund = require('./notifyRefund');
+const log = require('./log')('payment');
 
 /**
  * Both checks leave an order as it is after an error, and the next run tries again. Never cancel it then: Razorpay also
  * answers 400 `BAD_REQUEST_ERROR` for wrong API keys, keys of the other mode and too many requests, so the order can be
  * paid.
  */
-async function syncPendingOrders() {
+async function syncPendingOrders(counts) {
   const fifteenMinAgo = moment().subtract(15, 'minutes').format('YYYY-MM-DD HH:mm:ss');
 
   const pendingOrders = await RazorpayOrder.for('internal').get('*', [
@@ -22,13 +23,13 @@ async function syncPendingOrders() {
     [RazorpayOrder.CREATED_AT, fifteenMinAgo, '<'],
   ]);
 
-  console.log(`Found ${pendingOrders.length} pending razorpay orders older than 15 minutes`);
-
   for (const order of pendingOrders) {
+    let paid = false;
     try {
       const rzpOrder = await getRazorpay().orders.fetch(order.razorpay_order_id);
 
       if (rzpOrder.status === RazorpayOrder.STATUS_PAID) {
+        paid = true;
         const payments = await getRazorpay().orders.fetchPayments(order.razorpay_order_id);
         // The order stays 'paid' at Razorpay after a refund, only its payment changes.
         const payment = payments.items?.find((p) => p.status === 'captured') ?? payments.items?.find((p) => p.status === 'refunded');
@@ -56,7 +57,7 @@ async function syncPendingOrders() {
         const [saved] = await RazorpayOrder.get([RazorpayOrder.STATUS], thisOrder);
         // The webhook may have come before there was a purchase to cancel.
         if (saved?.status === RazorpayOrder.STATUS_REFUNDED) await cancelPurchase(order.product_type, payment.id);
-        console.log(`Synced paid razorpay order ${order.razorpay_order_id}`);
+        counts.paid += 1;
       } else {
         // rzpOrder is 'attempted' or still 'created' — check individual payment statuses.
         // Prioritise in-progress payments: a retry after a failed first attempt
@@ -72,7 +73,7 @@ async function syncPendingOrders() {
               ],
               [RazorpayOrder.ID, order.id],
             );
-            console.log(`Transitioned order ${order.razorpay_order_id} to pending (payment ${inProgress.id} in progress)`);
+            counts.pending += 1;
           }
         } else {
           const failedPayment = payments.items?.find((p) => p.status === 'failed');
@@ -84,18 +85,20 @@ async function syncPendingOrders() {
               ],
               [RazorpayOrder.ID, order.id],
             );
-            console.log(`Synced failed razorpay order ${order.razorpay_order_id} (payment ${failedPayment.id} failed)`);
+            counts.unpaid += 1;
           }
         }
       }
     } catch (error) {
       const errDesc = error?.error?.description || error?.message || String(error);
-      console.error(`Error syncing pending razorpay order ${order.razorpay_order_id}: ${errDesc}`);
+      counts.errors += 1;
+      if (paid) log.error('Purchase of a paid Razorpay order not saved', { error: errDesc, order: order.id });
+      else log.warn('Open Razorpay order not checked', { error: errDesc, order: order.id });
     }
   }
 }
 
-async function syncRefundsOnPaidOrders() {
+async function syncRefundsOnPaidOrders(counts) {
   const ninetyDaysAgo = moment().subtract(90, 'days').format('YYYY-MM-DD HH:mm:ss');
 
   // Also refunded ones with an active purchase: a webhook can record the refund before the purchase is saved, and
@@ -121,15 +124,13 @@ async function syncRefundsOnPaidOrders() {
     RazorpayOrder,
   );
 
-  console.log(`Checking ${ordersToCheck.length} paid/refunding razorpay orders for refunds`);
-
   for (const order of ordersToCheck) {
+    let refunded = false;
     try {
       const payment = await getRazorpay().payments.fetch(order.razorpay_payment_id);
 
       if (payment.status === 'refunded') {
-        console.log(`Found refunded payment ${order.razorpay_payment_id} for order ${order.razorpay_order_id}`);
-
+        refunded = true;
         // Not 'refunded' until the purchase is cancelled, so that the next run tries again if that fails. Not 'paid'
         // either, because opening the checkout again activates a paid order.
         await RazorpayOrder.update(
@@ -148,11 +149,14 @@ async function syncRefundsOnPaidOrders() {
           [RazorpayOrder.STATUS_REFUNDED, order.id, RazorpayOrder.STATUS_REFUNDED],
           RazorpayOrder,
         );
-        if (marked) notifyRefund(order.razorpay_payment_id).catch((err) => console.error('Failed to send refund email via cron:', err));
+        counts.refunded += 1;
+        if (marked) notifyRefund(order.razorpay_payment_id).catch((err) => log.error('Refund email not sent', { error: err, order: order.id }));
       }
     } catch (error) {
       const errDesc = error?.error?.description || error?.message || String(error);
-      console.error(`Error checking refund for payment ${order.razorpay_payment_id}: ${errDesc}`);
+      counts.errors += 1;
+      if (refunded) log.error('Refunded purchase not cancelled', { error: errDesc, order: order.id });
+      else log.warn('Razorpay order not checked for a refund', { error: errDesc, order: order.id });
     }
   }
 }
@@ -175,8 +179,10 @@ async function cancelPurchase(productType, paymentId) {
 }
 
 async function updateRazorpayOrders() {
-  await syncPendingOrders();
-  await syncRefundsOnPaidOrders();
+  const counts = { paid: 0, pending: 0, unpaid: 0, refunded: 0, errors: 0 };
+  await syncPendingOrders(counts);
+  await syncRefundsOnPaidOrders(counts);
+  if (Object.values(counts).some(Boolean)) log.info('Razorpay orders synced', counts);
 }
 
 module.exports = updateRazorpayOrders;

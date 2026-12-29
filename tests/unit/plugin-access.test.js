@@ -140,6 +140,7 @@ beforeEach(() => {
     '../lib/processLock': { createProcessLock: createLocalLock },
     // No interrupted publishes, and no plugin added while a submission waited.
     '../lib/db': { prepare: () => ({ get: () => undefined, all: () => [] }), transaction: (run) => ({ immediate: run }) },
+    '../lib/log': () => ({ warn() {}, error() {} }),
     '../lib/earningsReview': { list: async () => [] },
     '../lib/updateEarnings': { isRunning: () => false },
     '../lib/pluginOwnership': { periods: (_userId, ids) => ({ whole: ids, partial: [] }) },

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import Database from 'better-sqlite3';
+import log from '../../server/lib/log';
 
 let db;
 let Payment;
@@ -27,7 +28,7 @@ beforeEach(() => {
     CREATE TABLE payment_method (id INTEGER PRIMARY KEY);
     INSERT INTO user VALUES (7), (8);
     INSERT INTO payment_method VALUES (3);`);
-  const Entity = load('entities/entity.js', { '../lib/db': db });
+  const Entity = load('entities/entity.js', { '../lib/db': db, '../lib/log': log });
   const settings = load('entities/appConfig.js', { './entity': Entity, '../../constants.mjs': { PAYMENT_THRESHOLD: 10000 } });
   reviews = load('lib/earningsReview.js', { '../entities/appConfig': settings, '../entities/entity': Entity, 'node:crypto': crypto });
   Payment = load('entities/payment.js', {

@@ -2,6 +2,7 @@ const Plugin = require('../entities/plugin');
 const ProLinkRequest = require('../entities/proLinkRequest');
 const Order = require('../entities/purchaseOrder');
 const { REQUEST_OPTIONS, purchaseErrorReason } = require('./googlePurchase');
+const log = require('./log')('store');
 const { notifyRequester } = require('./proLink');
 const { PAID_APP, isOrderRefunded } = require('./proStoreOrder');
 const { googlePackages } = require('./sponsorPurchase');
@@ -68,7 +69,7 @@ async function refundMissed(androidpublisher) {
       await handle();
     } catch (error) {
       failed += 1;
-      console.error('A refund on Google Play can’t be handled:', purchaseErrorReason(error));
+      log.error('Refund on Google Play not handled', { error: purchaseErrorReason(error) });
     }
   };
 
@@ -82,7 +83,7 @@ async function refundMissed(androidpublisher) {
       } while (token);
     } catch (error) {
       problems.push(`The refunds of ${packageName} can’t be listed.`);
-      console.error(`The refunds of ${packageName} can’t be listed:`, purchaseErrorReason(error));
+      log.error('Refunds on Google Play not listed', { app: packageName, error: purchaseErrorReason(error) });
     }
   }
   for (const orderId of ProLinkRequest.approvedOrders(PAID_APP)) {

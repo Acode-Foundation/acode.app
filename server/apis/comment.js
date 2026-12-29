@@ -7,6 +7,7 @@ const user = require('../entities/user');
 const notifyByEmail = require('../lib/notifyByEmail');
 const { reviewLimiter } = require('../lib/rateLimits');
 const { escapeHtml } = require('./plugin');
+const log = require('../lib/log')('plugin');
 
 const router = Router();
 
@@ -255,8 +256,7 @@ router.post('/:commentId/reply', reviewLimiter, async (req, res) => {
         `<p>${escapeHtml(String(reply))}</p>`,
       );
     } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error(error);
+      log.error('Reply email not sent', { error, comment: comment.id });
     }
   } catch (error) {
     res.status(500).send({ error: error.message });

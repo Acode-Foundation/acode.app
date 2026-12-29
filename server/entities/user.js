@@ -11,7 +11,7 @@ require('./userSettings');
 require('./proLinkRequest');
 require('./purchaseOrder');
 
-config({ path: path.resolve(__dirname, '../../.env') });
+config({ path: path.resolve(__dirname, '../../.env'), quiet: true });
 
 const table = `create table if not exists user (
   id integer primary key,

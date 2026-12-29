@@ -17,8 +17,8 @@ function load(file, dependencies) {
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(new URL(`../../server/${file}`, import.meta.url), 'utf8'), {
     module,
-    console: { log() {}, error() {} },
     require(name) {
+      if (name.endsWith('/log')) return () => ({ debug() {}, info() {}, error() {} });
       if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
       return dependencies[name];
     },

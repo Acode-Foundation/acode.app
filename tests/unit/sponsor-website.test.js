@@ -129,6 +129,7 @@ describe('storing the website of a profile', () => {
       express: { Router: () => router },
       '../lib/helpers': { getWebLoggedInUser: async () => ({ id: 1, email: 'dev@example.com' }) },
       '../entities/user': { WEBSITE: 'website', update },
+      '../lib/log': () => ({ debug() {}, error() {} }),
       '../../shared/sponsorWebsite': { safeSponsorWebsite },
     });
     const res = { statusCode: 200, status: vi.fn((code) => Object.assign(res, { statusCode: code })), send: vi.fn() };

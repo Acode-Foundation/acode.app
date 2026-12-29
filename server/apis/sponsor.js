@@ -10,6 +10,7 @@ const { getSponsorQueryOptions, getSponsorScope, getSponsorWhereClause } = requi
 const { verifyAppleSponsorPurchase } = require('../lib/appleSponsorPurchase');
 const { bundleId, googlePackages, purchaseExpiry } = require('../lib/sponsorPurchase');
 const { logSponsorError } = require('../lib/sponsorError');
+const log = require('../lib/log')('sponsor');
 const { TIER_ORDER } = require('../../shared/sponsorTiers');
 const { safeSponsorWebsite } = require('../../shared/sponsorWebsite');
 
@@ -100,7 +101,7 @@ router.post('/', sponsorRegisterLimiter, async (req, res) => {
     // The purchase is already paid, so an unusable image only drops the logo.
     filename = image ? await saveSponsorImage(image) : null;
     if (image && !filename) {
-      console.warn('Unsupported sponsor image; saving without a logo.');
+      log.warn('Sponsor logo left out, its image cannot be used');
     }
 
     const hideSandbox = purchase.sandbox && process.env.NODE_ENV !== 'development';
@@ -195,7 +196,7 @@ router.delete('/:id', async (req, res) => {
     await Sponsor.delete([Sponsor.ID, id]);
     res.status(204).send();
   } catch (error) {
-    console.error('Error deleting sponsor:', error);
+    log.error('Sponsor not deleted', { error, sponsor: id });
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });
