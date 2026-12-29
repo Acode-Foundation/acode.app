@@ -15,7 +15,7 @@ beforeEach(async () => {
     EMAIL: 'email',
     PASSWORD: 'password',
     get: vi.fn(async (_columns, [, email]) => (users.has(email) ? [{ id: users.get(email).id }] : [])),
-    changePassword: vi.fn(),
+    changePassword: vi.fn(async () => true),
   };
   consumeEmailCode = vi.fn(() => true);
 
@@ -28,10 +28,10 @@ beforeEach(async () => {
         '../entities/user': User,
         '../lib/emailCode': { consumeEmailCode: (...args) => consumeEmailCode(...args) },
         '../lib/helpers': { getWebLoggedInUser: async () => null },
-        '../lib/rateLimits': { emailCodeCheckLimiter: (_req, _res, next) => next() },
+        '../lib/rateLimits': { emailCodeCheckLimiter: (_req, _res, next) => next(), passwordChangeLimiter: (_req, _res, next) => next() },
         '../lib/log': () => ({ error() {} }),
         '../password': {
-          comparePassword: () => false,
+          comparePassword: async () => false,
           isValidPassword: (p) => typeof p === 'string' && p.length >= 8,
         },
       })[name],

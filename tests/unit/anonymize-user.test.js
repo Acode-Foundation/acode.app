@@ -1,6 +1,6 @@
 const Module = require('node:module');
 const Database = require('better-sqlite3');
-const { comparePassword, encryptPassword } = require('../../server/password');
+const { NO_PASSWORD, hashPassword } = require('../../server/password');
 const migration = require('../../server/migrations/016_add_apple_auth');
 const { logAppleError } = require('../../server/lib/appleOAuth');
 let revokeAppleToken;
@@ -97,7 +97,7 @@ function createDatabase() {
     INSERT INTO payment VALUES (1, 2, 1, 1);
     INSERT INTO user_earnings VALUES (1, 2, 1);
   `);
-  db.prepare('UPDATE user SET password = ? WHERE id IN (2, 65421)').run(encryptPassword('original-password'));
+  db.prepare('UPDATE user SET password = ? WHERE id IN (2, 65421)').run('original-password-hash');
 
   return { db, User };
 }
@@ -125,7 +125,7 @@ describe('User.delete anonymization', () => {
     const [deletedUser] = await User.get([User.ID, 65421]);
     expect(deletedUser).toMatchObject({ id: 65421, name: 'Deleted User', role: 'deleted' });
     expect(deletedUser.email).toMatch(/^deleted-user-65421-[0-9a-f-]{36}@acode\.invalid$/);
-    expect(comparePassword('original-password', deletedUser.password)).toBe(false);
+    expect(deletedUser.password).toBe(NO_PASSWORD);
     expect(await User.get([User.EMAIL, 'reported@example.com'])).toEqual([]);
     expect(await User.count()).toBe(3);
     expect(await User.getUsersByFilter()).toEqual([{ name: 'Normal User', email: 'normal@example.com' }]);
@@ -138,9 +138,7 @@ describe('User.delete anonymization', () => {
 
     const row = db.prepare('SELECT * FROM user WHERE id = 2').get();
     expect(row).toMatchObject({ name: 'Deleted User', role: 'deleted', verified: 0, acode_pro: 0, pro_purchase_token: null });
-    expect(row.password).toMatch(/^[0-9a-f]{64}$/);
-    expect(row.password).not.toBe(encryptPassword('original-password'));
-    expect(comparePassword('original-password', row.password)).toBe(false);
+    expect(row.password).toBe(NO_PASSWORD);
     expect(row.email).toMatch(/^deleted-user-2-[0-9a-f-]{36}@acode\.invalid$/);
     for (const field of [
       'github',
@@ -198,8 +196,19 @@ describe('User.delete anonymization', () => {
     await expect(User.delete([User.ID, 2])).resolves.toEqual([]);
     expect(db.prepare('SELECT name, email FROM user WHERE id = 2').get()).toEqual({ name: 'Restored', email: row.email });
 
-    await User.insert([User.NAME, 'Replacement User'], [User.EMAIL, 'normal@example.com'], [User.PASSWORD, encryptPassword('replacement-password')]);
+    await User.insert(
+      [User.NAME, 'Replacement User'],
+      [User.EMAIL, 'normal@example.com'],
+      [User.PASSWORD, await hashPassword('replacement-password')],
+    );
     expect(db.prepare("SELECT COUNT(*) count FROM user WHERE email = 'normal@example.com'").get().count).toBe(1);
+  });
+
+  it('saves no password if the account is deleted during a reset', async () => {
+    const change = User.changePassword(2, 'new-password');
+    await User.delete([User.ID, 2]);
+    expect(await change).toBe(false);
+    expect(db.prepare('SELECT password FROM user WHERE id = 2').pluck().get()).toBe(NO_PASSWORD);
   });
 
   it('rejects broad deletion conditions without changing matching users', async () => {

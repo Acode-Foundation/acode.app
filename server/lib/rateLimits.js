@@ -122,8 +122,10 @@ module.exports = {
   emailCodeLimiter: limiter(5, 10),
   // Sign-up and password reset check an emailed code.
   emailCodeCheckLimiter: limiter(20, 15),
-  // Only failed sign-ins count, so people who sign in often aren't locked out.
-  loginLimiter: limiter(10, 15, { skipSuccessfulRequests: true }),
+  // Only failed sign-ins count in the first, so people who sign in often aren't locked out. The second counts all of them,
+  // because each check of a password keeps the server busy for about 0.1 seconds. Many people can share an address.
+  loginLimiter: [limiter(10, 15, { skipSuccessfulRequests: true }), limiter(100, 15)],
+  passwordChangeLimiter: limiter(10, 15, { keyGenerator: sessionKey }),
   accountDeletionCodeLimiter: limiter(5, 10),
   accountDeletionLimiter: limiter(5, 10),
   apiKeyCodeLimiter: limiter(5, 10),

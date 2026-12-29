@@ -1,7 +1,7 @@
 const { Router } = require('express');
 const moment = require('moment');
 const crypto = require('node:crypto');
-const { encryptPassword, isValidPassword } = require('../password');
+const { hashPassword, isValidPassword } = require('../password');
 const { getLoggedInUser, getToken, getWebLoggedInUser, areSameUser, getCountryFromIp } = require('../lib/helpers');
 const { rejectSignedIn } = require('../lib/guestOnly');
 const Comment = require('../entities/comment');
@@ -620,7 +620,7 @@ route.post('/', emailCodeCheckLimiter, rejectSignedIn, async (req, res) => {
       return;
     }
 
-    await User.insert([User.NAME, name], [User.EMAIL, email], [User.PASSWORD, encryptPassword(password)], [User.PRIMARY_AUTH, 'email']);
+    await User.insert([User.NAME, name], [User.EMAIL, email], [User.PASSWORD, await hashPassword(password)], [User.PRIMARY_AUTH, 'email']);
 
     res.send({ message: 'User created' });
   } catch (error) {

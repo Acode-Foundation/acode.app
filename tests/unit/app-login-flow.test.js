@@ -643,7 +643,7 @@ async function start() {
     express,
     moment,
     'node:crypto': crypto,
-    '../password': {},
+    '../password': { NO_PASSWORD: 'none' },
     '../lib/helpers': helpers,
     '../lib/guestOnly': load('../../server/lib/guestOnly.js', {
       './helpers': helpers,
@@ -681,7 +681,6 @@ async function start() {
       getGitHubUser: async () => ({ id: 'fixture-user' }),
       getGoogleUser: async () => ({ id: 'fixture-user' }),
       issueTokenAndLogin: async (_id, res) => res.cookie('token', 'fixture-session'),
-      generateRandomPassword: () => 'random-hashed-password',
     },
   });
   const app = express();

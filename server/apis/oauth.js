@@ -15,9 +15,9 @@ const {
   getGoogleUser,
   generateState,
   issueTokenAndLogin,
-  generateRandomPassword,
 } = require('../lib/oauth');
 const log = require('../lib/log')('auth');
+const { NO_PASSWORD } = require('../password');
 
 const route = Router();
 route.get(['/github', '/google', '/apple'], (req, res, next) => {
@@ -355,7 +355,7 @@ async function handleLogin(provider, oauthUser, req, res, redirect) {
         [user.NAME, oauthUser.name],
         [user.EMAIL, oauthUser.email],
         [user.PRIMARY_AUTH, provider],
-        [user.PASSWORD, generateRandomPassword()],
+        [user.PASSWORD, NO_PASSWORD],
       ];
 
       if (provider === 'apple') insertCols.push([user.APPLE_REFRESH_TOKEN, oauthUser.refreshToken]);

@@ -5,7 +5,7 @@
 - **Backend**: Node.js >=20.16.1, Express 5, Handlebars (server-side templating)
 - **Database**: SQLite via better-sqlite3 (file: data/db.sqlite3)
 - **Payments**: Razorpay (orders, webhooks, refunds)
-- **Auth**: Cookie/token-based sessions, GitHub OAuth, Google OAuth, SHA-256 password hashing
+- **Auth**: Cookie/token-based sessions, GitHub OAuth, Google OAuth, scrypt password hashing
 - **Email**: Nodemailer via ZeptoMail SMTP. Send with `notifyByEmail` (`server/lib/notifyByEmail.js`) when nothing waits for the email: it only logs a refused one. Never call `sendEmail` without `await` or `catch`, because an unhandled rejection ends the process
 - **Scheduling**: cron v4.3.3
 - **Reactivity**: html-tag-js/reactive and html-tag-js/ref (similar to signals)
@@ -36,7 +36,7 @@
 ├── server/                 # Backend source
 │   ├── main.js             # Express server entry, middleware, route mounting
 │   ├── index.hbs           # Handlebars SPA shell template (OG meta tags)
-│   ├── password.js         # SHA-256 password hashing
+│   ├── password.js         # scrypt password hashing, and the check of old SHA-256 ones
 │   ├── updateSchema.js     # DB schema migrations
 │   ├── defaultOg.json      # Default Open Graph tags
 │   ├── apis/               # API route handlers (12 files: user, plugin, login, etc.)
@@ -95,7 +95,7 @@ All routes defined in client/main.js using custom Router from client/lib/Router.
 ## Server API Routes (server/apis/)
 All under /api prefix:
 - /api/user — user CRUD, profile, earnings, payment methods
-- /api/login — auth (login/logout/session). Every sign-in has its own `login` row, also in the app, where the oldest is dropped above 10 per account (`Login.addAppLogin`). A password change ends all others, a reset ends all
+- /api/login — auth (login/logout/session). Every sign-in has its own `login` row, also in the app, where the oldest is dropped above 10 per account (`Login.addAppLogin`). A password change ends all others, a reset ends all. A password saved as SHA-256 is saved again with scrypt when its owner signs in; accounts without a password have `NO_PASSWORD`
 - /api/plugin(s) — plugin CRUD, download, search, count, ownership transfer (`POST /api/plugin/:id/transfer` sends a request; `GET /api/plugin/transfer-requests`; `POST /api/plugin/transfer-requests/:requestId/accept|decline|cancel`). `POST` and `PUT /api/plugin` answer with `review: true` when the upload is not live: with `reasons` if the security scan held the update, without if the plugin itself isn't approved. The website and the `publish-plugin` Action read it. An answer or email that calls something live or published must ask `hiddenReason(pluginId, status)` first. An upload with the same version changes only the details, never the zip, and gets a `warning`. What plugin.json leaves out stays as it is on an update, also `price` and `minVersionCode`: only `"price": 0` makes a paid plugin free, and the publish page shows the price that stays
 - /api/password — password reset/change
 - /api/otp — OTP verification

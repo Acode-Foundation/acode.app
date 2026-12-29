@@ -3,7 +3,7 @@ const path = require('node:path');
 const { config } = require('dotenv');
 const db = require('../lib/db');
 const { revokeAppleToken, logAppleError } = require('../lib/appleOAuth');
-const { encryptPassword } = require('../password');
+const { NO_PASSWORD, hashPassword, hashPasswordSync } = require('../password');
 const Entity = require('./entity');
 // Loaded for their tables: account deletion revokes the user's API keys and deletes synced settings.
 require('./apiKey');
@@ -78,14 +78,12 @@ class User extends Entity {
     // This runs before additive migrations, so avoid projecting new columns here.
     const admin = await this.count([this.EMAIL, process.env.ADMIN_EMAIL]);
     if (!admin) {
-      this.insert(
-        [this.ROLE, 'admin'],
-        [this.NAME, process.env.ADMIN_NAME],
-        [this.EMAIL, process.env.ADMIN_EMAIL],
-        [this.GITHUB, process.env.ADMIN_GITHUB],
-        [this.WEBSITE, process.env.ADMIN_WEBSITE],
-        [this.PASSWORD, encryptPassword(process.env.ADMIN_PASSWORD)],
-      );
+      const { ADMIN_NAME, ADMIN_EMAIL, ADMIN_GITHUB, ADMIN_WEBSITE, ADMIN_PASSWORD } = process.env;
+      // Several workers can get here at the first start.
+      db.prepare(
+        `INSERT INTO user (role, name, email, github, website, password) VALUES ('admin', ?, ?, ?, ?, ?)
+         ON CONFLICT (email) DO NOTHING`,
+      ).run(ADMIN_NAME, ADMIN_EMAIL, ADMIN_GITHUB, ADMIN_WEBSITE, hashPasswordSync(ADMIN_PASSWORD));
     }
   }
 
@@ -94,15 +92,37 @@ class User extends Entity {
    * All or nothing, so that a failed change can be repeated.
    * @param {number} id
    * @param {string} password
-   * @param {string} [keepToken] the login that stays
+   * @param {object} [checked] what allowed the change, for one that isn't a reset
+   * @param {string} checked.token the login that asks for it, which stays
+   * @param {string} checked.password the old password as it is stored
+   * @returns {Promise<boolean>} false if nothing was saved, because one of them changed meanwhile or the account was deleted
    */
-  changePassword(id, password, keepToken = '') {
+  async changePassword(id, password, checked) {
+    const hash = await hashPassword(password);
     const change = db.transaction(() => {
-      db.prepare('UPDATE user SET password = ? WHERE id = ?').run(encryptPassword(password), id);
-      db.prepare('DELETE FROM login WHERE user_id = ? AND token <> ?').run(id, keepToken);
+      const account = db.prepare('SELECT password, role FROM user WHERE id = ?').get(id);
+      if (!account || account.role === this.ROLE_DELETED) return false;
+      if (checked) {
+        const hasLogin = db.prepare('SELECT 1 FROM login WHERE user_id = ? AND token = ?').get(id, checked.token);
+        if (!hasLogin || account.password !== checked.password) return false;
+      }
+      db.prepare('UPDATE user SET password = ? WHERE id = ?').run(hash, id);
+      db.prepare('DELETE FROM login WHERE user_id = ? AND token <> ?').run(id, checked?.token ?? '');
       db.prepare('DELETE FROM app_auth_code WHERE user_id = ?').run(id);
+      return true;
     });
-    change.immediate();
+    return change.immediate();
+  }
+
+  /**
+   * Saves the same password again in the way it is done now, unless it was changed since it was checked.
+   * @param {number} id
+   * @param {string} password
+   * @param {string} checkedPassword as it is stored
+   */
+  async renewPasswordHash(id, password, checkedPassword) {
+    const hash = await hashPassword(password);
+    db.prepare('UPDATE user SET password = ? WHERE id = ? AND password = ?').run(hash, id, checkedPassword);
   }
 
   /**
@@ -113,12 +133,7 @@ class User extends Entity {
   async getGuestId() {
     const email = 'guest@acode.invalid';
     // Does nothing if it exists, also when two requests are the first.
-    await this.insertOrIgnore(
-      [this.NAME, 'Guest'],
-      [this.EMAIL, email],
-      [this.ROLE, this.ROLE_DELETED],
-      [this.PASSWORD, encryptPassword(crypto.randomBytes(32).toString('hex'))],
-    );
+    await this.insertOrIgnore([this.NAME, 'Guest'], [this.EMAIL, email], [this.ROLE, this.ROLE_DELETED], [this.PASSWORD, NO_PASSWORD]);
     const [guest] = await this.get([this.ID], [this.EMAIL, email]);
     return guest.id;
   }
@@ -146,7 +161,6 @@ class User extends Entity {
     }
 
     const email = `deleted-user-${row.id}-${crypto.randomUUID()}@acode.invalid`;
-    const password = encryptPassword(crypto.randomBytes(32).toString('hex'));
     const anonymize = db.transaction(() => {
       db.prepare('DELETE FROM login WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM app_auth_code WHERE user_id = ?').run(row.id);
@@ -207,7 +221,7 @@ class User extends Entity {
              linkedin = NULL,
              primary_auth = NULL
          WHERE id = ?`,
-      ).run(email, this.ROLE_DELETED, password, row.id);
+      ).run(email, this.ROLE_DELETED, NO_PASSWORD, row.id);
     });
 
     anonymize();

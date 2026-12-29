@@ -1,7 +1,6 @@
 const crypto = require('node:crypto');
 const moment = require('moment');
 const login = require('../entities/login');
-const { encryptPassword } = require('../password');
 const { safeSponsorWebsite } = require('../../shared/sponsorWebsite');
 
 function generateState() {
@@ -136,10 +135,6 @@ async function issueTokenAndLogin(userId, res) {
   return token;
 }
 
-function generateRandomPassword() {
-  return encryptPassword(crypto.randomBytes(32).toString('hex'));
-}
-
 module.exports = {
   generateState,
   getGitHubAuthURL,
@@ -149,5 +144,4 @@ module.exports = {
   getGoogleToken,
   getGoogleUser,
   issueTokenAndLogin,
-  generateRandomPassword,
 };
