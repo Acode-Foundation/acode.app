@@ -6,6 +6,7 @@ const Entity = require('./entity');
 /** Devices and app editions that can stay signed in to one account. */
 const MAX_APP_LOGINS = 10;
 const APP_LOGIN_DAYS = 150;
+const WEB_LOGIN_DAYS = 30;
 
 const table = `create table if not exists login (
   id integer primary key,
@@ -32,6 +33,24 @@ class Login extends Entity {
 
   get columns() {
     return [this.ID, this.TYPE, this.USER_ID, this.TOKEN, this.CREATED_AT, this.EXPIRED_AT];
+  }
+
+  /**
+   * Signs the user in on the website, unless the password was changed since it was checked.
+   * @param {number} userId
+   * @param {string} checkedPassword as it is stored
+   * @returns {string | null} the token of the new login
+   */
+  addWebLogin(userId, checkedPassword) {
+    const token = crypto.randomBytes(64).toString('hex');
+    const expiredAt = moment().add(WEB_LOGIN_DAYS, 'day').format('YYYY-MM-DD HH:mm:ss.sss');
+    const result = db
+      .prepare(
+        `INSERT INTO ${this.table} (user_id, token, expired_at)
+         SELECT id, ?, ? FROM user WHERE id = ? AND password = ?`,
+      )
+      .run(token, expiredAt, userId, checkedPassword);
+    return result.changes === 1 ? token : null;
   }
 
   /**

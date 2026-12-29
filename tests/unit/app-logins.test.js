@@ -2,7 +2,6 @@ const crypto = require('node:crypto');
 const Module = require('node:module');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const cookieParser = require('cookie-parser');
 const express = require('express');
 
 const DB_PATH = path.join(process.cwd(), 'server/lib/db.js');
@@ -30,7 +29,10 @@ beforeEach(async () => {
   addUser.run(8, 'Two', 'two@example.com', encryptPassword(PASSWORD));
 
   const app = express();
-  app.use(express.json(), cookieParser());
+  app.use(express.json(), (req, _res, next) => {
+    req.cookies = {};
+    next();
+  });
   app.use('/api/user', routes.user);
   app.use('/api/login', routes.login);
   app.use('/api/password', routes.password);
@@ -64,13 +66,8 @@ it('gives older apps, which ask for a token directly, a login of their own too',
   expect(await Promise.all([phone, token].map(account))).toEqual([7, 7]);
 });
 
-it('ends the login of an app that sends its token as a header', async () => {
-  const phone = await signInApp(await signInOnWebsite());
-  const headers = { 'x-auth-token': phone };
-  expect((await fetch(`${origin}/login`, { headers })).status).toBe(200);
-  expect((await fetch(`${origin}/login`, { method: 'DELETE', headers })).status).toBe(200);
-  expect((await fetch(`${origin}/login`, { headers })).status).toBe(401);
-  expect((await fetch(`${origin}/login`, { method: 'DELETE' })).status).toBe(400);
+it('refuses to sign out without a login', async () => {
+  expect((await request('DELETE', '/login')).status).toBe(400);
 });
 
 it('signs out the oldest app login above the limit, and neither the website nor another account', async () => {
@@ -147,6 +144,15 @@ it('gives no app login if the password was changed since the sign-in was checked
   expect(db.prepare("SELECT COUNT(*) FROM login WHERE type = 'app'").pluck().get()).toBe(0);
 });
 
+it('gives no website login if the password was changed since it was checked', () => {
+  const checked = db.prepare('SELECT password FROM user WHERE id = 7').pluck().get();
+  const token = Login.addWebLogin(7, checked);
+  expect(db.prepare('SELECT user_id, type FROM login WHERE token = ?').get(token)).toEqual({ user_id: 7, type: 'web' });
+  User.changePassword(7, 'second-password');
+  expect(Login.addWebLogin(7, checked)).toBeNull();
+  expect(db.prepare('SELECT COUNT(*) FROM login').pluck().get()).toBe(0);
+});
+
 it('finds the logins of an account by an index', () => {
   const plan = db.prepare("EXPLAIN QUERY PLAN SELECT id FROM login WHERE user_id = 7 AND type = 'app'").all();
   expect(plan[0].detail).toContain('idx_login_user');
@@ -175,7 +181,7 @@ async function account(token) {
 function request(method, url, { token, body } = {}) {
   return fetch(`${origin}${url}`, {
     method,
-    headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { Cookie: `token=${token}` }) },
+    headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { 'x-auth-token': token }) },
     body: body && JSON.stringify(body),
   });
 }

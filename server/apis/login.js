@@ -1,6 +1,4 @@
 const { Router } = require('express');
-const moment = require('moment');
-const crypto = require('node:crypto');
 const { comparePassword } = require('../password');
 const login = require('../entities/login');
 const user = require('../entities/user');
@@ -49,13 +47,12 @@ route.post('/', loginLimiter, rejectSignedIn, async (req, res) => {
     return;
   }
 
-  // use crypto to generate a random token
-  const token = crypto.randomBytes(64).toString('hex');
-  const expiredAt = moment().add(30, 'day').format('YYYY-MM-DD HH:mm:ss.sss');
-
   try {
-    // store the token in the login table
-    await login.insert([login.USER_ID, id], [login.TOKEN, token], [login.EXPIRED_AT, expiredAt]);
+    const token = login.addWebLogin(id, storedPassword);
+    if (!token) {
+      res.status(400).send({ error: ERROR });
+      return;
+    }
 
     // set the token in the cookie
     res.cookie('token', token, {
