@@ -1,4 +1,5 @@
 const moment = require('moment');
+const log = require('./log')('store');
 
 /** Pub/Sub waits 10 seconds for the webhook, and announces the purchase again if Google didn't answer in time. */
 const REQUEST_OPTIONS = { timeout: 4000, retryConfig: { noResponseRetries: 0 } };
@@ -43,7 +44,7 @@ async function acknowledgeGooglePurchase(androidpublisher, { packageName, produc
     if (canBeAcknowledged(current)) throw error;
     return current;
   }
-  console.log(`Acknowledged on Google Play: ${productId}, ${packageName}`);
+  log.info('Purchase acknowledged on Google Play', { product: productId, app: packageName });
   return purchase;
 }
 

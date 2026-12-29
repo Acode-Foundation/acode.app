@@ -1,32 +1,6 @@
 #admin .traffic {
   text-align: left;
 
-  .traffic-live {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-  }
-
-  .traffic-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--page-muted);
-    font-size: 0.82rem;
-
-    &::before {
-      content: '';
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #0aac23;
-    }
-
-    &[data-paused='true']::before {
-      background: #7c8493;
-    }
-  }
-
   .notice {
     margin-bottom: 14px;
   }
@@ -162,18 +136,13 @@
   }
 
   @media (max-width: 700px) {
-    .segments,
-    .traffic-live {
+    .segments {
       width: 100%;
     }
 
     .segments button {
       flex: 1;
       padding: 0 6px;
-    }
-
-    .traffic-live {
-      justify-content: space-between;
     }
   }
 }

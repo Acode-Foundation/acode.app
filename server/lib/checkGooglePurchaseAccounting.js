@@ -3,6 +3,7 @@ const Plugin = require('../entities/plugin');
 const UserEarnings = require('../entities/userEarnings');
 const earningsReview = require('./earningsReview');
 const pluginOwnership = require('./pluginOwnership');
+const log = require('./log')('store');
 
 const REVIEW_CODE = 'GOOGLE_PURCHASE_REVIEW_REQUIRED';
 
@@ -23,13 +24,13 @@ module.exports = async function checkGooglePurchaseAccounting(order) {
 
   const [plugin] = await Plugin.get([Plugin.USER_ID, Plugin.CREATED_AT], [Plugin.ID, order.plugin_id]);
   if (plugin?.user_id == null) {
-    console.error('Google purchase %s has no developer attribution; review plugin %s.', order.id, order.plugin_id);
+    log.error('Google purchase belongs to no developer, review its plugin', { purchase: order.id, plugin: order.plugin_id });
     return null;
   }
   // The original month belongs to whoever owned the plugin then, which may not be the owner now.
   const userId = pluginOwnership.ownerAt(order.plugin_id, date.format('YYYY-MM-DD HH:mm:ss'), plugin);
   if (userId == null) {
-    console.error('Google purchase %s predates plugin %s as it exists now; review it by hand.', order.id, order.plugin_id);
+    log.error('Google purchase is older than its plugin, review it by hand', { purchase: order.id, plugin: order.plugin_id });
     return null;
   }
 
@@ -68,7 +69,7 @@ module.exports = async function checkGooglePurchaseAccounting(order) {
     pluginId: order.plugin_id,
     createdAt: date.format('YYYY-MM-DD HH:mm:ss'),
   });
-  console.error('Google purchase %s requires earnings review for user %s, %s-%s.', order.id, userId, year, month + 1);
+  log.error('Earnings held, a Google purchase may have been counted already', { purchase: order.id, user: userId, year, month: month + 1 });
   return { userId, year, month };
 };
 

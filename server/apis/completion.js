@@ -31,9 +31,6 @@ router.post('/', async (req, res) => {
       ],
     });
 
-    // eslint-disable-next-line max-len
-    // console.log('input_tokens', result.usage.input_tokens, 'output_tokens', result.usage.output_tokens);
-
     res.send({ result: result.content?.[0]?.text, status: 'success' });
   } catch (error) {
     res.status(500).send({ status: 'error', message: error.message });

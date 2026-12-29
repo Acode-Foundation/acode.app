@@ -1,5 +1,6 @@
 const { CronJob } = require('cron');
 const CronRun = require('../entities/cronRun');
+const log = require('../lib/log')('cron');
 
 /** Waits between attempts to claim a run while the database is locked. */
 const RETRY_MS = [1000, 2000, 4000, 8000];
@@ -30,7 +31,7 @@ async function runOnce(job, scheduledAt, task, onClaim) {
     try {
       CronRun.finish(job, slot, failure);
     } catch (error) {
-      console.error(`Failed to record the end of cron job ${job}:`, error);
+      log.error('End of a job not recorded', { job, error });
     }
   }
   return true;
@@ -63,7 +64,7 @@ function schedule(job, cronTime, task, onClaim) {
   });
   planned = cron.nextDate().toJSDate();
   cron.start();
-  console.log(`Cron job ${job} is ${cron.isActive ? 'scheduled' : 'not scheduled'}`);
+  if (!cron.isActive) log.error('Job not scheduled', { job });
   return cron;
 }
 

@@ -27,6 +27,7 @@ import createAttention from './attention';
 import Dashboard from './dashboard';
 import EarningsHolds from './earningsHolds';
 import listInsights from './listInsights';
+import Logs from './logs';
 import Modes from './modes';
 import Plugins from './plugins';
 import ProStats from './proStats';
@@ -134,6 +135,11 @@ export default async function Admin({ queries = {} }) {
       ...ADMIN_TABS.sync,
       description: 'Who uses settings sync, its storage and downtime',
       content: () => <Sync signal={signal} />,
+    },
+    {
+      ...ADMIN_TABS.logs,
+      description: 'What the server printed, without SSH',
+      content: () => <Logs signal={signal} />,
     },
     {
       ...ADMIN_TABS.settings,

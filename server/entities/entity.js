@@ -1,4 +1,5 @@
 const db = require('../lib/db');
+const log = require('../lib/log')('db');
 
 /**
  * @typedef {object} Pagination
@@ -31,7 +32,7 @@ class Entity {
     try {
       db.exec(sql);
     } catch (err) {
-      console.error('Failed to execute SQL:', sql, err);
+      log.error('Table not created', { table: this.table, error: err });
     }
   }
 
@@ -407,9 +408,9 @@ class Entity {
         }
         resolve(result);
       } catch (err) {
-        console.log('Table:', entity.table);
-        console.log('Error:', err.message, err.stack);
-        console.log('SQL:', sql);
+        // Callers expect that something exists already, such as when two requests come at once.
+        const level = err.code === 'SQLITE_CONSTRAINT_UNIQUE' ? 'warn' : 'error';
+        log[level]('Database query failed', { table: entity.table, error: err });
         err.message = `table<${entity.table}> sql execution failed.`;
         reject(err);
       }

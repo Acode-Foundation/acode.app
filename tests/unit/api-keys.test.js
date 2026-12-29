@@ -7,6 +7,7 @@ import { Router } from 'express';
 
 const require = createRequire(import.meta.url);
 const apiKeyLib = require('../../server/lib/apiKey');
+const createLog = require('../../server/lib/log');
 const { generateApiKey, isWellFormedApiKey, hashApiKey, displayPrefix, getBearerToken, parseKeySpec, digestKeySpec, SCOPE_PLUGIN_PUBLISH } =
   apiKeyLib;
 
@@ -161,6 +162,7 @@ describe('API key authentication and management', () => {
       '../entities/apiKey': ApiKey,
       '../entities/user': User,
       './apiKey': apiKeyLib,
+      './log': createLog,
     }).getApiKeyAuth;
 
     const pass = (_req, _res, next) => next();
@@ -174,6 +176,7 @@ describe('API key authentication and management', () => {
       '../lib/apiKey': apiKeyLib,
       '../lib/rateLimits': { apiKeyCodeLimiter: pass, apiKeyCreateLimiter: pass },
       '../lib/sendEmail': sendEmail,
+      '../lib/log': createLog,
     });
   });
 
@@ -362,7 +365,6 @@ function runModule(relativePath, dependencies) {
       if (!(name in dependencies)) throw new Error(`Unmocked import: ${name}`);
       return dependencies[name];
     },
-    console,
     Date,
     Buffer,
     Number,

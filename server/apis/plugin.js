@@ -53,6 +53,7 @@ const {
   supersedePendingScans,
 } = require('../lib/pluginScanner');
 const { createProcessLock } = require('../lib/processLock');
+const log = require('../lib/log')('plugin');
 
 const androidpublisher = google.androidpublisher('v3');
 
@@ -527,7 +528,7 @@ router.get('/transfer-requests', async (req, res) => {
       .all(user.id);
     res.send({ incoming, outgoing });
   } catch (error) {
-    console.error('Error listing plugin transfer requests:', error);
+    log.error('Transfer requests not loaded', { error });
     res.status(500).send({ error: 'Unable to load transfer requests.' });
   }
 });
@@ -604,7 +605,7 @@ router.get('{/:pluginId}', async (req, res) => {
             modePluginIds = getModePluginIds(modes, modeKeyword);
           } catch (err) {
             if (err.code !== 'ENOENT') {
-              console.error('Failed to read mode-plugins.json:', err.message);
+              log.error('Plugins for editor modes not loaded', { error: err });
             }
           }
           if (modePluginIds.length) {
@@ -935,9 +936,6 @@ router.post('/', pluginUploadLimiter, async (req, res) => {
               pluginLockHeld.renew();
             },
           });
-          if (skuErrors.length) {
-            console.error('Google Play SKU registration had errors:', skuErrors);
-          }
         }
 
         skuLockHeld.renew();
@@ -971,7 +969,7 @@ router.post('/', pluginUploadLimiter, async (req, res) => {
       try {
         added = ApiKey.addPlugin(apiKey.key.id, pluginId, MAX_PLUGINS_PER_KEY);
       } catch (error) {
-        console.error('Failed to add submitted plugin to API key:', error.message);
+        log.error('New plugin not added to API key', { error, plugin: pluginId });
       }
       if (!added) {
         keyWarning = `This API key already covers ${MAX_PLUGINS_PER_KEY} plugins, so it can't publish updates to "${pluginId}". Create a new key that includes it.`;
@@ -1011,7 +1009,7 @@ router.post('/', pluginUploadLimiter, async (req, res) => {
       res.status(400).send({ error: error.message });
       return;
     }
-    console.error('Error uploading plugin:', error);
+    log.error('Plugin not submitted', { error });
     res.status(500).send({ error: 'Unable to upload plugin, please try again later, if issue persists contact support.' });
   }
 });
@@ -1281,7 +1279,6 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
     if (skuErrors.length) {
       warnings.push('Price updated on website but Google Play SKU sync had errors');
       response.skuErrors = skuErrors;
-      console.error('Google Play SKU registration had errors:', skuErrors);
     }
     if (warnings.length) response.warning = warnings.join(' ');
     res.send(response);
@@ -1309,7 +1306,7 @@ router.put('/', pluginUploadLimiter, async (req, res) => {
       res.status(400).send({ error: error.message });
       return;
     }
-    console.error('Error updating plugin:', error);
+    log.error('Plugin not updated', { error });
     if (!res.headersSent) {
       res.status(500).send({ error: 'Unable to update plugin, please try again later, if issue persists contact support.' });
     }
@@ -1471,7 +1468,7 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
 
       if (action === 'reject') {
         // The rejection is recorded; leftover staged files are only clutter.
-        await discardStaged(staged).catch((error) => console.error('Failed to remove staged files:', error));
+        await discardStaged(staged).catch((error) => log.warn('Files of reviewed update not removed', { error, plugin: pluginId }));
         await PluginScan.update(review, [PluginScan.ID, scan.id]);
         return null;
       }
@@ -1486,7 +1483,7 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
         if (stale) {
           transitionScan(db, scan.id, claim, PluginScan.STATUS_SUPERSEDED);
           await PluginScan.update(review, [PluginScan.ID, scan.id]);
-          await discardStaged(staged).catch((error) => console.error('Failed to remove staged files:', error));
+          await discardStaged(staged).catch((error) => log.warn('Files of reviewed update not removed', { error, plugin: pluginId }));
           if (!current || current.status === Plugin.STATUS_DELETED) return 'The plugin was deleted, so this update was discarded.';
           return `The live version (${current.version}) is already newer than ${scan.version}.`;
         }
@@ -1509,7 +1506,7 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
           skuErrors = await publishUpdate(lock, pluginId, changes, newName, { zipFrom: uploadPath, icon });
           published = true;
         } finally {
-          await fs.promises.rm(uploadPath, { force: true }).catch((error) => console.error('Failed to remove upload copy:', error));
+          await fs.promises.rm(uploadPath, { force: true }).catch((error) => log.warn('Copy of update not removed', { error, plugin: pluginId }));
         }
       } catch (error) {
         // A no-op if the scan already reached a final status (e.g. superseded). Not after losing the lock:
@@ -1523,10 +1520,12 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
       try {
         transitionScan(db, scan.id, claim, PluginScan.STATUS_APPROVED);
       } catch (error) {
-        console.error(`Approved ${pluginId} ${scan.version} but could not mark the scan approved:`, error);
+        log.error('Update is live, but its scan not marked as approved', { error, plugin: pluginId, version: scan.version });
       }
-      await discardStaged(staged).catch((error) => console.error('Failed to remove staged files:', error));
-      await PluginScan.update(review, [PluginScan.ID, scan.id]).catch((error) => console.error('Failed to save review details:', error));
+      await discardStaged(staged).catch((error) => log.warn('Files of reviewed update not removed', { error, plugin: pluginId }));
+      await PluginScan.update(review, [PluginScan.ID, scan.id]).catch((error) =>
+        log.error('Review details not saved', { error, plugin: pluginId, scan: scan.id }),
+      );
       return null;
     });
 
@@ -1553,7 +1552,7 @@ router.post('/scans/:scanId/review', pluginAdminLimiter, async (req, res) => {
             }`,
     });
   } catch (error) {
-    console.error('Error reviewing plugin update:', error);
+    log.error('Plugin update not reviewed', { error });
     if (!res.headersSent) res.status(500).send({ error: error.message });
   }
 });
@@ -1609,8 +1608,7 @@ router.patch('/', async (req, res) => {
 
       notifyByEmail(email, name, subject, message);
     } catch (error) {
-      // eslint-disable-next-line no-console
-      console.log(error);
+      log.error('Plugin status email not sent', { error, plugin: id });
     }
   } catch (error) {
     res.status(500).send({ error: error.message });
@@ -1657,7 +1655,7 @@ router.patch('/:id/supported-editor', async (req, res) => {
     }
     res.send({ message: 'Plugin updated successfully' });
   } catch (error) {
-    console.error('Error updating plugin supported editor:', error);
+    log.error('Supported editor not updated', { error });
     res.status(500).send({ error: error.message });
   }
 });
@@ -1805,7 +1803,7 @@ router.post('/:id/transfer', pluginTransferLimiter, async (req, res) => {
       ],
     ]);
   } catch (error) {
-    console.error('Error requesting plugin transfer:', error);
+    log.error('Transfer request not sent', { error });
     if (!res.headersSent) res.status(500).send({ error: 'Unable to send the transfer request.' });
   }
 });
@@ -1947,7 +1945,7 @@ router.post('/transfer-requests/:requestId/:action', pluginTransferLimiter, asyn
       ],
     ]);
   } catch (error) {
-    console.error('Error answering plugin transfer request:', error);
+    log.error('Transfer request not answered', { error });
     if (!res.headersSent) res.status(500).send({ error: 'Unable to update the transfer request.' });
   }
 });
@@ -2039,8 +2037,7 @@ router.delete('/:id', pluginAdminLimiter, async (req, res) => {
           fs.unlinkSync(liveIconPath(pluginId));
         } catch (error) {
           if (error.code === 'LOCK_LOST') throw error;
-          // eslint-disable-next-line no-console
-          console.log(error);
+          log.warn('Files of deleted plugin not removed', { error, plugin: pluginId });
         }
       });
       res.send({ message: 'Plugin deleted successfully' });
@@ -2160,7 +2157,7 @@ const withSkuLock = createProcessLock('sku');
 function withPluginLock(pluginId, task) {
   return pluginLock(pluginId, async (lock) => {
     // Publishes only run under this lock, so one that is still unfinished belongs to a worker that stopped.
-    await reconcilePlugin(pluginId).catch((error) => console.error(`Could not reconcile interrupted publishes for ${pluginId}:`, error));
+    await reconcilePlugin(pluginId).catch((error) => log.error('Interrupted publish not settled', { error, plugin: pluginId }));
     return task(lock);
   });
 }
@@ -2238,7 +2235,7 @@ async function hiddenReason(pluginId, status) {
     const [plugin] = await Plugin.get([Plugin.STATUS], [Plugin.ID, pluginId]);
     current = plugin?.status;
   } catch (error) {
-    console.error(`Saved an update of ${pluginId} but could not read its status:`, error);
+    log.error('Plugin status not loaded after update', { error, plugin: pluginId });
   }
   switch (current) {
     case Plugin.STATUS_APPROVED:
@@ -2393,7 +2390,7 @@ async function publishUpdate(lock, pluginId, updates, name, { zipFrom, icon, ico
       await fs.promises.writeFile(liveIconPath(pluginId), icon, 'base64');
     }
   } catch (error) {
-    console.error(`Published ${pluginId} but could not update its icon:`, error);
+    log.error('Update is live, but its icon not saved', { error, plugin: pluginId });
   }
   return skuErrors;
 }
@@ -2440,13 +2437,13 @@ async function sweepStagedFiles() {
       const stat = await fs.promises.stat(fileInDir(STAGING_DIR, name));
       if (stat.isFile()) entries.push({ name, ageMs: now - stat.mtimeMs });
     } catch (error) {
-      console.error(`Skipping staged entry ${name}:`, error.message);
+      log.warn('Staged file not checked', { error, file: name });
     }
   }
   for (const name of pickOrphanedStagedFiles({ entries, referenced, minAgeMs: ORPHAN_MIN_AGE_MS })) {
     await fs.promises
       .rm(fileInDir(STAGING_DIR, name), { force: true })
-      .catch((error) => console.error(`Failed to remove orphaned staged file ${name}:`, error));
+      .catch((error) => log.warn('Old staged file not removed', { error, file: name }));
   }
 }
 
@@ -2465,8 +2462,7 @@ async function reconcilePublishingScans() {
     .prepare('SELECT DISTINCT plugin_id FROM plugin_scan WHERE status IN (?, ?)')
     .all(PluginScan.STATUS_PUBLISHING, PluginScan.STATUS_APPROVING)
     .map((row) => row.plugin_id);
-  const failed = (pluginId, error) =>
-    console.error(`Could not reconcile interrupted publishes for ${pluginId}; leaving them for the next start:`, error);
+  const failed = (pluginId, error) => log.error('Interrupted publish not settled at start', { error, plugin: pluginId });
   const skipped = [];
   for (const pluginId of pluginIds) {
     try {
@@ -2509,7 +2505,7 @@ async function reconcilePlugin(pluginId) {
     if (plan.action === 'stuck') throw new Error(`Cannot repair ${pluginId}: ${plan.reason}`);
     if (plan.action === 'restore') {
       await fs.promises.rename(fileInDir(PLUGINS_DIR, plan.name), live);
-      console.warn(`Restored the live zip for ${pluginId} (version ${plugin.version}) from ${plan.name}.`);
+      log.warn('Plugin zip restored from backup', { plugin: pluginId, version: plugin.version });
     }
   }
 
@@ -2616,7 +2612,7 @@ async function publishWithScanRecord(record, publish) {
   try {
     transitionScan(db, scanId, PluginScan.STATUS_PUBLISHING, PluginScan.STATUS_APPLIED);
   } catch (error) {
-    console.error(`Published ${record.pluginId} ${record.version} but could not mark its scan applied:`, error);
+    log.error('Plugin published, but its scan not marked as applied', { error, plugin: record.pluginId, version: record.version });
   }
   return result;
 }
@@ -2685,7 +2681,7 @@ async function recordScan({ uploadPath, ...row }) {
     await insertScan({ ...row, scan, decision });
     return decision;
   } catch (error) {
-    console.error('Failed to record plugin scan:', error);
+    log.error('Plugin scan not recorded', { error, plugin: row.pluginId, version: row.version });
     return null;
   }
 }
@@ -2701,13 +2697,13 @@ function notifyAdmins(subject, html) {
     .then((rows) => {
       for (const row of rows) notifyByEmail(row.email, row.name, subject, html);
     })
-    .catch((error) => console.error('Failed to notify admins:', error));
+    .catch((error) => log.error('Email to admins not sent', { error, subject }));
 }
 
 function notifyDeveloper(userId, { subject, html }) {
   User.get([User.EMAIL, User.NAME], [User.ID, userId])
     .then(([row]) => row && sendEmail(row.email, row.name, subject, html))
-    .catch((error) => console.error('Failed to notify developer:', error));
+    .catch((error) => log.error('Email to developer not sent', { error, subject, user: userId }));
 }
 
 function notifyHeldUpdate({ pluginId, name, version, user, decision, apiKeyHtml = '' }) {
@@ -2733,7 +2729,7 @@ function notifyApiKeyUse(apiKey, req, { subject, summary }) {
   if (!apiKey?.key) return;
   Promise.resolve()
     .then(() => sendEmail(apiKey.user.email, apiKey.user.name, subject, `<p>${summary}</p>${apiKeyUseHtml(apiKey, req)}`))
-    .catch((error) => console.error('Failed to send API key use notice:', error.message));
+    .catch((error) => log.error('API key use email not sent', { error: error.message, user: apiKey.user.id }));
 }
 
 function apiKeyUseHtml(apiKey, req) {
@@ -2866,9 +2862,9 @@ async function getRegionPricing(price) {
       version: res.data.regionVersion.version,
       regionPrices: res.data.convertedRegionPrices || {},
     };
-  } catch (_) {
+  } catch (error) {
     if (!cachedRegionsVersion) cachedRegionsVersion = '2025/05';
-    console.warn(`convertRegionPrices failed for INR ${price}, falling back to cached region version`);
+    log.warn('Regional prices not loaded, price set only for India', { error, price });
     return { version: cachedRegionsVersion, regionPrices: {} };
   }
 }
@@ -2924,7 +2920,7 @@ async function registerSKU(name, id, price, lock) {
         } catch (err) {
           if (err.code === 'LOCK_LOST') throw err;
           if (err.code !== 404) {
-            console.warn(`Legacy product check/delete failed for ${packageName}/${sku}:`, err.message);
+            log.warn('Old Google Play product not removed', { error: err, package: packageName, product: sku });
           }
         }
       }
@@ -3016,12 +3012,12 @@ async function registerSKU(name, id, price, lock) {
           },
         });
       } catch (err) {
-        console.warn(`Activate purchase options failed for ${packageName}/${sku}: ${err.message}`);
+        log.warn('Google Play product not activated', { error: err, package: packageName, product: sku });
       }
     } catch (error) {
       if (error.code === 'LOCK_LOST') throw error;
       const details = error.errors?.map(({ message: msg }) => msg).join('\n') || error.message;
-      console.error(`Failed to register SKU for ${packageName}: ${details}`, error);
+      log.error('Google Play product not saved', { error, plugin: id, package: packageName, product: sku });
       errors.push({ packageName, error: details });
     }
   }
@@ -3057,11 +3053,11 @@ async function verifyPurchase(order, plugin) {
     }
 
     // Unknown provider — don't trust without verification
-    console.warn(`Unknown purchase provider: ${order.provider} (order=${order.id})`);
+    log.warn('Purchase has an unknown provider', { provider: order.provider, order: order.id });
     return false;
   } catch (err) {
     // Provider API unreachable — don't block download, log for monitoring
-    console.error(`Purchase verification failed (provider=${order.provider}):`, purchaseErrorReason(err));
+    log.warn('Purchase not verified, download allowed', { error: purchaseErrorReason(err), provider: order.provider, order: order.id });
     return true;
   }
 }
@@ -3134,7 +3130,7 @@ async function recordDownload(pluginId, device, clientIp, pkgName) {
       }
     }
   } catch (error) {
-    console.error('Failed to record download:', error);
+    log.error('Download not counted', { error, plugin: pluginId });
   }
 }
 

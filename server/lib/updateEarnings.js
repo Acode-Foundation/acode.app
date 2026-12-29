@@ -11,6 +11,7 @@ const AppConfig = require('../entities/appConfig');
 const ActiveRun = require('../entities/activeRun');
 const earningsReview = require('./earningsReview');
 const settleInterruptedEarnings = require('./interruptedEarnings');
+const log = require('./log')('earnings');
 const { PAYMENT_METHOD_LABELS, PAYPAL, getPaymentMethodType, isPaymentMethodTypeAvailable } = require('../../shared/paymentMethods');
 
 if (require.main === module) runFromCommandLine(process.argv[2], process.argv[3]);
@@ -40,7 +41,7 @@ async function runFromCommandLine(yearArg, monthArg) {
       process.exitCode = 1;
     });
   } catch (error) {
-    console.error(error);
+    log.error('Earnings run not started', { error });
     process.exitCode = 1;
   }
 }
@@ -125,12 +126,19 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
           continue;
         }
 
-        console.error('Earnings run failed for user %s:', user.id, error);
+        log.error('Developer failed in the earnings run', { user: user.id, error });
         failedUsers.push(user.id);
         failures.push(`User ${user.id}: ${error.message}`);
         if (!progress.saved) await holdUnsavedMonth(user.id);
       }
     }
+
+    log.info('Earnings run went through all developers', {
+      month: `${year}-${month + 1}`,
+      developers: users.length,
+      held: heldUsers.length,
+      failed: failedUsers.length,
+    });
 
     const problems = [];
     if (heldUsers.length) {
@@ -155,7 +163,6 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
         } else if (error.code !== 'EARNINGS_UNDER_REVIEW') {
           throw error;
         }
-        console.error(error.message);
         heldUsers.push(user.id);
         holdReasons.push(error.message);
         return;
@@ -201,7 +208,6 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
       if (!payment_method_id) return;
 
       const { ids: earningIds, earnings: unpaid, from, to } = unpaidEarnings;
-      console.log(`Earnings for ${user.name} is ${unpaid}`);
 
       if (unpaid < threshold) return;
 
@@ -212,7 +218,7 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
           name,
           'Payment method not found',
           'Your earnings have reached the payment threshold. Please add a payment method to receive your payments.',
-        ).catch((err) => console.error(`Failed to send email to ${email}:`, err));
+        ).catch((err) => log.error('Payment method email not sent', { user: user.id, error: err }));
         return;
       }
 
@@ -224,7 +230,7 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
           name,
           'Payment method not available',
           `Your earnings have reached the payment threshold, but payouts to your default payment method (${PAYMENT_METHOD_LABELS[methodType] || methodType}) are currently unavailable. Please set another payment method as your default to receive your payments.`,
-        ).catch((err) => console.error(`Failed to send email to ${email}:`, err));
+        ).catch((err) => log.error('Payment method email not sent', { user: user.id, error: err }));
         return;
       }
 
@@ -247,15 +253,15 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
       try {
         await earningsReview.hold(userId, year, month, earningsReview.RUN_FAILED);
       } catch (error) {
-        console.error('Failed to hold earnings of user %s:', userId, error);
+        log.error('Earnings of a developer not held', { user: userId, error });
         abandoned = true;
         failures.push(`User ${userId} could NOT be held; run ${year}-${month + 1} again before the next payout.`);
       }
     }
   } catch (error) {
     // Let the cron wrapper send its existing failure alert without terminating the server.
-    console.error(error);
     if (!reachedUsers) await holdEveryone(error);
+    log.error('Earnings run failed or needs a review', { month: `${year}-${month + 1}`, error });
     throw error;
   } finally {
     if (abandoned) run.abandon();
@@ -270,7 +276,7 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
         error.message += `. The month is not saved for ${length} developers, so their payouts are on hold. Run it again on the server: node server/lib/updateEarnings ${year} ${month}`;
       }
     } catch (holdError) {
-      console.error('Failed to hold the developers of a failed earnings run:', holdError);
+      log.error('Developers of a failed earnings run not held', { month: `${year}-${month + 1}`, error: holdError });
       abandoned = true;
       error.message += `. The developers could NOT be held yet; run ${year}-${month + 1} again before the next payout.`;
     }

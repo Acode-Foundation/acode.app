@@ -1,6 +1,7 @@
 const Entity = require('../entities/entity');
 const Sponsor = require('../entities/sponsor');
 const { removeSponsorImage } = require('./sponsorImage');
+const log = require('./log')('sponsor');
 
 /**
  * Deletes sponsorships from the website that were never paid, with their order and logo. Every attempt is a new one, and
@@ -27,7 +28,7 @@ async function deleteAbandonedSponsorships(before) {
       [orderId],
       Sponsor,
     );
-    if (image) await removeSponsorImage(image).catch((error) => console.error('Failed to delete the logo of an unpaid sponsorship:', error.message));
+    if (image) await removeSponsorImage(image).catch((error) => log.warn('Logo of an unpaid sponsorship not deleted', { error }));
   }
 }
 

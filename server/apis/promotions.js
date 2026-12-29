@@ -4,6 +4,7 @@ require('../entities/promotionViewDay');
 require('../entities/promotionRequestDay');
 const { listPromotions, recordImpression, recordRequest, promotionSource, trackingOrigin } = require('../lib/promotions');
 const { promotionImpressionLimiter, promotionRequestLimiter } = require('../lib/rateLimits');
+const log = require('../lib/log')('promo');
 const router = Router();
 router.get('/', promotionRequestLimiter, (req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -14,7 +15,7 @@ router.get('/', promotionRequestLimiter, (req, res, next) => {
     try {
       if (promotions.length && !req.skipPromotionCount) recordRequest(req);
     } catch (error) {
-      console.error('Promotion request recording failed:', error.message);
+      log.error('Promotion request not counted', { error });
     }
     res.json(
       promotions.map(({ id, label, icon, link_text }) => ({

@@ -1,3 +1,5 @@
+const log = require('../lib/log')('db');
+
 module.exports = {
   version: 20,
   name: 'add_earnings_indexes',
@@ -14,7 +16,10 @@ module.exports = {
 
     // Which row is right is a decision about money, and the server has to start. Existing duplicates are
     // refused by Payment.initiate; this keeps new ones out, as the unique index would.
-    console.warn('Earnings saved more than once, their developers are not paid until one row is removed:', JSON.stringify(duplicates));
+    log.error('Earnings saved more than once, payouts wait until one row is removed', {
+      count: duplicates.length,
+      months: duplicates.map((row) => `user ${row.user_id} ${row.year}-${row.month + 1}`).join(', '),
+    });
     db.exec(`CREATE INDEX IF NOT EXISTS idx_user_earnings_user_period ON user_earnings (user_id, year, month);
       CREATE TRIGGER IF NOT EXISTS user_earnings_unique_month BEFORE INSERT ON user_earnings
       WHEN EXISTS (SELECT 1 FROM user_earnings WHERE user_id = new.user_id AND year = new.year AND month = new.month)

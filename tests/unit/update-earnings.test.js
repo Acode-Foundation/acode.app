@@ -77,6 +77,7 @@ beforeEach(() => {
     '../entities/userEarnings': earnings,
     '../entities/paymentMethod': { ID: 'id', get: async () => [method] },
     './sendEmail': sendEmail,
+    './log': () => ({ info: vi.fn(), error: vi.fn() }),
     './interruptedEarnings': Object.assign((...args) => settleInterrupted(...args), { holdUnsaved: async () => [] }),
     '../entities/activeRun': activeRun,
     '../entities/appConfig': { getPaymentThreshold: async () => configuredThreshold, isPayPalEnabled: async () => paypalEnabled },
@@ -88,7 +89,6 @@ beforeEach(() => {
     {
       module,
       process: { argv: [], exit },
-      console: { log: vi.fn(), error: vi.fn() },
       require(name) {
         if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
         return dependencies[name];
@@ -342,6 +342,7 @@ describe('command line', () => {
       '../lib/gapis': auth,
       './downloadGr': downloadReport,
       './downloadHistory': { isComplete },
+      './log': () => ({ error }),
       '../../shared/paymentMethods': paymentMethods,
     };
     for (const name of [
@@ -363,9 +364,9 @@ describe('command line', () => {
       return dependencies[name];
     };
     load.main = isMain ? module : {};
-    vm.runInNewContext(source, { module, process, console: { error, log() {} }, require: load, __dirname: path.dirname(filename) });
+    vm.runInNewContext(source, { module, process, require: load, __dirname: path.dirname(filename) });
     await new Promise((resolve) => setTimeout(resolve));
-    return { process, auth, isComplete, downloadReport, error, message: error.mock.calls[0]?.[0].message };
+    return { process, auth, isComplete, downloadReport, error, message: error.mock.calls[0]?.[1].error.message };
   }
 
   it('runs a finished month whose downloads are stored', async () => {

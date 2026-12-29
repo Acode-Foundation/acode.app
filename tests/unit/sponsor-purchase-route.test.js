@@ -37,12 +37,11 @@ beforeEach(() => {
   email = vi.fn(async () => {});
   image = vi.fn();
   removeImage = vi.fn(async () => {});
-  logError = vi.fn();
+  logError = vi.spyOn(console, 'error').mockImplementation(() => {});
   const loggerModule = { exports: {} };
   vm.runInNewContext(fs.readFileSync(new URL('../../server/lib/sponsorError.js', import.meta.url), 'utf8'), {
     module: loggerModule,
-    require,
-    console: { error: logError },
+    require: createRequire(new URL('../../server/lib/sponsorError.js', import.meta.url)),
     __dirname: path.resolve(import.meta.dirname, '../../server/lib'),
   });
   const limiter = vi.fn();
@@ -69,6 +68,7 @@ beforeEach(() => {
     '../lib/sponsorScope': {},
     '../lib/sponsorPurchase': purchaseRules,
     '../lib/sponsorError': loggerModule.exports,
+    '../lib/log': require('../../server/lib/log'),
     '../lib/appleSponsorPurchase': { bundleId: 'app.acode', verifyAppleSponsorPurchase: apple },
     '../../shared/sponsorTiers': { TIER_ORDER: ['crystal', 'gold'] },
     '../../shared/sponsorWebsite': { safeSponsorWebsite },
@@ -79,14 +79,16 @@ beforeEach(() => {
       return dependencies[name];
     },
     module: { exports: {} },
-    console: { error: logError, warn: vi.fn() },
     process,
     Date,
     __dirname: path.resolve(import.meta.dirname, '../../server/apis'),
   });
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 it('verifies Apple orders, records 30 days and uses no Google API', async () => {
   const response = await submit();
@@ -225,10 +227,7 @@ it('logs programming error type and source location without the message or unrel
   error.stack = `TypeError: secret-receipt buyer@example.test\n    at dynamicSecret (${path.resolve(import.meta.dirname, '../../server/entities/sponsor.js')}:77:9)\n    at fetch (https://provider.test/secret-receipt:10:2)`;
   sponsor.insertPurchase.mockRejectedValueOnce(error);
   expect((await submit()).code).toBe(500);
-  expect(logError).toHaveBeenCalledWith(
-    'Sponsor operation failed:',
-    expect.objectContaining({ name: 'TypeError', frames: ['entities/sponsor.js:77:9'] }),
-  );
+  expect(logError).toHaveBeenCalledWith(expect.stringMatching(/error=TypeError at=entities\/sponsor\.js:77:9$/));
   const log = JSON.stringify(logError.mock.calls);
   for (const secret of ['secret-receipt', 'buyer@example.test', 'dynamicSecret', 'provider.test']) expect(log).not.toContain(secret);
 });
@@ -245,7 +244,7 @@ it('keeps a registered purchase successful when email fails', async () => {
   email.mockRejectedValueOnce(Object.assign(new Error('SMTP failed'), { code: 'ECONNECTION' }));
   image.mockResolvedValueOnce('saved.png');
   expect((await submit({ email: 'test@example.test', image: 'upload' })).code).toBe(201);
-  expect(logError).toHaveBeenCalledWith('Sponsor operation failed:', expect.objectContaining({ phase: 'email', code: 'ECONNECTION' }));
+  expect(logError).toHaveBeenCalledWith(expect.stringMatching(/Sponsor operation failed {2}phase=email error=Error code=ECONNECTION/));
   expect(removeImage).not.toHaveBeenCalled();
 });
 
@@ -253,10 +252,7 @@ it('reports retryable Apple failures without logging receipt data', async () => 
   const failure = new VerificationException(VerificationStatus.RETRYABLE_VERIFICATION_FAILURE, new Error('secret-receipt'));
   apple.mockRejectedValueOnce(failure);
   expect((await submit()).code).toBe(503);
-  expect(logError).toHaveBeenCalledWith(
-    'Sponsor operation failed:',
-    expect.objectContaining({ phase: 'verification', verificationStatus: 'RETRYABLE_VERIFICATION_FAILURE' }),
-  );
+  expect(logError).toHaveBeenCalledWith(expect.stringMatching(/phase=verification error=Error verification=RETRYABLE_VERIFICATION_FAILURE/));
   expect(JSON.stringify(logError.mock.calls)).not.toContain('secret-receipt');
   expect(sponsor.insertPurchase).not.toHaveBeenCalled();
 });
@@ -288,7 +284,7 @@ it.each(['get', 'insertPurchase'])('reports a %s failure as a registration error
   sponsor[method].mockRejectedValueOnce(Object.assign(new Error('db failed'), { code: 'SQLITE_BUSY' }));
   image.mockResolvedValueOnce('unused.png');
   expect((await submit({ image: 'upload' })).code).toBe(503);
-  expect(logError).toHaveBeenCalledWith('Sponsor operation failed:', expect.objectContaining({ phase: 'registration', code: 'SQLITE_BUSY' }));
+  expect(logError).toHaveBeenCalledWith(expect.stringMatching(/Sponsor operation failed {2}phase=registration error=Error code=SQLITE_BUSY/));
   if (method === 'insertPurchase') expect(removeImage).toHaveBeenCalledWith('unused.png');
   else expect(removeImage).not.toHaveBeenCalled();
   expect(email).not.toHaveBeenCalled();
@@ -307,7 +303,7 @@ it('does not turn a successful duplicate acknowledgement into an error when clea
   sponsor.insertPurchase.mockResolvedValueOnce([]);
   removeImage.mockRejectedValueOnce(Object.assign(new Error('cleanup failed'), { code: 'EACCES' }));
   expect((await submit({ image: 'upload' })).code).toBe(200);
-  expect(logError).toHaveBeenCalledWith('Sponsor operation failed:', expect.objectContaining({ phase: 'image cleanup', code: 'EACCES' }));
+  expect(logError).toHaveBeenCalledWith(expect.stringMatching(/Sponsor operation failed {2}phase="image cleanup" error=Error code=EACCES/));
 });
 
 it.each([

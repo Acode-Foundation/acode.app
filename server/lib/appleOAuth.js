@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const log = require('./log')('auth');
 
 const issuer = 'https://appleid.apple.com';
 let appleKeys;
@@ -21,7 +22,7 @@ function logAppleError(operation, error) {
   // credentials. Only log known diagnostic codes and bounded HTTP status codes.
   const reason = diagnosticCodes.has(error?.code) ? error.code : 'APPLE_OPERATION_FAILED';
   const status = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
-  console.error(`Apple ${operation} failed:`, { reason, status });
+  log.error('Apple operation failed', { operation, error: reason, status });
 }
 
 function encryptionKey() {

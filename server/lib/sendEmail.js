@@ -1,8 +1,9 @@
+const { inspect } = require('node:util');
 const nodeMailer = require('nodemailer');
 const dotenv = require('dotenv');
 const { escapeExpression } = require('handlebars');
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 /**
  * Send notification email
@@ -53,7 +54,8 @@ async function sendEmail(email, name, subject, message) {
   };
 
   if (process.env.NODE_ENV === 'development') {
-    console.log('Email:', mailOptions);
+    // Only for the terminal: the codes in it must not get into the log.
+    process.stdout.write(`Email: ${inspect(mailOptions)}\n`);
     return { messageId: 'development' };
   }
   const info = await transporter.sendMail(mailOptions);

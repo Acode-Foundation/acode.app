@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const log = require('./log')('plugin');
 
 // https://github.com/Acode-Foundation/plugin_scanner
 // Install the binary on the server and point PLUGIN_SCANNER_BIN at it (defaults to `plugin_scanner` on PATH).
@@ -206,7 +207,7 @@ async function replaceWithRollback({ livePath, backupPath, fromPath, commit, rem
   try {
     await removeBackup(backupPath);
   } catch (error) {
-    console.error(`Published, but could not remove backup ${backupPath}:`, error);
+    log.warn('Backup of published plugin not removed', { error, file: path.basename(backupPath) });
   }
 }
 

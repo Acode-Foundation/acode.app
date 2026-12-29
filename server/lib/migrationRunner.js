@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const db = require('./db');
+const log = require('./log')('db');
 
 async function run() {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_version (
@@ -20,12 +21,12 @@ async function run() {
     for (let v = 1; v <= 7; v++) {
       appliedSet.add(v);
     }
-    console.log('Bootstrapped schema_version with existing migrations (1-7)');
+    log.info('Old migrations marked as applied', { versions: '1-7' });
   }
 
   const dir = path.resolve(__dirname, '../migrations');
   if (!fs.existsSync(dir)) {
-    console.log('No migrations directory found');
+    log.warn('Migrations folder not found');
     return;
   }
 
@@ -47,9 +48,9 @@ async function run() {
     });
 
     try {
-      if (apply.immediate()) console.log(`Migration ${migration.version}: ${migration.name} applied`);
+      if (apply.immediate()) log.info('Migration applied', { version: migration.version, name: migration.name });
     } catch (err) {
-      console.error(`Migration ${migration.version}: ${migration.name} failed:`, err.message);
+      log.error('Migration failed', { version: migration.version, name: migration.name, error: err });
       throw err;
     }
   }

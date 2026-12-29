@@ -2,6 +2,7 @@ const { InAppOwnershipType, VerificationException, VerificationStatus } = requir
 const { tokenEnvironment, verifier } = require('./appleSponsorPurchase');
 const StoreNotificationError = require('./storeNotificationError');
 const storeEventTime = require('./storeEventTime');
+const log = require('./log')('store');
 
 const MAX_LENGTH = 100_000;
 
@@ -20,8 +21,8 @@ async function readAppStoreNotification(signedPayload) {
   const notification = await verifyNotification(signedPayload, environment);
   const { notificationType, subtype, data, signedDate } = notification;
   // Never the transaction id, as for Google Play. `ONE_TIME_CHARGE` is a purchase.
-  const event = [notificationType, subtype, await readProduct(data?.signedTransactionInfo, environment)].filter(Boolean).join(' ');
-  console.log(`App Store event: ${event}, ${environment}, ${storeEventTime(signedDate)}`);
+  const product = await readProduct(data?.signedTransactionInfo, environment);
+  log.info('App Store event', { event: notificationType, subtype, product, environment, time: storeEventTime(signedDate) });
 }
 
 async function verifyNotification(signedPayload, environment) {
@@ -61,6 +62,6 @@ async function readProduct(signedTransaction, environment) {
     const { productId, inAppOwnershipType } = await verifier(environment).verifyAndDecodeTransaction(signedTransaction);
     return inAppOwnershipType === InAppOwnershipType.FAMILY_SHARED ? `${productId} (family sharing)` : productId;
   } catch {
-    return '(unreadable transaction)';
+    return 'unreadable transaction';
   }
 }

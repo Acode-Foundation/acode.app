@@ -4,6 +4,7 @@ const user = require('../entities/user');
 const db = require('./db');
 const { CURRENCIES, getCurrencyForCountry, FALLBACK_CURRENCY } = require('./currencyMap');
 const geoip = require('geoip-lite');
+const log = require('./log')('payment');
 
 /**
  * @typedef {object} LoggedInUser
@@ -161,7 +162,7 @@ function detectUserCurrency(req) {
     if (CURRENCIES[preferredCurrency].supported) {
       return CURRENCIES[preferredCurrency];
     }
-    console.warn(`Preferred currency ${preferredCurrency} is not supported by Razorpay, falling back to ${FALLBACK_CURRENCY}`);
+    log.debug('Chosen currency is not supported by Razorpay', { currency: preferredCurrency, used: FALLBACK_CURRENCY });
     return CURRENCIES[FALLBACK_CURRENCY];
   }
 
@@ -169,7 +170,7 @@ function detectUserCurrency(req) {
   const currency = countryCode ? getCurrencyForCountry(countryCode) : null;
 
   if (currency && !currency.supported) {
-    console.warn(`Detected currency ${currency.code} (${countryCode}) is not supported by Razorpay, falling back to ${FALLBACK_CURRENCY}`);
+    log.debug('Currency of the country is not supported by Razorpay', { currency: currency.code, used: FALLBACK_CURRENCY });
     return CURRENCIES[FALLBACK_CURRENCY];
   }
 

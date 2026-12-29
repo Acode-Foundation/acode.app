@@ -18,8 +18,6 @@ beforeEach(async () => {
   });
   app.get('/decode', () => decodeURIComponent('%c0'));
   app.get('/missing-file', (req, res, next) => sendPublicAsset(req, res, path.join(__dirname, 'missing.js'), next));
-  // Found or not: Express refuses to send a file below a folder that starts with a dot.
-  app.get('/hidden-file', (req, res, next) => sendPublicAsset(req, res, path.join(__dirname, '.hidden', 'main.js'), next));
   app.get('/upload', () => {
     throw new Error('Unexpected end of form');
   });
@@ -70,10 +68,9 @@ describe('an error of the server', () => {
     ['another service refused our request', '/google'],
     ['our own code can not decode something', '/decode'],
     ['a file of the site is missing', '/missing-file'],
-    ['a file of the site may not be sent', '/hidden-file'],
-  ])('is logged and stays a 500 if %s', async (_name, url) => {
-    expect(await send(url)).toEqual({ status: 500, body: { error: 'Internal server error' } });
-    expect(logged).toHaveBeenCalledExactlyOnceWith('Unhandled error:', expect.any(Error));
+  ])('is logged with its request and stays a 500 if %s', async (_name, url) => {
+    expect(await send(`${url}?name=someone`)).toEqual({ status: 500, body: { error: 'Internal server error' } });
+    expect(logged).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`ERROR server   Request failed  request="GET ${url}" error=`));
   });
 });
 

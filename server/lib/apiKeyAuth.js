@@ -1,6 +1,7 @@
 const ApiKey = require('../entities/apiKey');
 const User = require('../entities/user');
 const { getBearerToken, hashApiKey, isWellFormedApiKey } = require('./apiKey');
+const log = require('./log')('auth');
 
 const INVALID = { status: 401, error: 'Invalid API key.' };
 const EXPIRED = { status: 401, error: 'This API key has expired. Create a new one at https://acode.app/api-keys.' };
@@ -32,7 +33,7 @@ async function getApiKeyAuth(req) {
     try {
       ApiKey.touch(req.apiKeyAuth.key.id, new Date().toISOString());
     } catch (error) {
-      console.error('Failed to record API key use:', error.message);
+      log.error('API key use not recorded', { error, key: req.apiKeyAuth.key.id });
     }
   }
 

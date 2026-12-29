@@ -10,6 +10,7 @@ import { drawCrosshair } from 'lib/dashboardCharts';
 import { scrollBehavior } from 'lib/efficiency';
 import FailedRequests from './failedRequests';
 import watchLive from './live';
+import LiveControls from './liveControls';
 import { formatBytes, formatDuration, formatRate } from './trafficFormat';
 
 const RANGES = [
@@ -83,7 +84,6 @@ const countryNames = new Intl.DisplayNames(undefined, { type: 'region', fallback
 
 export default function Traffic({ signal }) {
   let range = 'live';
-  let paused = false;
   let report = null;
   let requestController;
   let sort = 'requests';
@@ -92,8 +92,7 @@ export default function Traffic({ signal }) {
   let showAllCountries = false;
   const openCountries = new Set();
 
-  const status = <span className='traffic-status' role='status' />;
-  const pause = <Button label='Pause' small={true} onclick={togglePause} />;
+  const controls = <LiveControls onResume={load} />;
   const ranges = <Segments label='Time range' options={RANGES.map(({ id, label }) => [id, label])} value={range} onChange={setRange} />;
   const message = <Notice role='alert' hidden={true} text='Could not update. These are the last numbers received.' />;
   const board = createBoard({ signal, skeleton: BOARDS.traffic });
@@ -104,10 +103,7 @@ export default function Traffic({ signal }) {
     <div className='traffic'>
       <Toolbar>
         {ranges}
-        <div className='traffic-live'>
-          {status}
-          {pause}
-        </div>
+        {controls}
       </Toolbar>
       {message}
       {board.root}
@@ -131,7 +127,7 @@ export default function Traffic({ signal }) {
     topic: 'traffic',
     param: () => range,
     // Closed tabs stay in memory, so only the one on screen is updated.
-    isActive: () => !paused && root.isConnected,
+    isActive: () => !controls.paused && root.isConnected,
     onData: show,
     signal,
   });
@@ -184,17 +180,8 @@ export default function Traffic({ signal }) {
     load();
   }
 
-  function togglePause() {
-    paused = !paused;
-    updateStatus();
-    if (!paused) load();
-  }
-
   function updateStatus() {
-    pause.textContent = paused ? 'Resume' : 'Pause';
-    status.dataset.paused = String(paused);
-    if (paused) status.textContent = 'Paused';
-    else status.textContent = UPDATES[range] || 'Updates every minute';
+    controls.describe(UPDATES[range] || 'Updates every minute');
   }
 
   function render() {

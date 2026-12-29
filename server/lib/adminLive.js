@@ -1,6 +1,7 @@
 const cookieParser = require('cookie-parser');
 const { WebSocketServer } = require('ws');
 const { getPublicOrigin } = require('./publicMetadata');
+const log = require('./log')('admin');
 
 const LIVE_PATH = '/api/admin/live';
 const TICK_MS = 1000;
@@ -33,7 +34,7 @@ function createAdminLive({ topics, authenticate }) {
     ws.on('pong', () => {
       ws.alive = true;
     });
-    ws.on('error', (error) => console.error('Admin live connection failed:', error.message));
+    ws.on('error', (error) => log.warn('Live connection of the admin panel failed', { error }));
     ws.on('message', (message) => {
       if (!watch(ws, message)) ws.close(1008, 'Invalid message');
     });
@@ -61,7 +62,7 @@ function createAdminLive({ topics, authenticate }) {
       socket.off('error', ignoreError);
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
     } catch (error) {
-      console.error('Admin live connection refused:', error.message);
+      log.error('Live connection of the admin panel not opened', { error });
       refuse(socket, '500 Internal Server Error');
     }
   }
@@ -123,7 +124,7 @@ function createAdminLive({ topics, authenticate }) {
       if (data) feed.json = JSON.stringify({ topic: feed.topic, param: feed.param, data });
       send(key, feed);
     } catch (error) {
-      console.error(`Failed to read ${feed.topic} for the admin panel:`, error.message);
+      log.error('Live numbers of the admin panel not loaded', { error, topic: feed.topic });
     } finally {
       feed.reading = false;
     }

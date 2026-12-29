@@ -1,5 +1,6 @@
 const CronAlert = require('../entities/cronAlert');
 const sendEmail = require('./sendEmail');
+const log = require('./log')('cron');
 
 /**
  * Emails the admin after several failures in a row, and once more when the job works again. The count is kept in the
@@ -23,7 +24,7 @@ class CronNotifier {
     try {
       failures = CronAlert.reset(this.label);
     } catch (error) {
-      console.error(`[${this.label}] Failed to reset the failure count:`, error);
+      log.warn('Failure count of a job not reset', { job: this.label, error });
       return;
     }
     if (failures >= this.threshold) {
@@ -40,7 +41,7 @@ class CronNotifier {
     const message = error?.message || String(error);
     const { failures, mayEmail } = this.#count();
 
-    console.error(`[${this.label}] Failure #${failures}: ${message}`);
+    log.error('Job failed', { job: this.label, failures, error });
 
     if (mayEmail) {
       sendEmail(
@@ -58,7 +59,7 @@ class CronNotifier {
       const failures = CronAlert.addFailure(this.label);
       return { failures, mayEmail: failures >= this.threshold && CronAlert.claimEmail(this.label, this.cooldownMs) };
     } catch (error) {
-      console.error(`[${this.label}] Failed to save the failure count:`, error);
+      log.warn('Failure count of a job not saved', { job: this.label, error });
       const now = Date.now();
       const mayEmail = this.localFailures >= this.threshold && now - this.localEmailTime > this.cooldownMs;
       if (mayEmail) this.localEmailTime = now;

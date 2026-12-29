@@ -1,5 +1,6 @@
 const { recordClick } = require('./promotions');
 const { promotionSiteOrigin } = require('./promotionHost');
+const log = require('./log')('promo');
 
 module.exports = function createPromotionRedirect(getDb = () => require('./db'), count = recordClick) {
   return (req, res, next) => {
@@ -16,7 +17,7 @@ module.exports = function createPromotionRedirect(getDb = () => require('./db'),
       try {
         count(req.params.id, req, db);
       } catch (error) {
-        console.error('Promotion click recording failed:', error.message);
+        log.error('Promotion click not counted', { error, promotion: req.params.id });
       }
       return res.redirect(302, promotion.url);
     } catch (error) {

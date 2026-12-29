@@ -27,6 +27,12 @@ function serve(name, headers = {}) {
   sendPublicAsset(req, res, path.join(directory, name), vi.fn());
   return { res, headers: responseHeaders };
 }
+
+function sentFile(res) {
+  const [name, { root }] = res.sendFile.mock.calls[0];
+  return path.join(root, name);
+}
+
 it.each([
   ['br, gzip', '.br', 'br'],
   ['gzip, br;q=0', '.gz', 'gzip'],
@@ -34,7 +40,7 @@ it.each([
   ['br;q=0, gzip;q=0', '', undefined],
 ])('negotiates %s', (accept, suffix, encoding) => {
   const { res, headers } = serve('main.js', { 'accept-encoding': accept });
-  expect(res.sendFile.mock.calls[0][0]).toBe(path.join(directory, `main.js${suffix}`));
+  expect(sentFile(res)).toBe(path.join(directory, `main.js${suffix}`));
   expect(res.vary).toHaveBeenCalledWith('Accept-Encoding');
   expect(res.type).toHaveBeenCalledWith('.js');
   expect(headers['Content-Encoding']).toBe(encoding);
@@ -43,12 +49,12 @@ it.each([
 it('rejects unacceptable encodings and leaves range responses uncompressed', () => {
   expect(serve('main.js', { 'accept-encoding': '*;q=0' }).res.sendStatus).toHaveBeenCalledWith(406);
   const { res, headers } = serve('main.js', { 'accept-encoding': 'gzip', range: 'bytes=0-3' });
-  expect(res.sendFile.mock.calls[0][0]).toBe(path.join(directory, 'main.js'));
+  expect(sentFile(res)).toBe(path.join(directory, 'main.js'));
   expect(headers['Content-Encoding']).toBeUndefined();
 });
 it.each(['demo.1234abcd.mp4', 'poster.1234abcd.webp'])('serves immutable media without compression: %s', (name) => {
   const { res, headers } = serve(name, { 'accept-encoding': 'br, gzip', range: 'bytes=0-3' });
-  expect(res.sendFile.mock.calls[0][0]).toBe(path.join(directory, name));
+  expect(sentFile(res)).toBe(path.join(directory, name));
   expect(headers['Cache-Control']).toBe('public, max-age=31536000, immutable');
   expect(headers['Content-Encoding']).toBeUndefined();
 });
@@ -75,7 +81,7 @@ it('ignores compressed companions left behind by an older build', () => {
     fs.utimesSync(file + suffix, new Date(1000), new Date(1000));
   }
   const { res, headers } = serve('updated.js', { 'accept-encoding': 'br, gzip' });
-  expect(res.sendFile.mock.calls[0][0]).toBe(file);
+  expect(sentFile(res)).toBe(file);
   expect(headers['Content-Encoding']).toBeUndefined();
   expect(serve('updated.js', { 'accept-encoding': 'br, identity;q=0' }).res.sendStatus).toHaveBeenCalledWith(406);
 });
@@ -93,7 +99,7 @@ it.each(['production', undefined])('serves production companions regardless of w
     ['gzip', '.gz'],
   ]) {
     const { res, headers } = serve('reordered.js', { 'accept-encoding': accept });
-    expect(res.sendFile.mock.calls[0][0]).toBe(file + suffix);
+    expect(sentFile(res)).toBe(file + suffix);
     expect(headers['Content-Encoding']).toBe(accept);
   }
 });
@@ -102,7 +108,7 @@ it('falls back to identity when no compressed companion exists', () => {
   vi.stubEnv('NODE_ENV', 'production');
   fs.writeFileSync(path.join(directory, 'identity.js'), 'uncompressed bundle');
   const { res, headers } = serve('identity.js', { 'accept-encoding': 'br, gzip' });
-  expect(res.sendFile.mock.calls[0][0]).toBe(path.join(directory, 'identity.js'));
+  expect(sentFile(res)).toBe(path.join(directory, 'identity.js'));
   expect(headers['Content-Encoding']).toBeUndefined();
 });
 

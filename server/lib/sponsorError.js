@@ -1,5 +1,6 @@
 const path = require('node:path');
 const { VerificationException, VerificationStatus } = require('@apple/app-store-server-library');
+const log = require('./log')('sponsor');
 const sourceRoot = path.resolve(__dirname, '..') + path.sep;
 
 module.exports = { logSponsorError };
@@ -24,11 +25,11 @@ function logSponsorError(phase, error) {
           })
           .slice(0, 5)
       : [];
-  console.error('Sponsor operation failed:', {
+  log.error('Sponsor operation failed', {
     phase,
-    name,
-    frames,
+    error: name,
     code: typeof code === 'number' || (typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code)) ? code : undefined,
-    verificationStatus: error instanceof VerificationException ? VerificationStatus[error.status] : undefined,
+    verification: error instanceof VerificationException ? VerificationStatus[error.status] : undefined,
+    at: frames.join(' '),
   });
 }

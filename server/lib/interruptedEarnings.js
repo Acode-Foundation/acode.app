@@ -6,6 +6,7 @@ const db = require('./db');
 const earningsReview = require('./earningsReview');
 const pluginOwnership = require('./pluginOwnership');
 const sendEmail = require('./sendEmail');
+const log = require('./log')('earnings');
 
 /**
  * Settles monthly earnings runs whose process stopped halfway, such as by a restart. Later runs only calculate their
@@ -26,7 +27,7 @@ async function settleInterruptedEarnings({ duringRun = false } = {}) {
       await notify(year, month, missing);
     } catch (error) {
       // Payouts are safe already. The email is tried again with the next check.
-      console.error('Failed to report an interrupted earnings run:', error);
+      log.error('Email about an interrupted earnings run not sent', { month: `${year}-${month + 1}`, error });
       continue;
     }
     ActiveRun.remove(run);

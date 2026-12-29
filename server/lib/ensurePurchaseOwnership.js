@@ -7,6 +7,7 @@ const getRazorpay = require('./razorpay');
 const { getSubunitDigits } = require('./currencyMap');
 const notifyPurchase = require('./notifyPurchase');
 const activateSponsor = require('./activateSponsor');
+const log = require('./log')('payment');
 
 /**
  * Ensure a purchase_order record exists with STATE_PURCHASED for a paid Razorpay order.
@@ -17,7 +18,7 @@ async function ensurePurchaseOwnership(orderId, paymentId) {
   const [existingOrder] = await Order.get([Order.ORDER_ID, orderId]);
   if (existingOrder) {
     if (Number(existingOrder.state) === Order.STATE_CANCELED) {
-      console.log(`Ignoring webhook for cancelled order ${orderId}`);
+      log.warn('Payment of a cancelled purchase ignored', { purchase: existingOrder.id });
       return;
     }
 
@@ -44,7 +45,7 @@ async function ensurePurchaseOwnership(orderId, paymentId) {
     const expectedPrice = Number(await AppConfig.getValue('acode_pro_price'));
     const orderInrPrice = Number(notes.original_amount_inr);
     if (orderInrPrice && orderInrPrice !== expectedPrice) {
-      console.warn(`Pro price mismatch in webhook: notes ${orderInrPrice} vs config ${expectedPrice}. Accepting.`);
+      log.warn('Acode Pro bought at an earlier price', { paid: orderInrPrice, price: expectedPrice, user: userId });
     }
 
     const [existingUser] = await User.get(User.safeColumns, [User.ID, userId]);
@@ -56,43 +57,44 @@ async function ensurePurchaseOwnership(orderId, paymentId) {
         User,
       );
       if (!activated) return;
-      console.log(`Activated Acode Pro for user ${userId} via webhook`);
-      if (paymentId) notifyPurchase(paymentId).catch((err) => console.error('Failed to send pro activation email:', err));
+      log.info('Acode Pro activated', { user: userId });
+      if (paymentId) notifyPurchase(paymentId).catch((err) => log.error('Acode Pro purchase email not sent', { error: err, user: userId }));
     }
     return;
   }
 
   if (type === 'sponsor') {
-    await activateSponsor(orderId, paymentId);
+    await activateSponsor(orderId, paymentId, userId);
     return;
   }
 
   if (pluginId && userId) {
     const [plugin] = await Plugin.get([Plugin.ID, pluginId]);
     if (!plugin) {
-      console.warn(`Plugin ${pluginId} not found for webhook order ${orderId}`);
+      log.error('Paid plugin does not exist', { plugin: pluginId, user: userId });
       return;
     }
 
     const orderInrPrice = Number(notes.original_amount_inr ?? plugin.price);
     if (orderInrPrice !== plugin.price) {
-      console.warn(`Plugin price changed: notes ${orderInrPrice} vs current ${plugin.price}. Accepting.`);
+      log.warn('Plugin bought at an earlier price', { paid: orderInrPrice, price: plugin.price, plugin: pluginId, user: userId });
     }
 
     // order.paid webhooks may not include a payment_id — resolve one from the order's payments.
     let resolvedPaymentId = paymentId ?? null;
+    let lookupError;
     if (!resolvedPaymentId) {
       try {
         const payments = await getRazorpay().orders.fetchPayments(orderId);
         const captured = payments.items?.find((p) => p.status === 'captured');
         if (captured) resolvedPaymentId = captured.id;
       } catch (err) {
-        console.error(`Failed to resolve paymentId for order ${orderId}:`, err.message);
+        lookupError = err.error?.description || err.message;
       }
     }
 
     if (!resolvedPaymentId) {
-      console.error(`Cannot create purchase_order for ${orderId}: no payment_id available`);
+      log.error('Plugin purchase not saved, its payment was not found', { error: lookupError, plugin: pluginId, user: userId });
       return;
     }
 
@@ -135,10 +137,11 @@ async function ensurePurchaseOwnership(orderId, paymentId) {
         ],
       );
 
-      if (inserted) notifyPurchase(resolvedPaymentId).catch((err) => console.error('Failed to send purchase email via webhook:', err));
+      if (inserted)
+        notifyPurchase(resolvedPaymentId).catch((err) => log.error('Purchase email not sent', { error: err, plugin: pluginId, user: userId }));
     }
 
-    console.log(`Processed purchase_order for plugin ${pluginId} (user ${userId}) via webhook`);
+    log.info('Plugin purchase processed', { plugin: pluginId, user: userId });
   }
 }
 

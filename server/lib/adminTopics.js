@@ -8,6 +8,7 @@ const { getSponsorWhereClause } = require('./sponsorScope');
 const { summarizeEvents } = require('./proEvents');
 const promotions = require('./promotions');
 const { traffic } = require('./traffic');
+const { getLogDb, newestLine } = require('./logDb');
 const { trafficInterval } = require('../../shared/trafficIntervals');
 
 async function getDashboardStats() {
@@ -42,6 +43,8 @@ const TOPICS = {
   promotions: { interval: () => 10000, read: getPromotionCounts },
   subscriptions: { interval: () => 10000, read: () => summarizeEvents() },
   dashboard: { interval: () => 30000, read: getDashboardStats },
+  // Only says that there is something new. The tab loads it with its filters.
+  logs: { interval: () => 2000, read: () => ({ newest: newestLine(getLogDb()) }) },
 };
 
 module.exports = { TOPICS, getDashboardStats };

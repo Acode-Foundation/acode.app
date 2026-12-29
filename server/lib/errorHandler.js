@@ -1,6 +1,7 @@
 const { STATUS_CODES } = require('node:http');
+const log = require('./log')('server');
 
-function errorHandler(err, _req, res, next) {
+function errorHandler(err, req, res, next) {
   if (res.headersSent) return next(err);
   if (err.message === 'Unexpected end of form') {
     res.status(400).send({ error: 'Upload was interrupted. Please try again.' });
@@ -11,7 +12,8 @@ function errorHandler(err, _req, res, next) {
     res.status(err.status).send({ error: STATUS_CODES[err.status] || 'Bad Request' });
     return;
   }
-  console.error('Unhandled error:', err);
+  // The path without the query, which can contain anything.
+  log.error('Request failed', { request: `${req.method} ${req.path}`, error: err });
   res.status(500).send({ error: 'Internal server error' });
 }
 

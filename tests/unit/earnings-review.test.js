@@ -30,8 +30,8 @@ function load(file, dependencies) {
     {
       module,
       process: { argv: [] },
-      console: { log() {}, error() {} },
       require(name) {
+        if (name.endsWith('/log')) return () => ({ debug() {}, info() {}, error() {} });
         if (!(name in dependencies)) throw new Error(`Unmocked dependency: ${name}`);
         return dependencies[name];
       },
