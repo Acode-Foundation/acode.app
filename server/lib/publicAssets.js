@@ -40,6 +40,9 @@ function sendPublicAsset(req, res, file, next) {
     // sendFile has already supplied Content-Range. Keep the protocol response
     // instead of letting the application's generic error handler turn it into 500.
     if (error?.status === 416 && !res.headersSent) return res.status(416).end();
+    // The browser left before it had the whole file, so nobody waits for an answer. Not by the code of the error, because
+    // a connection can end in many ways. Without a callback, Express ignores most of them itself.
+    if (error && req.socket.destroyed) return;
     if (error) next(error);
   });
 }
