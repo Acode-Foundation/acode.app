@@ -248,7 +248,8 @@
 
         td:nth-child(6) {
           grid-area: meta;
-          padding-left: 64px;
+          // After the id, which has up to 10 digits.
+          padding-left: 96px;
           font-size: 0.78rem;
         }
       }
