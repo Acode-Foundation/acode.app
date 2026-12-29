@@ -45,7 +45,7 @@ All requests need the session of the app (`x-auth-token`) and, except for `DELET
 
 ## What the app does
 
-An account has one app session, so signing in on another device signs the first one out. Two devices therefore rarely change settings at the same time, and the rules are simple: the newer settings win, and if both sides changed, the user decides.
+Several devices can be signed in to an account at once, so two of them may change settings at the same time. The rules are simple: the newer settings win, and if both sides changed, the user decides.
 
 1. Keep the last synced revision and document (the base) for the signed-in account, and forget them on sign-out.
 2. At start, `GET` with the known revision. If the server has a newer one and nothing changed locally, apply its settings.

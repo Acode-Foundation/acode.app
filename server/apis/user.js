@@ -2,7 +2,7 @@ const { Router } = require('express');
 const moment = require('moment');
 const crypto = require('node:crypto');
 const { encryptPassword, isValidPassword } = require('../password');
-const { getLoggedInUser, getWebLoggedInUser, areSameUser, getCountryFromIp } = require('../lib/helpers');
+const { getLoggedInUser, getToken, getWebLoggedInUser, areSameUser, getCountryFromIp } = require('../lib/helpers');
 const { rejectSignedIn } = require('../lib/guestOnly');
 const Comment = require('../entities/comment');
 const User = require('../entities/user');
@@ -60,24 +60,10 @@ route.post('/app-token', appAuthCodeLimiter, async (req, res) => {
       return;
     }
 
-    const [loginRow] = await login.get(login.columns, [
-      [login.USER_ID, loggedInUser.id],
-      [login.TYPE, 'app'],
-    ]);
-
-    const token = crypto.randomBytes(64).toString('hex');
-    const expiredAt = moment().add(150, 'day').format('YYYY-MM-DD HH:mm:ss.sss');
-
-    if (loginRow) {
-      await login.update(
-        [
-          [login.TOKEN, token],
-          [login.EXPIRED_AT, expiredAt],
-        ],
-        [login.ID, loginRow.id],
-      );
-    } else {
-      await login.insert([login.USER_ID, loggedInUser.id], [login.TOKEN, token], [login.EXPIRED_AT, expiredAt], [login.TYPE, 'app']);
+    const token = login.addAppLogin(loggedInUser.id, () => login.exists(getToken(req)));
+    if (!token) {
+      res.status(401).send({ error: 'User not logged in' });
+      return;
     }
 
     res.send({ token });
@@ -116,14 +102,18 @@ route.post('/app-auth-code', appAuthCodeLimiter, async (req, res) => {
     const parsedVersionCode = Number.parseInt(appVersionCode, 10);
 
     AppAuthCode.cleanupStaleRows();
-    await AppAuthCode.insert(
-      [AppAuthCode.USER_ID, loggedInUser.id],
-      [AppAuthCode.CODE, code],
-      [AppAuthCode.STATE, state],
-      [AppAuthCode.CHALLENGE, challenge],
-      [AppAuthCode.APP_VERSION_CODE, Number.isFinite(parsedVersionCode) ? parsedVersionCode : null],
-      [AppAuthCode.EXPIRED_AT, expiredAt],
-    );
+    const added = AppAuthCode.addForLogin(getToken(req), {
+      userId: loggedInUser.id,
+      code,
+      state,
+      challenge,
+      appVersionCode: Number.isFinite(parsedVersionCode) ? parsedVersionCode : null,
+      expiredAt,
+    });
+    if (!added) {
+      res.status(401).send({ error: 'User not logged in' });
+      return;
+    }
 
     res.send({ code });
   } catch (error) {
@@ -156,29 +146,10 @@ route.post('/app-token/exchange', appTokenExchangeLimiter, async (req, res) => {
       return;
     }
 
-    if (!AppAuthCode.markUsed(authCode.id)) {
+    const token = login.addAppLogin(authCode.user_id, () => AppAuthCode.markUsed(authCode.id));
+    if (!token) {
       res.status(400).send({ error: 'Invalid or expired app auth code' });
       return;
-    }
-
-    const [loginRow] = await login.for('internal').get(login.columns, [
-      [login.USER_ID, authCode.user_id],
-      [login.TYPE, 'app'],
-    ]);
-
-    const token = crypto.randomBytes(64).toString('hex');
-    const expiredAt = moment().add(150, 'day').format('YYYY-MM-DD HH:mm:ss.sss');
-
-    if (loginRow) {
-      await login.update(
-        [
-          [login.TOKEN, token],
-          [login.EXPIRED_AT, expiredAt],
-        ],
-        [login.ID, loginRow.id],
-      );
-    } else {
-      await login.insert([login.USER_ID, authCode.user_id], [login.TOKEN, token], [login.EXPIRED_AT, expiredAt], [login.TYPE, 'app']);
     }
 
     AppAuthCode.cleanupStaleRows();
