@@ -11,6 +11,7 @@ const { googlePackages } = require('./sponsorPurchase');
 
 const androidpublisher = google.androidpublisher('v3');
 const CANCELLED = { status: 'refused', message: 'This purchase was cancelled or refunded.' };
+const UNKNOWN_PLUGIN = 'We don’t know which plugin this purchase is for. Install the plugin to link it.';
 const TAKEN = { status: 'taken', message: 'This purchase is already linked to another Acode account.' };
 
 module.exports = linkPurchase;
@@ -60,9 +61,8 @@ async function linkPlugin(user, { package: packageName, productId, token }) {
   const problem = problemWith(order, user);
   if (problem) return problem;
   // Older plugins can share a product, so only an order says which one it was.
-  const plugins = await Plugin.get([Plugin.ID, Plugin.PRICE], order ? [Plugin.ID, order.plugin_id] : [Plugin.SKU, productId]);
-  if (plugins.length !== 1) return refused('We don’t know which plugin this purchase is for. Install the plugin to link it.');
-  const [plugin] = plugins;
+  let plugins = await Plugin.get([Plugin.ID, Plugin.PRICE], order ? [Plugin.ID, order.plugin_id] : [Plugin.SKU, productId]);
+  if (!plugins.length) return refused(UNKNOWN_PLUGIN);
 
   let purchase;
   try {
@@ -79,8 +79,13 @@ async function linkPlugin(user, { package: packageName, productId, token }) {
     [order] = await Order.for('internal').get([Order.ORDER_ID, purchase.orderId]);
     const problem = problemWith(order, user);
     if (problem) return problem;
-    if (order && String(order.plugin_id) !== String(plugin.id)) return refused('This purchase is for another plugin.');
+    if (order) {
+      plugins = plugins.filter(({ id }) => String(id) === String(order.plugin_id));
+      if (!plugins.length) return refused('This purchase is for another plugin.');
+    }
   }
+  if (plugins.length !== 1) return refused(UNKNOWN_PLUGIN);
+  const [plugin] = plugins;
 
   await saveGooglePurchase(
     [

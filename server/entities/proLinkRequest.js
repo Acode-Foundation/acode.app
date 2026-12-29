@@ -8,9 +8,10 @@ const db = require('../lib/db');
 // second index enforces, until that request is rejected, removed or withdrawn or the account is deleted. An account can have
 // several purchases, and keeps Pro as long as one of them is left.
 // `package_name` is the app on Google Play, because a refund of the paid app has to be looked up (lib/refundPurchase.js).
+// AUTOINCREMENT never gives the id of a withdrawn request to a new one, which an admin who still sees the old one would approve.
 // The receipt comes last, so that reading a request doesn't load it. It is deleted some time after the decision.
 const table = `CREATE TABLE IF NOT EXISTS pro_link_request (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES user(id),
   store TEXT NOT NULL CHECK (store IN ('app_store', 'google_play')),
   order_id TEXT NOT NULL,

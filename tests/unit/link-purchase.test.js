@@ -212,6 +212,18 @@ it('does not guess when two plugins share a product', async () => {
   expect(await link('ann', PLUGIN)).toEqual(['linked']);
 });
 
+it('finds the order of a shared product after Google Play gave the purchase a new token', async () => {
+  addPlugin('two.plugin', 'plugin_1');
+  db.exec(
+    `INSERT INTO purchase_order (package, amount, plugin_id, order_id, token, state) VALUES ('${FREE_APP}', 100, 'two.plugin', 'GPA.3', 'old', 0)`,
+  );
+  expect(await link('ann', PLUGIN)).toEqual(['linked']);
+  expect(db.prepare('SELECT plugin_id, user_id, token FROM purchase_order').all()).toEqual([
+    { plugin_id: 'two.plugin', user_id: 50, token: 'plugin-token' },
+  ]);
+  expect(await link('bob', PLUGIN)).toEqual(['taken']);
+});
+
 it.each([
   ['pending', { purchaseState: 2 }, 'pending'],
   ['cancelled or refunded', { purchaseState: 1 }, 'refused'],

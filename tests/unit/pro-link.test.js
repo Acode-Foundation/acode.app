@@ -229,6 +229,27 @@ it('can be withdrawn until it is reviewed', async () => {
   expect((await call('ann', '/pro-link', { method: 'DELETE' })).status).toBe(409);
 });
 
+it('never approves another request than the one that the admin saw', async () => {
+  const swap = async () => {
+    await call('ann', '/pro-link', { method: 'DELETE' });
+    expect((await ask('ann', GOOGLE)).status).toBe(201);
+  };
+  await ask('ann', APPLE);
+  const seen = onlyId();
+  await swap();
+  expect((await decide(seen, { status: 'approved' })).status).toBe(404);
+
+  // Also while the store is asked again.
+  await call('ann', '/pro-link', { method: 'DELETE' });
+  await ask('ann', APPLE);
+  findProOrder.mockImplementationOnce(async () => {
+    await swap();
+  });
+  expect((await decide(onlyId(), { status: 'approved' })).status).toBe(404);
+  expect(user(50).acode_pro).toBeFalsy();
+  expect((await call('ann', '/pro-link')).data.request).toMatchObject({ orderId: GOOGLE.orderId, status: 'pending' });
+});
+
 it('shows receipts to admins without running anything in them, and images without their metadata', async () => {
   await ask('ann', APPLE);
   const photo = await sharp({ create: { width: 2000, height: 1000, channels: 3, background: '#fff' } })
