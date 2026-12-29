@@ -353,6 +353,21 @@ describe.each([
   });
 });
 
+it('keeps running when the mail server refuses emails', async () => {
+  const [worker] = workers;
+  const page = () => db.prepare("SELECT version, created_at, iif(status = 1, 'approved', 'pending') AS status_text FROM plugin").get();
+  await wait(100);
+  const before = (await worker.run('emails')).length;
+  await worker.run('refuseEmails');
+  expect(await worker.run('setStatus', ID, 'approve', page())).toMatchObject({ status: 200 });
+  expect(await worker.run('update', { id: ID, version: '2.0.0' })).toMatchObject({ status: 200, body: { review: true } });
+  expect(await worker.run('setStatus', ID, 'reject', page())).toMatchObject({ status: 200 });
+  // An unhandled rejection would have stopped the process by now, as in production.
+  await wait(100);
+  const subjects = (await worker.run('emails')).slice(before).map(({ subject }) => subject);
+  expect(subjects.sort()).toEqual(['Plugin Approved', 'Plugin Rejected', 'Plugin update submitted for review', 'Plugin update waiting for review']);
+});
+
 describe('the reason of a rejection', () => {
   const REASON = 'Remove the <script> tag & "eval" from main.js.';
   const storedReason = () => db.prepare('SELECT status_change_message AS reason FROM plugin').get().reason;

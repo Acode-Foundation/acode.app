@@ -6,7 +6,7 @@ const setAuth = require('../lib/gapis');
 const acknowledgeSales = require('../lib/acknowledgeSales');
 const { refundMissed } = require('../lib/refundPurchase');
 const updateOrders = require('../lib/updateOrders');
-const sendEmail = require('../lib/sendEmail');
+const notifyByEmail = require('../lib/notifyByEmail');
 
 module.exports = async () => {
   try {
@@ -39,9 +39,9 @@ module.exports = async () => {
     ]);
     const problems = results.filter(({ status }) => status === 'rejected').map(({ reason }) => reason.message);
     if (problems.length) throw new Error(problems.join(' '));
-    sendEmail('dellevenjack+notification@gmail.com', 'Ajit Kumar', 'Daily cron job completed', 'Cron job completed successfully');
+    notifyByEmail('dellevenjack+notification@gmail.com', 'Ajit Kumar', 'Daily cron job completed', 'Cron job completed successfully');
   } catch (error) {
-    sendEmail('me@ajitkumar.dev', 'Ajit Kumar', 'Daily cron job failed', `Cron job failed, ${error.message}`);
+    notifyByEmail('me@ajitkumar.dev', 'Ajit Kumar', 'Daily cron job failed', `Cron job failed, ${error.message}`);
     console.error(error);
   }
 };

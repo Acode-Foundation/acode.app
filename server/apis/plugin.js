@@ -21,6 +21,8 @@ const { getApiKeyAuth } = require('../lib/apiKeyAuth');
 const { SCOPE_PLUGIN_CREATE, SCOPE_PLUGIN_PUBLISH, MAX_PLUGINS_PER_KEY, hasScope } = require('../lib/apiKey');
 const getRazorpay = require('../lib/razorpay');
 const sendEmail = require('../lib/sendEmail');
+const escapeHtml = require('../lib/escapeHtml');
+const notifyByEmail = require('../lib/notifyByEmail');
 const { convertPrice } = require('../lib/exchangeRates');
 const { purchaseErrorReason } = require('../lib/googlePurchase');
 const saveGooglePurchase = require('../lib/saveGooglePurchase');
@@ -167,7 +169,9 @@ router.get('/owned/:sku', async (req, res) => {
 router.get('/download/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { device, token, package: packageName } = req.query;
+    const { device, package: packageName } = req.query;
+    // Released versions of the app send it in the URL, where it ends up in access logs.
+    const token = req.headers['x-purchase-token'] || req.query.token;
     const [row] = await Plugin.get([Plugin.ID, id]);
     if (!row) {
       res.status(404).send({ error: 'Not found' });
@@ -1541,7 +1545,7 @@ router.patch('/', async (req, res) => {
         }
       }
 
-      sendEmail(email, name, subject, message);
+      notifyByEmail(email, name, subject, message);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.log(error);
@@ -1931,17 +1935,9 @@ function pluginEmailLink(plugin) {
  * @param {Array<[{email: string, name: string} | undefined, string, string]>} messages recipient, subject, HTML
  */
 function sendTransferEmails(messages) {
-  const sent = messages.filter(([to]) => to?.email);
-  Promise.allSettled(sent.map(([to, subject, html]) => sendEmail(to.email, to.name, subject, html)))
-    .then((results) => {
-      for (const [index, result] of results.entries()) {
-        if (result.status !== 'rejected') continue;
-        // SMTP errors often quote the recipient, so only the subject (which step) and the error code are logged.
-        const { code, responseCode } = result.reason || {};
-        console.error('Plugin transfer email "%s" failed: %s', sent[index][1], [code, responseCode].filter(Boolean).join(' ') || 'unknown error');
-      }
-    })
-    .catch(() => {});
+  for (const [to, subject, html] of messages) {
+    if (to?.email) notifyByEmail(to.email, to.name, subject, html);
+  }
 }
 
 router.delete('/:id', pluginAdminLimiter, async (req, res) => {
@@ -2641,7 +2637,7 @@ function scanSummaryHtml(decision) {
 function notifyAdmins(subject, html) {
   User.get([User.EMAIL, User.NAME], [User.ROLE, 'admin'])
     .then((rows) => {
-      for (const row of rows) sendEmail(row.email, row.name, subject, html);
+      for (const row of rows) notifyByEmail(row.email, row.name, subject, html);
     })
     .catch((error) => console.error('Failed to notify admins:', error));
 }
@@ -2658,7 +2654,7 @@ function notifyHeldUpdate({ pluginId, name, version, user, decision, apiKeyHtml 
     'Plugin update waiting for review',
     `Version ${escapeHtml(version)} of ${link} was held for a review. Review it in the admin panel (Plugin updates).${scanSummaryHtml(decision)}`,
   );
-  sendEmail(
+  notifyByEmail(
     user.email,
     user.name,
     'Plugin update submitted for review',
@@ -2691,10 +2687,6 @@ function sendRefusal(res, { httpStatus, error, code }) {
 
 function pluginLink(pluginId, name) {
   return `<a href='https://acode.app/plugin/${encodeURIComponent(pluginId)}'><strong>${escapeHtml(name)}</strong></a>`;
-}
-
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 }
 
 function validatePlugin(json, icon, readmeFile) {

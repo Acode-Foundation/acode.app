@@ -3,7 +3,7 @@ const sharp = require('sharp');
 const User = require('../entities/user');
 const { ProLinkError } = require('../entities/proLinkRequest');
 const { MAX_RECEIPT_MB, STORES } = require('../../shared/proLink');
-const sendEmail = require('./sendEmail');
+const notifyByEmail = require('./notifyByEmail');
 const { MAX_INPUT_PIXELS, isKeptFormat } = require('./sponsorImage');
 
 const PDF = 'application/pdf';
@@ -50,19 +50,17 @@ function receiptHeaders(id, type) {
 /** Never blocks or fails the request, like the other notifications. */
 function notifyAdmins() {
   User.get([User.EMAIL, User.NAME], [User.ROLE, 'admin'])
-    .then((admins) =>
-      Promise.all(
-        admins.map(({ email, name }) =>
-          sendEmail(
-            email,
-            name,
-            'Acode Pro link request waiting for review',
-            '<p>Someone asked to link Acode Pro from a store to their account. Review it in the admin panel (Pro requests).</p>',
-          ),
-        ),
-      ),
-    )
-    .catch((error) => console.error('Failed to notify admins about a Pro link request:', reasonOf(error)));
+    .then((admins) => {
+      for (const { email, name } of admins) {
+        notifyByEmail(
+          email,
+          name,
+          'Acode Pro link request waiting for review',
+          '<p>Someone asked to link Acode Pro from a store to their account. Review it in the admin panel (Pro requests).</p>',
+        );
+      }
+    })
+    .catch((error) => console.error('Failed to notify admins about a Pro link request:', error.message));
 }
 
 /**
@@ -84,14 +82,7 @@ function notifyRequester(request, outcome, reason) {
     ],
     removed: ['Acode Pro was removed from your account', `<p>Your ${order} is no longer linked to your Acode account.</p>${why}`],
   }[outcome];
-  sendEmail(request.user_email, request.user_name, subject, message).catch((error) =>
-    console.error('Failed to email about a Pro link request:', reasonOf(error)),
-  );
-}
-
-/** Only codes for the log, because the errors of a mail server contain the address. */
-function reasonOf(error) {
-  return [error?.code, error?.responseCode].filter(Boolean).join(' ') || (error?.name ?? 'unknown');
+  notifyByEmail(request.user_email, request.user_name, subject, message);
 }
 
 module.exports = { readReceipt, receiptHeaders, notifyAdmins, notifyRequester };

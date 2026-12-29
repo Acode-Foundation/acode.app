@@ -6,7 +6,7 @@
 - **Database**: SQLite via better-sqlite3 (file: data/db.sqlite3)
 - **Payments**: Razorpay (orders, webhooks, refunds)
 - **Auth**: Cookie/token-based sessions, GitHub OAuth, Google OAuth, SHA-256 password hashing
-- **Email**: Nodemailer via ZeptoMail SMTP
+- **Email**: Nodemailer via ZeptoMail SMTP. Send with `notifyByEmail` (`server/lib/notifyByEmail.js`) when nothing waits for the email: it only logs a refused one. Never call `sendEmail` without `await` or `catch`, because an unhandled rejection ends the process
 - **Scheduling**: cron v4.3.3
 - **Reactivity**: html-tag-js/reactive and html-tag-js/ref (similar to signals)
 - **Routing**: Custom SPA router (history API, no hash) at client/lib/Router.js
@@ -100,7 +100,7 @@ All under /api prefix:
 - /api/plugin(s) — plugin CRUD, download, search, count, ownership transfer (`POST /api/plugin/:id/transfer` sends a request; `GET /api/plugin/transfer-requests`; `POST /api/plugin/transfer-requests/:requestId/accept|decline|cancel`). `POST` and `PUT /api/plugin` answer with `review: true` when the upload is not live: with `reasons` if the security scan held the update, without if the plugin itself isn't approved. The website and the `publish-plugin` Action read it. An answer or email that calls something live or published must ask `hiddenReason(pluginId, status)` first. An upload with the same version changes only the details, never the zip, and gets a `warning`. What plugin.json leaves out stays as it is on an update, also `price` and `minVersionCode`: only `"price": 0` makes a paid plugin free, and the publish page shows the price that stays
 - /api/password — password reset/change
 - /api/otp — OTP verification
-- /api/comments — plugin comments
+- /api/comments — plugin comments. Reviews and replies are limited per account (`reviewLimiter`), because each one sends an email
 - /api/faqs — FAQs
 - /api/admin — admin dashboard, reports; `GET /attention` (counts for the tab badges), `GET /promotions/requests`, `GET /insights/:section` (statistics per tab, `server/lib/adminInsights.js`; days are UTC, revenue is before store fees except for plugin orders on Google Play, whose `amount` the monthly earnings run replaces with Google's payout, so keep them apart, and in-app sponsorships have no stored amount, so the price of their tier is used). `GET /insights/sync` is the Settings sync tab (`server/lib/adminSync.js`): accounts and storage from the database, and requests, failures and downtime from the traffic history
 - /api/admin/live — live admin numbers (traffic, promotions, subscriptions, dashboard) over a WebSocket (`server/lib/adminLive.js`), with topics in `server/lib/adminTopics.js`. The client (`client/pages/admin/live.js`) shares one socket and falls back to `GET /api/admin/live?topic=&param=` while it can't connect, with the same intervals for traffic (`shared/trafficIntervals.js`). The server sends `{ alive: true }` every 30 seconds, and the client replaces a connection that was silent for 75. Only a signed-in web admin on our own origin may connect, and the session is checked again every minute. Nginx must pass `Upgrade` and `Connection` headers and the `Host` for this path
@@ -109,7 +109,7 @@ All under /api prefix:
 - /api/pro-link — the request of the signed-in account to link Pro from a store (`GET`, multipart `POST` with `store`, `orderId` and `receipt`, `DELETE` withdraws it). Admins list them with `GET /api/admin/pro-links?status=&search=&page=`, open a receipt with `GET /api/admin/pro-links/:id/receipt` and decide with `PUT /api/admin/pro-links/:id` (`{ status: 'approved' | 'rejected' | 'removed', reason }`)
 - /api/store-notifications — webhooks for purchases, refunds and other events of the stores: `POST /app-store` (signed by Apple) and `POST /google-play` (Pub/Sub push with a token of Google). They check who sent it and log what happened, never the order or the buyer, acknowledge purchases on Google Play, and take refunded ones from the account that they are linked to (`server/lib/refundPurchase.js`; the daily job repeats this for Google Play), see `docs/store-notifications.md`. `main.js` mounts this route itself, before the body parsers, because its limit is much lower
 - /api/sponsor(s) — sponsor management
-- /api/razorpay — payment processing. `create-sponsor-order` and `verify-sponsor` work without an account (see Sponsorships of guests)
+- /api/razorpay — payment processing. `create-sponsor-order` and `verify-sponsor` work without an account (see Sponsorships of guests). The check every 15 minutes (`server/lib/updateRazorpayOrders.js`) marks an order `paid` or `refunded` only after the purchase was saved or cancelled, so that the next run repeats what failed, and never cancels an order because of an API error: Razorpay answers 400 also for wrong API keys
 - /api/settings-sync — settings and key bindings of Pro users, only for app sessions (`docs/settings-sync.md`)
 
 Other routes: /oauth/* (OAuth callbacks), /schema/:type/v:version.json (JSON schemas), /plugin/:id (server-rendered plugin page), /plugin-icon/:id (plugin icon PNG)
@@ -155,6 +155,7 @@ All entities extend Entity base class (server/entities/entity.js) for generic SQ
 - Plugin publish/update workflow with review system
 - Plugin download tracking, voting (up/down)
 - Paid plugins via Razorpay + Google Play licensing integration
+- The routes in `server/apis/razorpay.js` keep an order open until its purchase is saved: `recordPayment` (stores the payment, `pending`), then `ensurePurchaseOwnership` or `activateSponsor`, then `markPaid`. A refund is `refunding` until the purchase is cancelled, then `refunded`. So the order check repeats what failed. The page, both webhooks and the check can come at the same time: whoever saves the purchase in one statement (`RETURNING`), or changes `refunding` to `refunded`, sends the email. Routes that ask for a refund only set `refunding`
 - Google Play refunds a purchase that nobody acknowledges within three days. Only `acknowledgeGooglePurchase` (`server/lib/googlePurchase.js`) does it, for every product: the webhook calls it when Google announces a purchase, which Google repeats for a week until it worked, and the daily job (`server/lib/acknowledgeSales.js`) for sales in Google's report that were missed. The Android app doesn't, except that using up a sponsorship also acknowledges it, and versions up to 1.13.12 still do, so the webhook leaves them the first minute
 - International pricing: currency detection via Accept-Language, real-time INR conversion (ExchangeRate-API), 146 Razorpay-supported currencies
 - Acode Pro subscription
@@ -250,6 +251,7 @@ PORT, HOST, NODE_ENV, SALT, admin credentials, email SMTP, Razorpay keys (PG_KEY
 - **Dialogs** (`client/components/dialogs`): `alert`, `confirm` (returns a Promise<boolean>), `prompt`, `select` (returns the chosen option or null). Don't use `window.alert/confirm`.
 - **Forms posting to the API → `AjaxForm`** (`client/components/ajaxForm`).
 - API handlers: one Express Router per resource file in server/apis/
+- Emails: the message of `sendEmail` is HTML (only the name in the greeting is escaped), so pass user text such as names, plugin names, comments and reasons through `server/lib/escapeHtml.js`
 - Database: one Entity class per table in server/entities/
 
 **NOTE**: Update AGENTS.md with your changes to keep it up to date.
