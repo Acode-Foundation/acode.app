@@ -9,6 +9,7 @@ const verifier = 'ab'.repeat(32);
 const state = 'cd'.repeat(24);
 const challenge = crypto.createHash('sha256').update(verifier).digest('hex');
 const PASSWORD = 'first-password';
+const OLD_HASH = '52348728fc25a287553404548ec049371b3b0de3f1581c88a6660d2249251fe0'; // SHA-256 of it
 const { NO_PASSWORD } = require('../../server/password');
 
 let db;
@@ -24,10 +25,9 @@ beforeEach(async () => {
   db.pragma('foreign_keys = ON');
   const routes = loadServer();
   db.prepare('DELETE FROM user').run();
-  const hash = sha256(PASSWORD);
   const addUser = db.prepare('INSERT INTO user (id, name, email, password) VALUES (?, ?, ?, ?)');
-  addUser.run(7, 'One', 'one@example.com', hash);
-  addUser.run(8, 'Two', 'two@example.com', hash);
+  addUser.run(7, 'One', 'one@example.com', OLD_HASH);
+  addUser.run(8, 'Two', 'two@example.com', OLD_HASH);
 
   const app = express();
   app.use(express.json(), (req, _res, next) => {
@@ -119,14 +119,14 @@ it('ends every other login when the password is changed, and every one when it i
 });
 
 it('saves an old password in the new way at the first sign-in, and only that one', async () => {
-  expect(savedPassword(7)).toBe(sha256(PASSWORD));
+  expect(savedPassword(7)).toBe(OLD_HASH);
   expect(await signInStatus('wrong-password')).toBe(400);
-  expect(savedPassword(7)).toBe(sha256(PASSWORD));
+  expect(savedPassword(7)).toBe(OLD_HASH);
 
   expect(await signInStatus(PASSWORD)).toBe(200);
   const saved = savedPassword(7);
   expect(saved).toMatch(/^scrypt\$/);
-  expect(savedPassword(8)).toBe(sha256(PASSWORD));
+  expect(savedPassword(8)).toBe(OLD_HASH);
 
   expect(await signInStatus(PASSWORD)).toBe(200);
   expect(await signInStatus('wrong-password')).toBe(400);
@@ -141,7 +141,7 @@ it('lets two sign-ins at the same time in while the password is saved in the new
 it('still signs in if the password can’t be saved in the new way', async () => {
   db.exec("CREATE TRIGGER fail BEFORE UPDATE ON user BEGIN SELECT RAISE(ABORT, 'busy'); END");
   expect(await signInStatus(PASSWORD)).toBe(200);
-  expect(savedPassword(7)).toBe(sha256(PASSWORD));
+  expect(savedPassword(7)).toBe(OLD_HASH);
 });
 
 it('does not bring an old password back that was changed during a sign-in', async () => {
@@ -255,10 +255,6 @@ it('finds the logins of an account by an index', () => {
   const plan = db.prepare("EXPLAIN QUERY PLAN SELECT id FROM login WHERE user_id = 7 AND type = 'app'").all();
   expect(plan[0].detail).toContain('idx_login_user');
 });
-
-function sha256(password) {
-  return crypto.createHash('sha256').update(password).digest('hex');
-}
 
 function savedPassword(userId) {
   return db.prepare('SELECT password FROM user WHERE id = ?').pluck().get(userId);
