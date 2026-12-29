@@ -72,6 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
   Router.add('/policy', () => loadModule('privacyPolicy'));
   Router.add('/terms', () => loadModule('termsOfService'));
   Router.add('/refund', () => loadModule('refundPolicy'));
+  Router.add('/delete-account', () => loadModule('deleteAccount'));
   Router.add('/contact', () => loadModule('contactUs'));
   Router.add('/about', () => loadModule('aboutUs'));
 

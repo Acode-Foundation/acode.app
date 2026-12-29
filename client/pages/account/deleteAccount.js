@@ -28,6 +28,9 @@ export default function DeleteAccount({ user }) {
           All sessions are signed out. Published plugins and purchase/payment records stay under Deleted User. Local files and App Store purchases are
           unaffected.
         </p>
+        <p>
+          <a href='/delete-account'>What to do first, and what is deleted and kept</a>
+        </p>
       </details>
       {Boolean(user.apple_id) && (
         <p>

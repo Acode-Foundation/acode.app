@@ -6,7 +6,7 @@ main .policy-page {
 
   .policy-pages {
     display: flex;
-    gap: 28px;
+    gap: clamp(12px, 4vw, 28px);
     margin-bottom: 36px;
     border-bottom: 1px solid var(--page-line);
 
@@ -81,7 +81,8 @@ main .policy-page {
       font-weight: 600;
     }
 
-    ul {
+    ul,
+    ol {
       padding-left: 22px;
       margin: 0 0 20px;
     }

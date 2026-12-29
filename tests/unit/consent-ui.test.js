@@ -128,7 +128,7 @@ it('records the Acode store click only with analytics consent', () => {
   expect(Array.from(events()[3])).toEqual(['event', 'store_click', { store: 'app_store' }]);
 });
 
-it.each(['/admin', '/policy', '/terms', '/refund', '/about', '/contact', '/faqs', '/faqs/question-id'])(
+it.each(['/admin', '/policy', '/terms', '/refund', '/delete-account', '/about', '/contact', '/faqs', '/faqs/question-id'])(
   'preserves site-wide advertising choice without loading ads on %s',
   (pathname) => {
     const ui = mount(pathname);

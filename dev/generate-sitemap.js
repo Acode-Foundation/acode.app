@@ -88,7 +88,7 @@ function getPriority(url) {
   if (path === '/pro') return '0.9';
   if (path === '/sponsors') return '0.7';
   if (path.startsWith('/plugin/')) return '0.7';
-  if (path === '/policy' || path === '/terms' || path === '/refund') return '0.3';
+  if (path === '/policy' || path === '/terms' || path === '/refund' || path === '/delete-account') return '0.3';
   if (path.startsWith('/faqs/')) return '0.5';
   if (LANDING_PAGE_PATHS.includes(path.replace(/^\//, ''))) return '0.6';
   return '0.5';

@@ -130,6 +130,7 @@ export default ({ routes }) => (
             </button>
             <a href='/terms'>Terms of Service</a>
             <a href='/refund'>Refund Policy</a>
+            <a href='/delete-account'>Delete account</a>
             <a href='/about'>About Us</a>
             <a href='/contact'>Contact Us</a>
           </nav>

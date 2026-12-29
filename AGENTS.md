@@ -88,6 +88,7 @@ All routes defined in client/main.js using custom Router from client/lib/Router.
 - `/policy` → privacy policy
 - `/terms` → terms of service
 - `/refund` → refund policy
+- `/delete-account` → how to delete an account, readable without signing in, because the store listing on Google Play links to it. Its lists of what is deleted and kept must match `delete` in `server/entities/user.js`
 - `/contact` → contact us
 - `/update-plugin-editor/:id` → update plugin editor
 - `/oauth/*` → server handles OAuth

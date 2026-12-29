@@ -18,6 +18,7 @@ export const TITLES = {
   privacyPolicy: ['Privacy Policy'],
   termsOfService: ['Terms of Service'],
   refundPolicy: ['Refund Policy'],
+  deleteAccount: ['Delete your account'],
   earnings: ['Earnings', 'What your plugins earned, and what was paid out.'],
   orders: ['My orders', 'Your purchase history and pending orders.'],
   apiKeys: ['API keys', 'Let scripts and automation use your account with only the permissions you grant.'],
@@ -61,6 +62,7 @@ const LAYOUTS = [
   [/^\/policy\/?$/, () => policy('privacyPolicy')],
   [/^\/terms\/?$/, () => policy('termsOfService')],
   [/^\/refund\/?$/, () => policy('refundPolicy')],
+  [/^\/delete-account\/?$/, () => policy('deleteAccount')],
   [/^\/about\/?$/, () => narrow(head('aboutUs'), ...texts([177, 293], [149, 206], [600, 1000]))],
   [
     /^\/contact\/?$/,
