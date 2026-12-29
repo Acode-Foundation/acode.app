@@ -1,12 +1,10 @@
 const { Router } = require('express');
 const User = require('../entities/user');
-const login = require('../entities/login');
-const AppAuthCode = require('../entities/appAuthCode');
 const { consumeEmailCode } = require('../lib/emailCode');
-const { getWebLoggedInUser } = require('../lib/helpers');
+const { getToken, getWebLoggedInUser } = require('../lib/helpers');
 const { emailCodeCheckLimiter } = require('../lib/rateLimits');
 const log = require('../lib/log')('auth');
-const { comparePassword, encryptPassword, isValidPassword } = require('../password');
+const { comparePassword, isValidPassword } = require('../password');
 
 const router = Router();
 
@@ -30,11 +28,7 @@ router.put('/reset', emailCodeCheckLimiter, async (req, res) => {
       return;
     }
 
-    await User.update([User.PASSWORD, encryptPassword(password)], [User.ID, user.id]);
-    // Whoever knew the old password must not stay signed in, or exchange an
-    // app sign-in code they requested before the reset for a new session.
-    await login.delete([login.USER_ID, user.id]);
-    await AppAuthCode.delete([AppAuthCode.USER_ID, user.id]);
+    User.changePassword(user.id, password);
     res.send({ message: 'Password changed successfully' });
   } catch (error) {
     log.error('Password not reset', { error });
@@ -67,10 +61,11 @@ router.put('/', async (req, res) => {
       return;
     }
 
-    await User.update([User.PASSWORD, encryptPassword(password)], [User.ID, loggedInUser.id]);
+    User.changePassword(loggedInUser.id, password, getToken(req));
     res.send({ message: 'Password changed successfully' });
   } catch (error) {
-    res.status(500).send({ error: error.message });
+    log.error('Password not changed', { error });
+    res.status(500).send({ error: 'Unable to change password. Please try again.' });
   }
 });
 

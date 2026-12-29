@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { comparePassword } = require('../password');
 const login = require('../entities/login');
 const user = require('../entities/user');
-const { getLoggedInUser } = require('../lib/helpers');
+const { getLoggedInUser, getToken } = require('../lib/helpers');
 const { loginLimiter } = require('../lib/rateLimits');
 const { rejectSignedIn } = require('../lib/guestOnly');
 
@@ -72,7 +72,7 @@ route.post('/', loginLimiter, rejectSignedIn, async (req, res) => {
 });
 
 route.delete('/', async (req, res) => {
-  const { token } = req.cookies;
+  const token = getToken(req);
 
   if (!token) {
     res.status(400).send({ error: 'Not logged in.' });
