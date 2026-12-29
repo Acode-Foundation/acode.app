@@ -92,22 +92,23 @@ class User extends Entity {
    * All or nothing, so that a failed change can be repeated.
    * @param {number} id
    * @param {string} password
-   * @param {object} [checked] what allowed the change, for one that isn't a reset
-   * @param {string} checked.token the login that asks for it, which stays
-   * @param {string} checked.password the old password as it is stored
+   * @param {{ email: string } | { token: string, password: string }} checked what allowed the change: the email of a reset,
+   * or the login, which stays, and the old password as it is stored
    * @returns {Promise<boolean>} false if nothing was saved, because one of them changed meanwhile or the account was deleted
    */
   async changePassword(id, password, checked) {
     const hash = await hashPassword(password);
     const change = db.transaction(() => {
-      const account = db.prepare('SELECT password, role FROM user WHERE id = ?').get(id);
-      if (!account || account.role === this.ROLE_DELETED) return false;
-      if (checked) {
+      const account = db.prepare('SELECT email, password FROM user WHERE id = ?').get(id);
+      if (checked.token) {
         const hasLogin = db.prepare('SELECT 1 FROM login WHERE user_id = ? AND token = ?').get(id, checked.token);
         if (!hasLogin || account.password !== checked.password) return false;
+      } else if (account?.email !== checked.email) {
+        // Also after a deletion, which replaces the email.
+        return false;
       }
       db.prepare('UPDATE user SET password = ? WHERE id = ?').run(hash, id);
-      db.prepare('DELETE FROM login WHERE user_id = ? AND token <> ?').run(id, checked?.token ?? '');
+      db.prepare('DELETE FROM login WHERE user_id = ? AND token <> ?').run(id, checked.token ?? '');
       db.prepare('DELETE FROM app_auth_code WHERE user_id = ?').run(id);
       return true;
     });

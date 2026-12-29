@@ -164,6 +164,16 @@ it.each([
   expect(savedPassword(7)).toBe(saved);
 });
 
+it('refuses a reset if the account got another email meanwhile', async () => {
+  const web = await signInOnWebsite();
+  const saved = savedPassword(7);
+  const reset = User.changePassword(7, 'password-of-a-thief', { email: 'one@example.com' });
+  db.prepare("UPDATE user SET email = 'moved@example.com' WHERE id = 7").run();
+  expect(await reset).toBe(false);
+  expect(savedPassword(7)).toBe(saved);
+  expect(await account(web)).toBe(7);
+});
+
 it('keeps only one of two password changes at the same time', async () => {
   const web = await signInOnWebsite();
   const change = (password) => request('PUT', '/password', { token: web, body: { oldPassword: PASSWORD, password } });
@@ -246,7 +256,7 @@ it('gives no website login if the password was changed since it was checked', as
   const checked = db.prepare('SELECT password FROM user WHERE id = 7').pluck().get();
   const token = Login.addWebLogin(7, checked);
   expect(db.prepare('SELECT user_id, type FROM login WHERE token = ?').get(token)).toEqual({ user_id: 7, type: 'web' });
-  await User.changePassword(7, 'second-password');
+  await User.changePassword(7, 'second-password', { email: 'one@example.com' });
   expect(Login.addWebLogin(7, checked)).toBeNull();
   expect(db.prepare('SELECT COUNT(*) FROM login').pluck().get()).toBe(0);
 });

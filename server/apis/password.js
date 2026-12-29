@@ -28,7 +28,7 @@ router.put('/reset', emailCodeCheckLimiter, async (req, res) => {
       return;
     }
 
-    if (!(await User.changePassword(user.id, password))) {
+    if (!(await User.changePassword(user.id, password, { email }))) {
       res.status(400).send({ error: 'Invalid or expired OTP' });
       return;
     }

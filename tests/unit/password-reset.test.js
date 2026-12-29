@@ -58,7 +58,7 @@ it('changes the password with a valid code, without a login that stays', async (
 
   expect(res.status).toBe(200);
   expect(consumeEmailCode).toHaveBeenCalledWith('dev@example.com', 'reset', '123456');
-  expect(User.changePassword).toHaveBeenCalledExactlyOnceWith(7, 'new-password');
+  expect(User.changePassword).toHaveBeenCalledExactlyOnceWith(7, 'new-password', { email: 'dev@example.com' });
 });
 
 it('gives the same answer for a wrong code and an unknown email', async () => {

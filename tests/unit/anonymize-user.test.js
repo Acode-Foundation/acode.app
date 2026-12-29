@@ -205,7 +205,7 @@ describe('User.delete anonymization', () => {
   });
 
   it('saves no password if the account is deleted during a reset', async () => {
-    const change = User.changePassword(2, 'new-password');
+    const change = User.changePassword(2, 'new-password', { email: 'normal@example.com' });
     await User.delete([User.ID, 2]);
     expect(await change).toBe(false);
     expect(db.prepare('SELECT password FROM user WHERE id = 2').pluck().get()).toBe(NO_PASSWORD);
