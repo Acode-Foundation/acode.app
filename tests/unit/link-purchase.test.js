@@ -146,6 +146,41 @@ it('links Pro and a plugin together, and again without a change', async () => {
   expect(sendEmail).not.toHaveBeenCalled();
 });
 
+describe('Pro bought before v1.7.0', () => {
+  const ORIGINAL = { ...PRO, productId: 'acode_pro', token: 'original-token' };
+
+  beforeEach(() => {
+    purchases['original-token'] = { productId: 'acode_pro', purchaseState: 0, orderId: 'GPA.4', purchaseTimeMillis: String(PAID) };
+    orders['GPA.4'] = { ...orders['GPA.1'], orderId: 'GPA.4', lineItems: [{ productId: 'acode_pro' }] };
+  });
+
+  it.each(['with', 'without'])('is linked %s its order', async (kind) => {
+    if (kind === 'without') orders['GPA.4'] = undefined;
+    expect(await link('ann', ORIGINAL)).toEqual(['linked']);
+    expect(hasPro(50)).toBe(true);
+    expect(db.prepare('SELECT order_id, purchased_at FROM pro_link_request').get()).toEqual({
+      order_id: 'GPA.4',
+      purchased_at: new Date(PAID).toISOString(),
+    });
+    expect(await link('bob', ORIGINAL)).toEqual(['taken']);
+  });
+
+  it('is refused if it was refunded, made up or from the App Store', async () => {
+    expect(await link('ann', { ...ORIGINAL, token: 'plugin-token' }, { ...ORIGINAL, store: 'app_store' })).toEqual(['refused', 'refused']);
+    orders['GPA.4'].state = 'REFUNDED';
+    expect(await link('ann', ORIGINAL)).toEqual(['refused']);
+    orders['GPA.4'] = undefined;
+    purchases['original-token'].purchaseState = 1;
+    expect(await link('ann', ORIGINAL)).toEqual(['refused']);
+    expect(hasPro(50)).toBe(false);
+  });
+});
+
+it('asks again if the order of a new purchase is missing', async () => {
+  orders['GPA.1'] = undefined;
+  expect(await link('ann', PRO)).toEqual(['unavailable']);
+});
+
 it('leaves a purchase with the first account', async () => {
   await link('ann', PRO, PLUGIN);
   expect(await link('bob', PRO, PLUGIN)).toEqual(['taken', 'taken']);

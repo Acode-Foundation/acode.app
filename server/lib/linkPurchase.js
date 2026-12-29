@@ -5,7 +5,7 @@ const Order = require('../entities/purchaseOrder');
 const User = require('../entities/user');
 const { isUnknownToGooglePlay } = require('./googlePurchase');
 const log = require('./log')('store');
-const { PRO_PRODUCT_ID, REQUEST_OPTIONS, findProPurchase } = require('./proStoreOrder');
+const { REQUEST_OPTIONS, findProPurchase, isProProduct } = require('./proStoreOrder');
 const saveGooglePurchase = require('./saveGooglePurchase');
 const { googlePackages } = require('./sponsorPurchase');
 
@@ -30,7 +30,7 @@ async function linkPurchase(user, purchase) {
     return refused('This purchase can’t be read.');
   }
   try {
-    if (productId === PRO_PRODUCT_ID) return await linkPro(user, purchase);
+    if (isProProduct(store, productId)) return await linkPro(user, purchase);
     if (isGoogle) return await linkPlugin(user, purchase);
     return refused('Only Acode Pro can be linked from the App Store.');
   } catch (error) {
@@ -44,8 +44,8 @@ async function linkPurchase(user, purchase) {
   }
 }
 
-async function linkPro(user, { store, package: packageName, token }) {
-  const purchase = await findProPurchase(store, { token, packageName, allowSandbox: user.isAdmin });
+async function linkPro(user, { store, package: packageName, productId, token }) {
+  const purchase = await findProPurchase(store, { token, packageName, productId, allowSandbox: user.isAdmin });
   const result = ProLinkRequest.link({ userId: user.id, store, ...purchase });
   if (result === 'taken') return TAKEN;
   if (result === 'reserved') {

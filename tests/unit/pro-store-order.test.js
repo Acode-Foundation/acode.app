@@ -85,6 +85,11 @@ describe('Google Play', () => {
     expect(getOrder).toHaveBeenCalledExactlyOnceWith({ packageName: 'com.foxdebug.acodefree', orderId: GPA }, expect.anything());
   });
 
+  it('finds Pro bought before v1.7.0', async () => {
+    getOrder.mockResolvedValue({ data: { ...order, lineItems: [{ productId: 'acode_pro' }] } });
+    expect((await findProOrder('google_play', GPA)).purchaseId).toBe(GPA);
+  });
+
   it('counts the paid app as Pro, but not a plugin bought in it', async () => {
     const paidApp = { ...order, lineItems: [{ productId: 'com.foxdebug.acode', paidAppDetails: {} }] };
     getOrder.mockRejectedValueOnce(missing).mockResolvedValueOnce({ data: paidApp });

@@ -10,13 +10,23 @@ const androidpublisher = google.androidpublisher('v3');
 
 /** Pro in the app, in both stores. */
 const PRO_PRODUCT_ID = 'acode_pro_new';
+/** Pro in the app on Google Play before v1.7.0, December 2022. */
+const ORIGINAL_PRO_PRODUCT_ID = 'acode_pro';
 const FREE_APP = 'com.foxdebug.acodefree';
 /** Buying this app is buying Pro. */
 const PAID_APP = 'com.foxdebug.acode';
 /** Someone waits for the answer, and the app sends its purchases again. */
 const REQUEST_OPTIONS = { timeout: 15000, retryConfig: { noResponseRetries: 0 } };
 
-module.exports = { PAID_APP, PRO_PRODUCT_ID, REQUEST_OPTIONS, findProOrder, findProPurchase, isOrderRefunded };
+module.exports = { PAID_APP, REQUEST_OPTIONS, findProOrder, findProPurchase, isOrderRefunded, isProProduct };
+
+/**
+ * @param {'app_store' | 'google_play'} store
+ * @param {string} productId
+ */
+function isProProduct(store, productId) {
+  return productId === PRO_PRODUCT_ID || (store === 'google_play' && productId === ORIGINAL_PRO_PRODUCT_ID);
+}
 
 /**
  * Asks the store about an order, so that a request is only accepted for Pro that was paid for and not refunded.
@@ -36,12 +46,15 @@ function findProOrder(store, orderId) {
  * @param {object} purchase
  * @param {string} purchase.token on the App Store, the transaction that Apple signed
  * @param {string} [purchase.packageName] only for Google Play
+ * @param {string} [purchase.productId] only for Google Play, which sold Pro as two products
  * @param {boolean} [purchase.allowSandbox] In the sandbox of the App Store, every tester of the app gets Pro for free
  * @returns {Promise<{ purchaseId: string, purchasedAt: string, packageName?: string }>} as from `findProOrder`
  * @throws {ProLinkError}
  */
-function findProPurchase(store, { token, packageName, allowSandbox = false }) {
-  return ask(store, () => (store === 'app_store' ? findAppStorePurchase(token, allowSandbox) : findGooglePlayPurchase(packageName, token)));
+function findProPurchase(store, { token, packageName, productId, allowSandbox = false }) {
+  return ask(store, () =>
+    store === 'app_store' ? findAppStorePurchase(token, allowSandbox) : findGooglePlayPurchase(packageName, productId, token),
+  );
 }
 
 async function ask(store, find) {
@@ -98,10 +111,10 @@ async function findGooglePlayOrder(orderId) {
   throw notFound('google_play');
 }
 
-async function findGooglePlayPurchase(packageName, token) {
+async function findGooglePlayPurchase(packageName, productId, token) {
   let purchase;
   try {
-    ({ data: purchase } = await androidpublisher.purchases.products.get({ packageName, productId: PRO_PRODUCT_ID, token }, REQUEST_OPTIONS));
+    ({ data: purchase } = await androidpublisher.purchases.products.get({ packageName, productId, token }, REQUEST_OPTIONS));
   } catch (error) {
     // The token is made up, of another product, or of an account that was deleted.
     if (isUnknownToGooglePlay(error)) throw notPro();
@@ -111,14 +124,18 @@ async function findGooglePlayPurchase(packageName, token) {
   if (Number(purchase.purchaseState) !== 0) throw refunded();
   if (!purchase.orderId) throw new ProLinkError(400, 'Google Play has no order for this purchase, such as with a promo code.');
   const order = await getGooglePlayOrder(packageName, purchase.orderId);
+  // These are years old, and Google Play has just confirmed that the purchase is paid.
+  if (!order && productId === ORIGINAL_PRO_PRODUCT_ID) {
+    return { purchaseId: purchase.orderId, purchasedAt: new Date(Number(purchase.purchaseTimeMillis)).toISOString(), packageName };
+  }
   // Google Play has just confirmed the purchase, so this can't be the answer for good.
   if (!order) throw Object.assign(new Error('The order of a purchase is missing'), { code: 'ORDER_MISSING' });
   return readGooglePlayOrder(packageName, purchase.orderId, order);
 }
 
 function readGooglePlayOrder(packageName, orderId, order) {
-  const isPro = order.lineItems?.some(({ productId, paidAppDetails }) =>
-    packageName === PAID_APP ? Boolean(paidAppDetails) || productId === PRO_PRODUCT_ID : productId === PRO_PRODUCT_ID,
+  const isPro = order.lineItems?.some(
+    ({ productId, paidAppDetails }) => isProProduct('google_play', productId) || (packageName === PAID_APP && Boolean(paidAppDetails)),
   );
   if (!isPro) throw notPro();
   if (order.state === 'PENDING') throw pending();
