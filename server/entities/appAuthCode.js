@@ -40,6 +40,22 @@ class AppAuthCode extends Entity {
     return [this.ID, this.USER_ID, this.CODE, this.STATE, this.CHALLENGE, this.APP_VERSION_CODE, this.USED, this.CREATED_AT, this.EXPIRED_AT];
   }
 
+  /**
+   * Adds a code if the login that asked for it still exists, which a password change ends.
+   * @param {string} loginToken
+   * @param {{ userId: number, code: string, state: string, challenge: string, appVersionCode: number | null, expiredAt: string }} values
+   * @returns {boolean}
+   */
+  addForLogin(loginToken, { userId, code, state, challenge, appVersionCode, expiredAt }) {
+    const result = db
+      .prepare(
+        `INSERT INTO ${this.table} (user_id, code, state, challenge, app_version_code, expired_at)
+         SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM login WHERE token = ?)`,
+      )
+      .run(userId, code, state, challenge, appVersionCode, expiredAt, loginToken);
+    return result.changes === 1;
+  }
+
   markUsed(id) {
     const result = db.prepare(`UPDATE ${this.table} SET used = 1 WHERE id = ? AND used = 0`).run(id);
     return result.changes === 1;

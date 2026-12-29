@@ -561,6 +561,13 @@ async function start() {
   sequence = 0;
   oauthTokens = { github: vi.fn(async () => 'fixture-token'), google: vi.fn(async () => 'fixture-token') };
   const login = entity(sessions, ['ID', 'TYPE', 'TOKEN', 'USER_ID', 'EXPIRED_AT']);
+  login.exists = () => true;
+  login.addAppLogin = (userId, isAllowed) => {
+    if (!isAllowed()) return null;
+    const token = crypto.randomBytes(64).toString('hex');
+    login.insert(['user_id', userId], ['type', 'app'], ['token', token]);
+    return token;
+  };
   const codes = entity(authCodes, ['ID', 'USER_ID', 'CODE', 'STATE', 'CHALLENGE', 'USED', 'APP_VERSION_CODE', 'EXPIRED_AT']);
   codes.markUsed = (id) => {
     const row = authCodes.get(id);
@@ -569,6 +576,11 @@ async function start() {
     return true;
   };
   codes.cleanupStaleRows = () => {};
+  codes.addForLogin = (_loginToken, { userId, code, state, challenge, appVersionCode, expiredAt }) => {
+    const values = { user_id: userId, code, state, challenge, app_version_code: appVersionCode, expired_at: expiredAt };
+    codes.insert(...Object.entries(values));
+    return true;
+  };
   const webUsers = { 'web-session': 7, 'renewed-web-session': 7, 'other-web-session': 8 };
   oauthUsers = [
     { id: 7, name: 'Website User', email: 'web@example.com', primary_auth: 'email', role: 'user' },
@@ -602,6 +614,7 @@ async function start() {
   appleStart = vi.fn(async (state, nonce) => `https://appleid.apple.com/auth/authorize?state=${state}&nonce=${nonce}`);
   appleExchange = vi.fn(async () => ({ id: 'apple-sub', refreshToken: 'encrypted-refresh' }));
   const helpers = {
+    getToken: (req) => req.cookies?.token,
     getLoginSession: async (req) => (webUsers[req.cookies?.token] ? { user_id: webUsers[req.cookies.token], type: 'web' } : null),
     getWebLoggedInUser: async (req) => {
       if (req.user) return req.user;

@@ -238,7 +238,8 @@
     .payments-table {
       min-width: 860px;
 
-      th:nth-child(1) { width: 80px; }
+      // The ids are random, with up to 10 digits.
+      th:nth-child(1) { width: 128px; }
       th:nth-child(4) { width: 140px; }
       th:nth-child(5) { width: 156px; }
       th:nth-child(6) { width: 106px; }

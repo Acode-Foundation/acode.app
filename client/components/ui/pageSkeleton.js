@@ -98,7 +98,7 @@ const LAYOUTS = [
   [/^\/update-plugin-editor\//, () => narrow(head('updatePluginEditor'), block([139, 239]), block([137, 240]), at(30, block([272, 325])))],
   [/^\/login\/?$/, () => form(420, [48, 48], [619, 641], 5, TITLES.login)],
   [/^\/register\/?$/, () => form(460, [48, 24], [820, 830], 7, ['Create your account', 'Publish plugins, track earnings, and manage purchases.'])],
-  [/^\/change-password\/?$/, () => form(420, [48, 48], [389, 411], 3)],
+  [/^\/change-password\/?$/, () => form(420, [48, 48], [411, 456], 3)],
   [
     /^\/(profile|user)\/edit/,
     () => {

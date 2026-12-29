@@ -11,7 +11,7 @@ export default async function changePassword({ mode, redirect }) {
   const successText = Reactive('');
 
   let title = 'Change password';
-  let subtitle = 'Enter your current password, then choose a new one.';
+  let subtitle = 'Enter your current password, then choose a new one. You’ll be signed out everywhere else.';
   let email = '';
 
   const user = await getLoggedInUser();
@@ -74,16 +74,16 @@ export default async function changePassword({ mode, redirect }) {
         <span className='error'>{errorText}</span>
         <span className='success'>{successText}</span>
         <button type='submit'>{title}</button>
-        <div className='form-footer'>
-          {mode === 'reset' || !user ? (
-            <a href={withRedirect('/login', redirect)}>Back to sign in</a>
-          ) : (
-            <a href='/profile/edit'>Back to profile settings</a>
-          )}
-        </div>
+        <div className='form-footer'>{footerLinks()}</div>
       </AjaxForm>
     </section>
   );
+
+  function footerLinks() {
+    if (!user) return <a href={withRedirect('/login', redirect)}>Back to sign in</a>;
+    if (mode === 'reset') return <a href='/change-password'>Back</a>;
+    return [<a href='/profile/edit'>Back to profile settings</a>, <a href='/change-password?mode=reset'>Forgot it, or never set one?</a>];
+  }
 
   function onloadend(data) {
     if (data.error) {
@@ -93,8 +93,11 @@ export default async function changePassword({ mode, redirect }) {
 
     errorText.value = '';
     successText.value = 'Password changed successfully.';
+    const loginUrl = withRedirect('/login', redirect);
     setTimeout(() => {
-      Router.loadUrl(withRedirect('/login', redirect));
+      // A reset ends this login too. Only a new page shows that in the header.
+      if (mode === 'reset' && user) window.location.assign(loginUrl);
+      else Router.loadUrl(loginUrl);
     }, 3000);
   }
 

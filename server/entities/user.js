@@ -94,6 +94,22 @@ class User extends Entity {
   }
 
   /**
+   * Saves a new password and ends the logins of whoever knew the old one, along with app sign-ins under way.
+   * All or nothing, so that a failed change can be repeated.
+   * @param {number} id
+   * @param {string} password
+   * @param {string} [keepToken] the login that stays
+   */
+  changePassword(id, password, keepToken = '') {
+    const change = db.transaction(() => {
+      db.prepare('UPDATE user SET password = ? WHERE id = ?').run(encryptPassword(password), id);
+      db.prepare('DELETE FROM login WHERE user_id = ? AND token <> ?').run(id, keepToken);
+      db.prepare('DELETE FROM app_auth_code WHERE user_id = ?').run(id);
+    });
+    change.immediate();
+  }
+
+  /**
    * The owner of what is bought without an account, so that an order always has a user. Nobody can sign in to it, and
    * the role of deleted accounts keeps it out of mailings, transfers and verification.
    * @returns {Promise<number>} its id
