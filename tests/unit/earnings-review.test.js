@@ -92,6 +92,7 @@ beforeEach(async () => {
     '../entities/plugin': { getUsersWithPlugin: async () => users },
     '../entities/payment': payment,
     '../entities/paymentMethod': { ID: 'id', get: async () => [{ id: 1 }] },
+    '../entities/purchaseOrder': { hasGoogleSales: async () => false },
     '../entities/userEarnings': earnings,
     '../entities/appConfig': settings,
     './interruptedEarnings': Object.assign(async () => {}, { holdUnsaved: async () => [] }),

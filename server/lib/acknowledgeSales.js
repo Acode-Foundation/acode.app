@@ -14,9 +14,14 @@ async function acknowledgeSales(androidpublisher) {
   const now = Date.now();
   const since = now - 4 * DAY;
   const sales = [];
+  const problems = [];
+  const [oldMonth, thisMonth] = [since, now].map((time) => new Date(time).toISOString().slice(0, 7));
   // Two of them at the start of a month.
-  for (const month of new Set([since, now].map((time) => new Date(time).toISOString().slice(0, 7)))) {
-    sales.push(...(await downloadReport(...month.split('-').map(Number), 'sales')));
+  for (const month of new Set([oldMonth, thisMonth])) {
+    const report = await downloadReport(...month.split('-').map(Number), 'sales');
+    // On the first day, the report of the new month may not exist yet.
+    if (report.missing && month !== thisMonth) problems.push(`The sales report of Google Play of ${month} is missing.`);
+    sales.push(...report);
   }
   const soldAt = (sale) => Number(sale['Order Charged Timestamp']) * 1000;
   let failed = 0;
@@ -32,9 +37,8 @@ async function acknowledgeSales(androidpublisher) {
       log.error('Sale not acknowledged on Google Play', { error: purchaseErrorReason(error), product: productId });
     }
   }
-  const problems = [];
   if (failed) problems.push(`${failed} sales can’t be acknowledged at Google Play.`);
-  // Also if the report is missing or its columns were renamed. There are sales every day.
+  // Also if the report of this month is missing or its columns were renamed. There are sales every day.
   if (!sales.some((sale) => soldAt(sale) > now - 2 * DAY)) problems.push('The sales report of Google Play has no recent sales.');
   if (problems.length) throw new Error(problems.join(' '));
 }

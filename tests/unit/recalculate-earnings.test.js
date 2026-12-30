@@ -67,7 +67,7 @@ beforeEach(() => {
     './downloadHistory': downloadHistory,
     './earningsReview': reviews,
     './pluginOwnership': load('lib/pluginOwnership.js', { './db': db, '../entities/pluginTransfer': {} }),
-    '../entities/purchaseOrder': { PROVIDER_RAZORPAY: 'razorpay', STATE_PURCHASED: 0 },
+    '../entities/purchaseOrder': load('entities/purchaseOrder.js', { './entity': Entity }),
     './updateEarnings': { isRunning: () => running },
   });
 });
@@ -124,6 +124,7 @@ it.each([
   ['2026-9', Object.assign([], { missing: true })],
   ['2026-9', []],
   ['2026-8', Object.assign([], { missing: true })],
+  ['2026-8', []],
 ])('keeps the hold when the %s report is missing, because orders would be estimated %#', async (month, report) => {
   reports[month] = report;
   await hold('INVALID_GOOGLE_REPORT');
@@ -197,6 +198,7 @@ it.each([
 
 it('accepts a month before that had no sales', async () => {
   reports['2026-8'] = [];
+  db.exec("DELETE FROM purchase_order WHERE created_at LIKE '2026-08-%'");
   await hold('INVALID_GOOGLE_REPORT');
   await expect(run()).resolves.toMatchObject({ earnings: 321.5 });
 });
