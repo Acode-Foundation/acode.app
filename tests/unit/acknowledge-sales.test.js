@@ -90,6 +90,21 @@ it.each([
   await expect(run()).rejects.toThrow('The sales report of Google Play has no recent sales.');
 });
 
+it('reports that the month before is missing, after the sales of the new one', async () => {
+  reports['sales 2026-12'] = Object.assign([], { missing: true });
+  reports['sales 2027-1'] = [sale('new', 5)];
+  await expect(run()).rejects.toThrow('The sales report of Google Play of 2026-12 is missing.');
+  expect(acknowledged()).toEqual(['token-new']);
+});
+
+it('accepts that a new month has no report yet', async () => {
+  vi.setSystemTime(Date.UTC(2027, 0, 1, 1));
+  reports['sales 2026-12'] = [sale('december', 30)];
+  reports['sales 2027-1'] = Object.assign([], { missing: true });
+  await run();
+  expect(acknowledged()).toEqual(['token-december']);
+});
+
 it('still acknowledges the sales in a report that is too old, and reports both problems', async () => {
   reports['sales 2027-1'] = [sale('bad', 50), sale('good', 50)];
   getOrder.mockRejectedValueOnce(new Error('down'));

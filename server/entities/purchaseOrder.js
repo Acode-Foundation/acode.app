@@ -52,6 +52,22 @@ class PurchaseOrder extends Entity {
   get minColumns() {
     return [this.PACKAGE, this.AMOUNT, this.CURRENCY, this.STATE, this.CREATED_AT, this.ORDER_ID, this.PROVIDER];
   }
+
+  /**
+   * Whether anyone bought a plugin on Google Play in a period. Only Google's reports tell what it pays for these.
+   * @param {string} start first day, such as '2026-10-01'
+   * @param {string} end the day after the last one
+   * @returns {Promise<boolean>}
+   */
+  async hasGoogleSales(start, end) {
+    // Older databases store the state as text, such as '0.0'.
+    const order = await Entity.execSqlGet(
+      `SELECT 1 FROM ${this.table} WHERE created_at >= ? AND created_at < ? AND provider IS NOT ? AND CAST(state AS REAL) = ? LIMIT 1`,
+      [start, end, this.PROVIDER_RAZORPAY, this.STATE_PURCHASED],
+      this,
+    );
+    return Boolean(order);
+  }
 }
 
 module.exports = new PurchaseOrder();

@@ -248,14 +248,23 @@ router.get('/analytics', async (_req, res) => {
 });
 
 router.get('/reports/:year/:month', async (req, res) => {
-  const { year, month } = req.params;
+  const year = Number(req.params.year);
+  const month = Number(req.params.month);
   const { type = 'sales' } = req.query;
+  if (!Number.isInteger(year) || year < 1970 || year > 9999 || !Number.isInteger(month) || month < 1 || month > 12) {
+    res.status(400).send({ error: 'Invalid month' });
+    return;
+  }
   if (!['sales', 'earnings'].includes(type)) {
     res.status(400).send({ error: 'Invalid report type. Must be "sales" or "earnings".' });
     return;
   }
-  const report = await downloadSalesReportCsv(year, month, type);
-  res.download(report);
+  try {
+    res.download(await downloadSalesReportCsv(year, month, type));
+  } catch (error) {
+    if (error.code !== 'REPORT_MISSING') throw error;
+    res.status(404).send({ error: error.message });
+  }
 });
 
 router.get('/users', async (req, res) => {
