@@ -255,7 +255,9 @@ describe('the recorder', () => {
 
 describe('processes', () => {
   const worker = path.resolve(__dirname, 'fixtures/logWorker.cjs');
-  const run = (...args) => promisify(execFile)(process.execPath, [worker, copy.root, ...args]).catch((error) => error);
+  // Not with the environment of the shell, which can turn off warnings.
+  const run = (...args) =>
+    promisify(execFile)(process.execPath, [worker, copy.root, ...args], { env: { PATH: process.env.PATH } }).catch((error) => error);
   const file = () => path.join(copy.root, 'data/logs.sqlite3');
   let copy;
   let saved;
@@ -307,9 +309,29 @@ describe('processes', () => {
 
   it('save what packages print', async () => {
     const { stdout, stderr } = await run('packages');
-    expect(stdout).toMatch(/INFO {2}console {2}Hello world \{ deep: \{ deeper: \[Object\] \} \}\n$/);
+    expect(stdout).toMatch(/INFO {2}console {2}Hello world \{ deep: \{ deeper: \[Object\] \} \}\n/);
     expect(stderr).toContain('Not sent:  error="Error: No route"');
-    expect((await readFile()).map(({ level, area }) => `${level} ${area}`)).toEqual(['error console', 'info console']);
+    const lines = await readFile();
+    expect(lines.every(({ area }) => area === 'console')).toBe(true);
+    // Nothing for the empty line.
+    expect(lines.map(({ level, message }) => `${level} ${message}`).reverse()).toEqual([
+      'info Hello world { deep: { deeper: [Object] } }',
+      'error Not sent:',
+      'info Port: undefined',
+      'error Error: Upload failed for b',
+      'error Error',
+      // Never thrown into the package that logs it.
+      'error Odd: Error that can’t be described',
+      'error Odd:',
+    ]);
+  });
+
+  it('save warnings of Node as warnings, not as errors', async () => {
+    await run('warning');
+    const lines = await readFile();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ level: 'warn', area: 'console' });
+    expect(lines[0].message).toContain('DeprecationWarning: This is old');
   });
 
   it('that are scripts only print', async () => {
