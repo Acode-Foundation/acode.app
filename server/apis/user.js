@@ -1,7 +1,7 @@
 const { Router } = require('express');
 const moment = require('moment');
 const crypto = require('node:crypto');
-const { encryptPassword, isValidPassword } = require('../password');
+const { hashPassword, isValidPassword } = require('../password');
 const { getLoggedInUser, getToken, getWebLoggedInUser, areSameUser, getCountryFromIp } = require('../lib/helpers');
 const { rejectSignedIn } = require('../lib/guestOnly');
 const Comment = require('../entities/comment');
@@ -607,6 +607,8 @@ route.post('/', emailCodeCheckLimiter, rejectSignedIn, async (req, res) => {
     return;
   }
 
+  // First, because it takes a while. The checks below must still be true when the account is saved.
+  const hash = await hashPassword(password);
   const row = await User.get([User.EMAIL, email]);
 
   if (row.length) {
@@ -620,7 +622,7 @@ route.post('/', emailCodeCheckLimiter, rejectSignedIn, async (req, res) => {
       return;
     }
 
-    await User.insert([User.NAME, name], [User.EMAIL, email], [User.PASSWORD, encryptPassword(password)], [User.PRIMARY_AUTH, 'email']);
+    await User.insert([User.NAME, name], [User.EMAIL, email], [User.PASSWORD, hash], [User.PRIMARY_AUTH, 'email']);
 
     res.send({ message: 'User created' });
   } catch (error) {

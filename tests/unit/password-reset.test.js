@@ -15,7 +15,7 @@ beforeEach(async () => {
     EMAIL: 'email',
     PASSWORD: 'password',
     get: vi.fn(async (_columns, [, email]) => (users.has(email) ? [{ id: users.get(email).id }] : [])),
-    changePassword: vi.fn(),
+    changePassword: vi.fn(async () => true),
   };
   consumeEmailCode = vi.fn(() => true);
 
@@ -28,10 +28,12 @@ beforeEach(async () => {
         '../entities/user': User,
         '../lib/emailCode': { consumeEmailCode: (...args) => consumeEmailCode(...args) },
         '../lib/helpers': { getWebLoggedInUser: async () => null },
-        '../lib/rateLimits': { emailCodeCheckLimiter: (_req, _res, next) => next() },
+        '../lib/rateLimits': { emailCodeCheckLimiter: (_req, _res, next) => next(), passwordChangeLimiter: (_req, _res, next) => next() },
         '../lib/log': () => ({ error() {} }),
         '../password': {
-          comparePassword: () => false,
+          BusyError: class extends Error {},
+          isBusy: () => false,
+          comparePassword: async () => false,
           isValidPassword: (p) => typeof p === 'string' && p.length >= 8,
         },
       })[name],
@@ -58,7 +60,13 @@ it('changes the password with a valid code, without a login that stays', async (
 
   expect(res.status).toBe(200);
   expect(consumeEmailCode).toHaveBeenCalledWith('dev@example.com', 'reset', '123456');
-  expect(User.changePassword).toHaveBeenCalledExactlyOnceWith(7, 'new-password');
+  expect(User.changePassword).toHaveBeenCalledExactlyOnceWith(7, 'new-password', { email: 'dev@example.com' });
+});
+
+it('does not report a change that was not saved', async () => {
+  User.changePassword.mockResolvedValue(false);
+  const res = await reset({ email: 'dev@example.com', otp: '123456', password: 'new-password' });
+  expect(res).toEqual({ status: 400, body: { error: 'Invalid or expired OTP' } });
 });
 
 it('gives the same answer for a wrong code and an unknown email', async () => {

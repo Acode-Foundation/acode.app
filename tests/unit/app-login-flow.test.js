@@ -328,6 +328,7 @@ it('registers a relay address from verified Apple claims and never links an emai
     name: 'Apple Name',
     email: 'hidden@privaterelay.appleid.com',
     apple_id: 'new-sub',
+    password: 'none',
     primary_auth: 'apple',
     apple_refresh_token: 'encrypted-refresh',
   });
@@ -632,6 +633,7 @@ async function start() {
   const limits = load(
     '../../server/lib/rateLimits.js',
     {
+      'node:crypto': crypto,
       'express-rate-limit': rateLimit,
       './pluginBadge': { renderBadge: () => '<svg/>' },
       './helpers': helpers,
@@ -643,7 +645,7 @@ async function start() {
     express,
     moment,
     'node:crypto': crypto,
-    '../password': {},
+    '../password': { NO_PASSWORD: 'none' },
     '../lib/helpers': helpers,
     '../lib/guestOnly': load('../../server/lib/guestOnly.js', {
       './helpers': helpers,
@@ -681,7 +683,6 @@ async function start() {
       getGitHubUser: async () => ({ id: 'fixture-user' }),
       getGoogleUser: async () => ({ id: 'fixture-user' }),
       issueTokenAndLogin: async (_id, res) => res.cookie('token', 'fixture-session'),
-      generateRandomPassword: () => 'random-hashed-password',
     },
   });
   const app = express();
