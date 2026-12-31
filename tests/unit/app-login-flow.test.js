@@ -328,6 +328,7 @@ it('registers a relay address from verified Apple claims and never links an emai
     name: 'Apple Name',
     email: 'hidden@privaterelay.appleid.com',
     apple_id: 'new-sub',
+    password: 'none',
     primary_auth: 'apple',
     apple_refresh_token: 'encrypted-refresh',
   });
