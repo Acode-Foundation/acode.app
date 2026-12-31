@@ -35,3 +35,6 @@ runMissed('store-sales', STORE_SALES_TIME, updateStoreSales);
 schedule('razorpay-sync', '*/15 * * * *', async () => {
   await updateRazorpayOrders();
 });
+
+// Only on a server where Litestream copies the database to a bucket (docs/backups.md).
+if (process.env.BACKUP_CHECK === 'true') schedule('backup-check', '40 4 * * *', require('./backupCheck'));

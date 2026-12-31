@@ -1,0 +1,80 @@
+const { execFile } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Database = require('better-sqlite3');
+
+/** The row in `app_config` that each check writes and then looks for in the copy. */
+const MARKER = 'backup-check';
+/** Litestream sends changes within seconds, so a copy that is a minute behind is not slow, it is broken. */
+const SYNC_WAIT_MS = 60_000;
+const RESTORE_MS = 10 * 60_000;
+
+/**
+ * Proves that the database can be restored from the copy that Litestream keeps in the bucket (docs/backups.md), and that
+ * the copy is current: it writes a row, restores the copy to a temporary file and looks for that row in it. A backup that
+ * nobody restores is only a hope.
+ * @param {object} options
+ * @param {import('better-sqlite3').Database} options.db the database that is backed up
+ * @param {string} options.file its path, as the config of Litestream has it
+ * @param {(file: string, target: string) => Promise<void>} [options.restore]
+ * @param {number} [options.wait] how long the row may take to reach the bucket
+ * @param {string} [options.tmpdir]
+ * @returns {() => Promise<{ bytes: number, seconds: number }>} throws with the reason if the copy is not good
+ */
+function createBackupCheck({ db, file, restore = litestreamRestore, wait = SYNC_WAIT_MS, tmpdir = os.tmpdir() }) {
+  return async function check() {
+    const marker = `${new Date().toISOString()} ${crypto.randomUUID()}`;
+    db.prepare('INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(MARKER, marker);
+    const version = db.prepare('SELECT MAX(version) FROM schema_version').pluck().get();
+    await new Promise((resolve) => setTimeout(resolve, wait));
+
+    const folder = await fs.promises.mkdtemp(path.join(tmpdir, 'acode-backup-'));
+    const copy = path.join(folder, 'restored.sqlite3');
+    const startedAt = Date.now();
+    try {
+      await restore(file, copy);
+      const problem = verify(copy, { marker, version, wait });
+      if (problem) throw new Error(problem);
+      return { bytes: fs.statSync(copy).size, seconds: Math.round((Date.now() - startedAt) / 1000) };
+    } finally {
+      await fs.promises.rm(folder, { recursive: true, force: true });
+    }
+  };
+}
+
+/** @returns {string | null} what is wrong with the restored file */
+function verify(file, { marker, version, wait }) {
+  let copy;
+  try {
+    // Not read-only, which can't open a database that still has a write-ahead log.
+    copy = new Database(file, { fileMustExist: true });
+    const damage = copy.pragma('quick_check', { simple: true });
+    if (damage !== 'ok') return `The restored database is damaged: ${damage}`;
+    const restored = copy.prepare('SELECT MAX(version) FROM schema_version').pluck().get();
+    if (restored < version) return `The restored database has schema version ${restored}, and this one has ${version}`;
+    const found = copy.prepare('SELECT value FROM app_config WHERE key = ?').pluck().get(MARKER);
+    if (found === marker) return null;
+    const last = found ? `its last change that was checked is from ${found.slice(0, 19)}Z` : 'it has no change that was ever checked';
+    return `The backup is behind: a change of ${Math.round(wait / 1000)} seconds ago is not in it, and ${last}`;
+  } catch (error) {
+    return `The restored database can't be read: ${error.message}`;
+  } finally {
+    copy?.close();
+  }
+}
+
+/** The config is found through `LITESTREAM_CONFIG`, which this process has from `.env`. */
+function litestreamRestore(file, target) {
+  const bin = process.env.LITESTREAM_BIN || 'litestream';
+  return new Promise((resolve, reject) => {
+    execFile(bin, ['restore', '-o', target, file], { timeout: RESTORE_MS, maxBuffer: 1024 * 1024 }, (error, _stdout, stderr) => {
+      if (!error) return resolve();
+      const reason = error.code === 'ENOENT' ? `${bin} is not installed` : stderr.trim().split('\n').pop() || error.message;
+      reject(new Error(`Litestream could not restore the database: ${reason}`));
+    });
+  });
+}
+
+module.exports = { createBackupCheck, verify, MARKER };
