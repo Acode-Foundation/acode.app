@@ -26,6 +26,7 @@ beforeEach(() => {
     CREATE TABLE payment_method (user_id INTEGER, paypal_email TEXT, is_default INTEGER, is_deleted INTEGER);
     CREATE TABLE app_config (key TEXT, value TEXT);
     CREATE TABLE active_run (name TEXT, detail TEXT, seen_at INTEGER);
+    CREATE TABLE work_lock (name TEXT, seen_at INTEGER);
   `);
   require('../../server/migrations/025_add_store_sales').up(db);
   insights = createInsights(db, { tiers, now: () => NOW });

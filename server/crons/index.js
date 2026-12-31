@@ -1,11 +1,11 @@
-const { schedule } = require('./schedule');
+const { runMissed, schedule } = require('./schedule');
 const updateOrders = require('./updateOrders');
 const updateEarnings = require('./updateEarnings');
 const settleInterruptedEarnings = require('../lib/interruptedEarnings');
 const cleanDb = require('./cleanDb');
 const updateSponsors = require('./updateSponsors');
 const updateRazorpayOrders = require('./updateRazorpayOrders');
-const { syncStoreSales } = require('../lib/storeSales');
+const updateStoreSales = require('./updateStoreSales');
 const log = require('../lib/log')('cron');
 
 // Loaded by every cluster worker. Add jobs with `schedule`, which runs each of them in only one worker.
@@ -27,10 +27,10 @@ schedule('interrupted-earnings', '7-59/15 * * * *', async () => {
   await settleInterruptedEarnings();
 });
 
-// Google updates its report several times a day.
-schedule('store-sales', '20 */3 * * *', async () => {
-  await syncStoreSales();
-});
+// Google updates its report several times a day. The Revenue tab has no sales of the stores before the first run.
+const STORE_SALES_TIME = '20 */3 * * *';
+schedule('store-sales', STORE_SALES_TIME, updateStoreSales);
+runMissed('store-sales', STORE_SALES_TIME, updateStoreSales);
 
 schedule('razorpay-sync', '*/15 * * * *', async () => {
   await updateRazorpayOrders();

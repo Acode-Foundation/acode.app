@@ -1,9 +1,12 @@
-const { CronJob } = require('cron');
+const { CronJob, CronTime } = require('cron');
 const CronRun = require('../entities/cronRun');
 const log = require('../lib/log')('cron');
 
 /** Waits between attempts to claim a run while the database is locked. */
 const RETRY_MS = [1000, 2000, 4000, 8000];
+/** A worker that crashes at the start must not claim a run, and pages come first. */
+const START_DELAY = 30_000;
+const HOUR = 3_600_000;
 
 /**
  * Runs a job in one process only. Every cluster worker calls this for the same scheduled time, and the first one
@@ -14,11 +17,12 @@ const RETRY_MS = [1000, 2000, 4000, 8000];
  * @param {(started?: any) => Promise<void>} task gets what `onClaim` returned
  * @param {() => any} [onClaim] writes to the database in the same transaction as the claim, so that a process that
  * stops right after it still leaves a trace of the run
+ * @param {boolean} [repeat] see `runMissed`
  * @returns {Promise<boolean>} whether this process ran it
  */
-async function runOnce(job, scheduledAt, task, onClaim) {
+async function runOnce(job, scheduledAt, task, onClaim, repeat) {
   const slot = scheduledAt.toISOString().replace(/\.\d+Z$/, 'Z');
-  const claimed = await claim(job, slot, onClaim);
+  const claimed = await claim(job, slot, onClaim, repeat);
   if (!claimed) return false;
 
   let failure = null;
@@ -37,10 +41,10 @@ async function runOnce(job, scheduledAt, task, onClaim) {
   return true;
 }
 
-async function claim(job, slot, onClaim) {
+async function claim(job, slot, onClaim, repeat) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return CronRun.claim(job, slot, onClaim);
+      return CronRun.claim(job, slot, onClaim, repeat);
     } catch (error) {
       if (attempt >= RETRY_MS.length) throw new Error(`Could not claim cron job ${job} (${slot}), so it was not run here: ${error.message}`);
       await new Promise((resolve) => setTimeout(resolve, RETRY_MS[attempt]));
@@ -68,4 +72,30 @@ function schedule(job, cronTime, task, onClaim) {
   return cron;
 }
 
-module.exports = { runOnce, schedule };
+/**
+ * Runs a job soon after the start if its last planned time was missed, such as when the job is new or the server was down, or
+ * once more if that run was interrupted, such as by a deploy. Only for jobs that may run at any time and repeat their work. A
+ * run that failed is not repeated.
+ * @param {string} job
+ * @param {string} cronTime the same as for `schedule`
+ * @param {() => Promise<void>} task
+ */
+function runMissed(job, cronTime, task) {
+  const timer = setTimeout(() => {
+    runOnce(job, lastPlanned(cronTime), task, undefined, true).catch((error) => log.error('Missed run of a job failed', { job, error }));
+  }, START_DELAY);
+  timer.unref();
+}
+
+/** The package only knows the next time, so this looks further and further back. */
+function lastPlanned(cronTime) {
+  const time = new CronTime(cronTime);
+  const now = Date.now();
+  let last;
+  for (let back = HOUR; !last; back *= 2) {
+    for (let next = time.getNextDateFrom(new Date(now - back)); next.toMillis() <= now; next = time.getNextDateFrom(next)) last = next;
+  }
+  return last.toJSDate();
+}
+
+module.exports = { runMissed, runOnce, schedule };

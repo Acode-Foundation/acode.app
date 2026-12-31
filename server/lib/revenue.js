@@ -1,4 +1,4 @@
-const { APPLE, GOOGLE, monthOf } = require('./storeSales');
+const { APPLE, GOOGLE, addMonths, monthOf } = require('./storeSales');
 const rates = require('./revenueRates');
 
 /**
@@ -318,6 +318,12 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
     // The newest month comes last. Its time counts, not the one of an older month that was loaded later.
     const google = periods.filter(({ store }) => store === GOOGLE);
     const apple = periods.filter(({ store }) => store === APPLE);
+    const thisMonth = monthOf(now());
+    // As far back as the longest period and the one before it.
+    let hasOlderMonths = true;
+    for (let month = monthOf(now() - 2 * PERIODS.at(-1) * DAY); month < thisMonth; month = addMonths(month, 1)) {
+      if (!google.some(({ period }) => period === month)) hasOlderMonths = false;
+    }
     return {
       periods: Object.fromEntries(
         PERIODS.map((length) => [
@@ -334,10 +340,13 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
       daily: Array.from({ length: 365 }, (_, index) => daysAgo(364 - index)).map((day) => ({ day, ...bar(days.has(day) ? [days.get(day)] : []) })),
       monthly: monthly(data),
       stores: {
+        // The lock of server/crons/updateStoreSales.js. One of a process that stopped no longer counts after 5 minutes.
+        loading: all("SELECT 1 FROM work_lock WHERE name = 'cron:store-sales' AND seen_at > ?", now() - 300_000).length > 0,
         google: {
           syncedAt: google.at(-1)?.syncedAt || null,
-          // Older months can be loaded without it.
-          hasThisMonth: google.some(({ period }) => period === monthOf(now())),
+          // Each month is loaded by itself, the newest first.
+          hasThisMonth: google.some(({ period }) => period === thisMonth),
+          hasOlderMonths,
           estimated: google.filter(({ source }) => source === 'sales').map(({ period }) => period),
         },
         apple: { syncedAt: apple.at(-1)?.syncedAt || null, since: apple[0]?.period || null },
