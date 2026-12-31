@@ -56,13 +56,14 @@ function limiter(limit, windowMinutes, options = {}) {
 }
 
 /**
- * Refuses a client after a number of failed requests. With `skipSuccessfulRequests`, a request counts as failed until it is
- * answered, so many at once with the right password would lock an address. Here it counts once it has failed. If those that
- * are still being answered could use up the limit, the next one waits for them, so nobody gets more tries by sending all at once.
+ * Counts what failed per client, for `failureLimiter` and `purchaseLookupLimiter`. What is still going could fail too. If it
+ * could use up the limit, the next one waits for it, so nobody gets more tries by sending all at once.
  * @param {number} limit
  * @param {number} windowMinutes from the first failure
+ * @returns {(key: string) => Promise<{ retryAfter: number } | { done: (failed: boolean) => void }>} `retryAfter` is in seconds.
+ * Call `done` exactly once.
  */
-function failureLimiter(limit, windowMinutes) {
+function failureCounter(limit, windowMinutes) {
   const windowMs = windowMinutes * 60 * 1000;
   /** @type {Map<string, { failures: number, resetAt: number, running: number, waiting: Array<() => void> }>} */
   const clients = new Map();
@@ -85,30 +86,93 @@ function failureLimiter(limit, windowMinutes) {
     return client.failures >= limit;
   }
 
-  return async (req, res, next) => {
-    const client = find(await sessionKey(req));
+  return async (key) => {
+    const client = find(key);
     while (!isBlocked(client) && client.failures + client.running >= limit) {
       await new Promise((resolve) => client.waiting.push(resolve));
     }
-    // It left while it waited.
-    if (req.socket.destroyed) return;
-    if (isBlocked(client)) {
-      res.set('Retry-After', String(Math.ceil((client.resetAt - Date.now()) / 1000)));
-      res.status(429).send(TOO_MANY_REQUESTS);
+    if (isBlocked(client)) return { retryAfter: Math.ceil((client.resetAt - Date.now()) / 1000) };
+
+    client.running++;
+    return {
+      done(failed) {
+        client.running--;
+        if (failed) {
+          if (!client.failures) client.resetAt = Date.now() + windowMs;
+          client.failures++;
+        }
+        for (const resume of client.waiting.splice(0)) resume();
+      },
+    };
+  };
+}
+
+function tooManyRequests(res, retryAfter) {
+  res.set('Retry-After', String(retryAfter));
+  res.status(429).send(TOO_MANY_REQUESTS);
+}
+
+/**
+ * Refuses a client after a number of failed requests. With `skipSuccessfulRequests`, a request counts as failed until it is
+ * answered, so many at once with the right password would lock an address. Here it counts once it has failed.
+ * @param {number} limit
+ * @param {number} windowMinutes from the first failure
+ */
+function failureLimiter(limit, windowMinutes) {
+  const enter = failureCounter(limit, windowMinutes);
+
+  return async (req, res, next) => {
+    const place = await enter(await sessionKey(req));
+    if (place.retryAfter) {
+      // Not answered if it left while it waited.
+      if (!req.socket.destroyed) tooManyRequests(res, place.retryAfter);
+      return;
+    }
+    if (req.socket.destroyed) {
+      place.done(false);
       return;
     }
 
-    client.running++;
     res.once('close', () => {
-      client.running--;
       // Who left before the answer learned nothing from it, and neither did who got an error of the server.
-      if (res.writableFinished && res.statusCode >= 400 && res.statusCode < 500) {
-        if (!client.failures) client.resetAt = Date.now() + windowMs;
-        client.failures++;
-      }
-      for (const resume of client.waiting.splice(0)) resume();
+      place.done(res.writableFinished && res.statusCode >= 400 && res.statusCode < 500);
     });
     next();
+  };
+}
+
+/**
+ * For routes that ask Google Play about a purchase token of anyone, without an account. Every lookup uses up the daily quota
+ * of the Play Developer API, and without it no purchase can be verified or acknowledged. Call it right before the lookup, so
+ * that only requests which reach Google count: `const finish = await purchaseLookupLimiter(req, res)`. Without `finish` the
+ * request is answered with 429. Else call `finish(refused)` once after the lookup.
+ *
+ * By address, because the app sends these requests without a session, and many people share one of a carrier:
+ * - Refused lookups: a token is only refused when it was made up, refunded or is of another product, so nobody has many.
+ * - All lookups: also a valid token is looked up at every download. The app sends one lookup per purchase, and one per
+ *   install or update of a paid plugin.
+ * @param {number} limit lookups per window
+ * @param {number} refusedLimit refused lookups per window
+ * @param {number} windowMinutes
+ */
+function createPurchaseLookupLimiter(limit, refusedLimit, windowMinutes) {
+  const all = limiter(limit, windowMinutes, { keyGenerator: (req) => ipKeyGenerator(req.ip) });
+  const enter = failureCounter(refusedLimit, windowMinutes);
+
+  return async (req, res) => {
+    let allowed = false;
+    await all(req, res, (error) => {
+      if (error) throw error;
+      allowed = true;
+    });
+    if (!allowed) return null;
+
+    const place = await enter(ipKeyGenerator(req.ip));
+    if (place.retryAfter) {
+      tooManyRequests(res, place.retryAfter);
+      return null;
+    }
+    return place.done;
   };
 }
 
@@ -212,6 +276,9 @@ module.exports = {
   proLinkLimiter: [limiter(20, 15, { keyGenerator: sessionKey }), limiter(5, 24 * 60, { skipFailedRequests: true, keyGenerator: sessionKey })],
   // Each purchase is looked up in its store.
   purchaseLinkLimiter: limiter(30, 15, { keyGenerator: sessionKey }),
+  // 10 refused tokens are far more than a person has, and 60 lookups are enough for the buyers behind one address of a
+  // carrier, since few plugins are paid. So one address can use 5,760 lookups a day in each worker, a small part of the quota.
+  purchaseLookupLimiter: createPurchaseLookupLimiter(60, 10, 15),
   // Only the stores send these, from few addresses. They send again later what was refused.
   storeNotificationLimiter: limiter(600, 1, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),

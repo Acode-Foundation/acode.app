@@ -27,7 +27,7 @@ const { convertPrice } = require('../lib/exchangeRates');
 const { purchaseErrorReason } = require('../lib/googlePurchase');
 const saveGooglePurchase = require('../lib/saveGooglePurchase');
 const { isModeKeywordSafe, validateModeRegex } = require('../lib/modeRegex');
-const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter, pluginTransferLimiter } = require('../lib/rateLimits');
+const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter, pluginTransferLimiter, purchaseLookupLimiter } = require('../lib/rateLimits');
 const { LICENSES, normalizeLicense } = require('../lib/pluginLicense');
 const { pluginSearchWhere, pluginSearchRank, isPluginStatusFilter } = require('../lib/pluginSearch');
 const db = require('../lib/db');
@@ -243,6 +243,10 @@ router.get('/download/:id', async (req, res) => {
         return;
       }
 
+      // Only here, so that downloads of free plugins and what is refused without asking Google don't count.
+      const finishLookup = await purchaseLookupLimiter(req, res);
+      if (!finishLookup) return;
+      let refused = false;
       try {
         const purchase = await androidpublisher.purchases.products.get({
           packageName,
@@ -273,9 +277,12 @@ router.get('/download/:id', async (req, res) => {
           throw new Error('Purchase is not active');
         }
       } catch (error) {
+        refused = true;
         const message = `Error while validating purchase: ${error.errors?.map((e) => e.message).join(', ') || error.message}`;
         res.status(403).send({ error: message });
         return;
+      } finally {
+        finishLookup(refused);
       }
     }
 
@@ -700,6 +707,10 @@ router.post('/order', async (req, res) => {
       return;
     }
 
+    // Only here, so that what is answered without asking Google doesn't count.
+    const finishLookup = await purchaseLookupLimiter(req, res);
+    if (!finishLookup) return;
+    let refused = false;
     try {
       const purchase = await androidpublisher.purchases.products.get({
         packageName,
@@ -730,8 +741,11 @@ router.post('/order', async (req, res) => {
       }
       res.send({ success: 'Order saved.' });
     } catch (error) {
+      refused = true;
       const message = `Error while validating purchase: ${error.errors?.map((e) => e.message).join(', ') || error.message}`;
       res.status(403).send({ error: message });
+    } finally {
+      finishLookup(refused);
     }
   } catch (error) {
     res.status(500).send({ error: error.message });

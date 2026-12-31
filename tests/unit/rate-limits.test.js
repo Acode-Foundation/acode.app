@@ -9,6 +9,8 @@ const getLoginSession = vi.fn(async () => null);
 const getApiKeyAuth = vi.fn(async () => null);
 vm.runInNewContext(fs.readFileSync(new URL('../../server/lib/rateLimits.js', import.meta.url), 'utf8'), {
   module,
+  // The clock of the tests, which they can set.
+  Date: { now: () => Date.now() },
   process: { env: {} },
   require(name) {
     if (name === 'node:crypto') return crypto;
@@ -179,4 +181,116 @@ it.each([
     getLoginSession.mockResolvedValue(null);
     getApiKeyAuth.mockResolvedValue(null);
   }
+});
+
+describe('purchase lookups at Google Play', () => {
+  const { purchaseLookupLimiter } = module.exports;
+  const quarter = 15 * 60 * 1000;
+  let address = 0;
+  let ip;
+  const lookup = async (from = ip) => {
+    const res = { setHeader: vi.fn(), append: vi.fn(), set: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+    const finish = await purchaseLookupLimiter({ ip: from, method: 'POST', headers: {}, path: '/' }, res);
+    return { finish, res };
+  };
+  const refuse = async (count) => {
+    for (let i = 0; i < count; i++) (await lookup()).finish(true);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    ip = `198.51.100.${++address}`;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('refuses an address after 10 refused lookups in a quarter of an hour, without looking up a session', async () => {
+    await refuse(10);
+    const { finish, res } = await lookup();
+    expect(finish).toBeNull();
+    expect(res.status).toHaveBeenCalledExactlyOnceWith(429);
+    expect(res.send).toHaveBeenCalledExactlyOnceWith({ error: 'Too many requests, please try again later.' });
+    expect(res.set).toHaveBeenCalledWith('Retry-After', '900');
+    expect((await lookup('198.51.100.200')).finish).toBeTypeOf('function');
+
+    vi.advanceTimersByTime(quarter);
+    expect((await lookup()).finish).toBeTypeOf('function');
+    expect(getLoginSession).not.toHaveBeenCalled();
+    expect(getApiKeyAuth).not.toHaveBeenCalled();
+  });
+
+  it('does not count valid purchases as refused, but allows 60 lookups in a quarter of an hour', async () => {
+    await refuse(9);
+    for (let i = 0; i < 51; i++) (await lookup()).finish(false);
+    const { finish, res } = await lookup();
+    expect(finish).toBeNull();
+    expect(res.status).toHaveBeenCalledExactlyOnceWith(429);
+    expect(res.send).toHaveBeenCalledOnce();
+
+    vi.advanceTimersByTime(quarter);
+    expect((await lookup()).finish).toBeTypeOf('function');
+  });
+
+  it('gives no more tries to lookups that are sent at once', async () => {
+    const sent = Array.from({ length: 30 }, () => lookup());
+    let refused = 0;
+    let waiting = sent;
+    while (waiting.length) {
+      // Those that got a place are refused by Google, which lets the next ones in.
+      const settled = await Promise.race([Promise.all(waiting.slice(0, 10)), new Promise((resolve) => setTimeout(resolve, 5))]);
+      if (!settled) break;
+      waiting = waiting.slice(10);
+      for (const { finish } of settled) {
+        if (!finish) continue;
+        refused++;
+        finish(true);
+      }
+    }
+    expect(refused).toBe(10);
+    expect((await Promise.all(sent)).filter(({ finish }) => !finish)).toHaveLength(20);
+  });
+
+  it('lets lookups that waited for others go on if those were valid purchases', async () => {
+    const sent = Array.from({ length: 12 }, () => lookup());
+    for (const { finish } of await Promise.all(sent.slice(0, 10))) finish(false);
+    for (const { finish } of await Promise.all(sent.slice(10))) expect(finish).toBeTypeOf('function');
+  });
+});
+
+describe('failed sign-ins', () => {
+  const [, limiter] = module.exports.loginLimiter;
+  const signIn = async (statusCode, ip) => {
+    const req = { ip, cookies: {}, headers: {}, socket: { destroyed: false } };
+    const res = { statusCode: 200, writableFinished: false, set: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+    res.once = (_event, listener) => {
+      res.close = listener;
+    };
+    const next = vi.fn();
+    await limiter(req, res, next);
+    if (next.mock.calls.length) {
+      res.statusCode = statusCode;
+      res.writableFinished = true;
+      res.close();
+    }
+    return { res, allowed: next.mock.calls.length === 1 };
+  };
+
+  it('refuses an address after 10 failed sign-ins, and counts neither successful ones nor errors of the server', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const ip = '198.51.100.240';
+      for (const status of [200, 500, 503]) {
+        for (let i = 0; i < 10; i++) expect((await signIn(status, ip)).allowed).toBe(true);
+      }
+      for (let i = 0; i < 10; i++) expect((await signIn(401, ip)).allowed).toBe(true);
+      const { res, allowed } = await signIn(401, ip);
+      expect(allowed).toBe(false);
+      expect(res.status).toHaveBeenCalledExactlyOnceWith(429);
+      expect(res.set).toHaveBeenCalledWith('Retry-After', '900');
+      expect((await signIn(401, '198.51.100.241')).allowed).toBe(true);
+      vi.advanceTimersByTime(15 * 60 * 1000);
+      expect((await signIn(401, ip)).allowed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
