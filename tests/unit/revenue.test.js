@@ -17,6 +17,7 @@ beforeEach(() => {
     CREATE TABLE download (package_name TEXT, created_at TEXT);
     CREATE TABLE app_config (key TEXT, value TEXT);
     CREATE TABLE active_run (name TEXT, detail TEXT, seen_at INTEGER);
+    CREATE TABLE work_lock (name TEXT, seen_at INTEGER);
   `);
   migration.up(db);
   revenue = createRevenue(db, { sponsorAmount: ({ amount }) => ({ amount: amount ?? 100 }), now: () => NOW });
@@ -275,11 +276,11 @@ it('says whether a month of the last two years is missing on Google Play', () =>
 
 it('says that sales are being loaded, but not for a run whose process stopped', () => {
   const isLoading = () => revenue.overview().stores.loading;
-  insert('active_run', { name: 'earnings', detail: '2026:10', seen_at: NOW });
+  insert('work_lock', { name: 'plugin:p', seen_at: NOW });
   expect(isLoading()).toBe(false);
-  insert('active_run', { name: 'store-sales', seen_at: NOW - 60_000 });
+  insert('work_lock', { name: 'cron:store-sales', seen_at: NOW - 60_000 });
   expect(isLoading()).toBe(true);
-  db.prepare('UPDATE active_run SET seen_at = ?').run(NOW - 300_000);
+  db.prepare('UPDATE work_lock SET seen_at = ?').run(NOW - 300_000);
   expect(isLoading()).toBe(false);
 });
 

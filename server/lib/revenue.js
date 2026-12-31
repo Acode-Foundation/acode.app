@@ -340,8 +340,8 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
       daily: Array.from({ length: 365 }, (_, index) => daysAgo(364 - index)).map((day) => ({ day, ...bar(days.has(day) ? [days.get(day)] : []) })),
       monthly: monthly(data),
       stores: {
-        // A run whose process stopped no longer counts after 5 minutes (server/entities/activeRun.js).
-        loading: all("SELECT 1 FROM active_run WHERE name = 'store-sales' AND seen_at > ?", now() - 300_000).length > 0,
+        // The lock of server/crons/updateStoreSales.js. One of a process that stopped no longer counts after 5 minutes.
+        loading: all("SELECT 1 FROM work_lock WHERE name = 'cron:store-sales' AND seen_at > ?", now() - 300_000).length > 0,
         google: {
           syncedAt: google.at(-1)?.syncedAt || null,
           // Each month is loaded by itself, the newest first.

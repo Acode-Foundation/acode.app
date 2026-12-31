@@ -279,33 +279,38 @@ describe('jobs', () => {
     expect(runMissed.mock.calls).toEqual([schedule.mock.calls[3]]);
   });
 
-  it('loads store sales in one process at a time, marked as active, also after a failure or an interrupted run', async () => {
-    let finish;
-    const syncStoreSales = vi.fn(() => new Promise((resolve, reject) => (finish = { resolve, reject })));
-    const [a, b] = [worker(), worker()].map(({ load }) => load);
-    const stub = (load) => vi.spyOn(load('lib/storeSales.js'), 'syncStoreSales').mockImplementation(syncStoreSales);
-    stub(a);
-    stub(b);
-    const [first, second] = [a('crons/updateStoreSales.js'), b('crons/updateStoreSales.js')];
-    const isActive = () => b('entities/activeRun.js').isActive('store-sales');
+  it('loads store sales in one process at a time, and the next planned run waits instead of counting as finished', async () => {
+    const NEXT = new Date(SLOT.getTime() + 3 * 3600 * 1000);
+    const loads = [];
+    const [a, b] = [worker(), worker()].map(({ db, load, runOnce }) => {
+      vi.spyOn(load('lib/storeSales.js'), 'syncStoreSales').mockImplementation(
+        () => new Promise((resolve, reject) => loads.push({ resolve, reject })),
+      );
+      return { db, runOnce, update: load('crons/updateStoreSales.js') };
+    });
+    const locks = () => a.db.prepare('SELECT name FROM work_lock').pluck().all();
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 400));
 
-    // One that hangs, and one whose process stopped a moment ago.
-    for (let count = 0; count < 2; count++) a('entities/activeRun.js').start('store-sales').abandon();
-    open[0].exec('UPDATE active_run SET seen_at = seen_at - 301000 WHERE id = 1');
-    open[0].prepare('UPDATE active_run SET pid = ? WHERE id = 2').run(spawnSync(process.execPath, ['--version']).pid);
-    const run = first();
-    expect(isActive()).toBe(true);
-    await second();
-    expect(syncStoreSales).toHaveBeenCalledOnce();
-    finish.reject(new Error('No network'));
-    await expect(run).rejects.toThrow('No network');
-    expect(isActive()).toBe(false);
-    expect(open[0].prepare('SELECT COUNT(*) FROM active_run').pluck().get()).toBe(0);
+    // Both at once, so that a check before the start would let both in.
+    const runs = [a.runOnce('sales', SLOT, a.update), b.runOnce('sales', NEXT, b.update)].map((run) => run.catch((error) => error.message));
+    await wait();
+    expect(loads).toHaveLength(1);
+    // What `revenue.js` looks for.
+    expect(locks()).toEqual(['cron:store-sales']);
+    expect(rows(a.db).map((row) => row.finished)).toEqual([0, 0]);
 
-    const next = second();
-    finish.resolve();
-    await next;
-    expect(syncStoreSales).toHaveBeenCalledTimes(2);
+    // The other one loads even if this one failed.
+    loads[0].reject(new Error('No network'));
+    await wait();
+    expect(loads).toHaveLength(2);
+    expect(rows(a.db).map((row) => row.finished)).toEqual([1, 0]);
+    loads[1].resolve();
+    expect(await Promise.all(runs)).toEqual(['No network', true]);
+    expect(rows(a.db).map((row) => [row.finished, row.error])).toEqual([
+      [1, 'No network'],
+      [1, null],
+    ]);
+    expect(locks()).toEqual([]);
   });
 });
 
