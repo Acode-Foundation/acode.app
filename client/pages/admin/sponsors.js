@@ -28,6 +28,10 @@ export default function Sponsors({ signal }) {
   const limit = 10;
   const ref = Ref();
   let requestController;
+  /** The query of the rows that are shown. */
+  let shownQuery;
+  /** Whether they are from before a change, or for another filter, so that they can't stay after a failed request. */
+  let outdated = false;
   signal.addEventListener('abort', () => requestController?.abort(), { once: true });
 
   let filter = '';
@@ -136,7 +140,7 @@ export default function Sponsors({ signal }) {
     ]);
   }
 
-  async function goTo(page) {
+  async function goTo(page, { changed = false } = {}) {
     if (signal.aborted) return false;
     requestController?.abort();
     requestController = new AbortController();
@@ -150,6 +154,7 @@ export default function Sponsors({ signal }) {
     if (!ref.el.childElementCount) ref.append(...skeletonRows({ columns: 10 }));
 
     const query = filter && `&status=${filter}`;
+    if (changed || query !== shownQuery) outdated = true;
     pagination.start(page, query);
 
     try {
@@ -159,8 +164,10 @@ export default function Sponsors({ signal }) {
       if (requestSignal.aborted) return false;
       if (!Array.isArray(sponsors)) throw new Error('Invalid sponsor response');
       const pageCount = pages || 0;
-      if (pageCount > 0 && page > pageCount) return goTo(pageCount);
+      if (pageCount > 0 && page > pageCount) return goTo(pageCount, { changed });
       totalPages.value = pageCount;
+      shownQuery = query;
+      outdated = false;
 
       if (pageCount === 0) {
         currentPage.value = 0;
@@ -174,7 +181,9 @@ export default function Sponsors({ signal }) {
       const rows = sponsors.map((s) => {
         const expired = s.status === 0 && s.expires_at && new Date(s.expires_at) < new Date();
         let status = { text: 'Pending', tone: 'warning' };
-        if (expired) {
+        if (s.test) {
+          status = { text: 'Test' };
+        } else if (expired) {
           status = { text: 'Expired', tone: 'bad' };
         } else if (s.status === 0 && s.expires_at) {
           status = { text: 'Active', tone: 'good' };
@@ -206,7 +215,14 @@ export default function Sponsors({ signal }) {
       return true;
     } catch (error) {
       if (requestSignal.aborted) return false;
-      pagination.fail('Failed to load sponsors. Refresh to try again.');
+      const message = 'Failed to load sponsors. Refresh to try again.';
+      if (outdated) {
+        currentPage.value = page;
+        totalPages.value = 0;
+        pagination.show(() => {
+          ref.innerHTML = `<tr><td colspan="10" class="empty-cell">${message}</td></tr>`;
+        });
+      } else pagination.fail(message);
       console.error('Failed to load sponsors', error);
       return false;
     }
@@ -220,7 +236,7 @@ export default function Sponsors({ signal }) {
         try {
           const res = await fetch(`/api/sponsors/${sponsorId}`, { method: 'DELETE' });
           if (!res.ok) throw new Error('Delete failed');
-          goTo(currentPage.value);
+          goTo(currentPage.value, { changed: true });
           loadInsights();
         } catch {
           alert('Error', 'Failed to delete sponsor');

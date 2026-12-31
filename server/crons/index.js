@@ -5,6 +5,7 @@ const settleInterruptedEarnings = require('../lib/interruptedEarnings');
 const cleanDb = require('./cleanDb');
 const updateSponsors = require('./updateSponsors');
 const updateRazorpayOrders = require('./updateRazorpayOrders');
+const { syncStoreSales } = require('../lib/storeSales');
 const log = require('../lib/log')('cron');
 
 // Loaded by every cluster worker. Add jobs with `schedule`, which runs each of them in only one worker.
@@ -24,6 +25,11 @@ schedule('monthly-earnings', '0 0 16 * *', updateEarnings, updateEarnings.begin)
 // A run counts as interrupted when it gave no sign of life for 5 minutes.
 schedule('interrupted-earnings', '7-59/15 * * * *', async () => {
   await settleInterruptedEarnings();
+});
+
+// Google updates its report several times a day.
+schedule('store-sales', '20 */3 * * *', async () => {
+  await syncStoreSales();
 });
 
 schedule('razorpay-sync', '*/15 * * * *', async () => {

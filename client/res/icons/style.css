@@ -273,7 +273,10 @@
 /* Icons used by the site that are not part of the original font subset. */
 .icon.search:before,
 .icon.image:before,
-.icon.save:before {
+.icon.save:before,
+.icon.sync:before,
+.icon.terminal:before,
+.icon.trending_up:before {
   content: '';
   display: inline-block;
   width: 1em;
@@ -291,4 +294,13 @@
 }
 .icon.save:before {
   mask-image: url('./save.svg');
+}
+.icon.sync:before {
+  mask-image: url('./sync.svg');
+}
+.icon.terminal:before {
+  mask-image: url('./terminal.svg');
+}
+.icon.trending_up:before {
+  mask-image: url('./trending_up.svg');
 }

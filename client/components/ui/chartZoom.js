@@ -35,12 +35,15 @@ function createZoom(canvas, { getChart, redraw, label }) {
   let frame = 0;
   let pinch = null;
   let drag = null;
+  let passing = false;
 
   const range = element('span', 'chart-range');
   const reset = element('button', 'chart-reset');
   reset.type = 'button';
   reset.textContent = 'Reset';
   reset.onclick = () => {
+    // A point that was tapped is of the part before.
+    canvas.dispatchEvent(new MouseEvent('mouseout'));
     show(null);
     box.focus({ preventScroll: true });
   };
@@ -49,7 +52,7 @@ function createZoom(canvas, { getChart, redraw, label }) {
   bar.hidden = true;
   const hint = element('span', 'chart-hint');
   hint.setAttribute('role', 'tooltip');
-  hint.textContent = touch ? 'Pinch to zoom, drag to move' : 'Shift + scroll to zoom';
+  hint.textContent = touch ? 'Pinch to zoom' : 'Shift + scroll to zoom';
 
   return { view, update };
 
@@ -85,10 +88,16 @@ function createZoom(canvas, { getChart, redraw, label }) {
     // Not passive: the browser would zoom the whole page.
     box.addEventListener('touchstart', onTouch, { passive: false });
     box.addEventListener('touchmove', onTouch, { passive: false });
-    box.addEventListener('touchend', () => {
-      pinch = null;
+    box.addEventListener('pointercancel', () => {
+      passing = true;
     });
-    if (wasUsed()) hint.hidden = true;
+    for (const type of ['touchend', 'touchcancel']) box.addEventListener(type, onTouchEnd);
+    hint.hidden = touch || wasUsed();
+    // It is always there on touch screens, so one chart of the page is enough.
+    if (touch && !wasUsed())
+      requestAnimationFrame(() => {
+        hint.hidden = Boolean(document.querySelector('.chart-hint:not([hidden])'));
+      });
   }
 
   function show(next) {
@@ -143,6 +152,7 @@ function createZoom(canvas, { getChart, redraw, label }) {
     const [a, b] = event.touches;
     const distance = Math.max(Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), 10);
     const middle = (a.clientX + b.clientX) / 2;
+    passing = true;
     if (!pinch) {
       pinch = { distance, view: view(), anchor: anchorOf(middle) };
       return;
@@ -151,6 +161,14 @@ function createZoom(canvas, { getChart, redraw, label }) {
     const zoomed = zoomView(pinch.view, size, pinch.distance / distance, pinch.anchor);
     // The fingers can also move the chart.
     show(panView(zoomed, size, (pinch.anchor - anchorOf(middle)) * (zoomed.to - zoomed.from)));
+  }
+
+  /** A finger that scrolled the page over the chart, or a pinch, didn't choose a point. */
+  function onTouchEnd({ touches }) {
+    pinch = null;
+    if (!passing || touches?.length) return;
+    passing = false;
+    canvas.dispatchEvent(new MouseEvent('mouseout'));
   }
 
   function onDown(event) {
@@ -163,10 +181,17 @@ function createZoom(canvas, { getChart, redraw, label }) {
 
   function onMove(event) {
     if (!drag || pinch) return;
+    // The button was released outside of the chart.
+    if (!event.buttons) {
+      onUp(event);
+      return;
+    }
     const distance = event.clientX - drag.x;
     if (!drag.moved) {
       if (Math.abs(distance) < 6) return;
       drag.moved = true;
+      // A finger that moves the chart doesn't choose a point either.
+      if (event.pointerType !== 'mouse') passing = true;
       box.setPointerCapture?.(event.pointerId);
       box.classList.add('is-moving');
     }
@@ -174,7 +199,9 @@ function createZoom(canvas, { getChart, redraw, label }) {
     show(panView(drag.view, size, (-distance / (right - left || 1)) * (drag.view.to - drag.view.from)));
   }
 
-  function onUp() {
+  function onUp({ type, target }) {
+    // Fingers are captured by the canvas at first, which loses them once the box takes over.
+    if (type === 'lostpointercapture' && target !== box) return;
     drag = null;
     box.classList.remove('is-moving');
   }

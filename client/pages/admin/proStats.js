@@ -23,11 +23,13 @@ const LABELS = {
 export default function ProStats({ signal }) {
   const board = createBoard({ signal, layout: { wideMin: 260, wideMax: 3, panelMin: 460 }, skeleton: BOARDS.subscriptions });
   const { root } = board;
+  let accounts;
   let ready = false;
-  const refresh = createRefreshButton({ label: 'Refresh subscriptions', onRefresh: load, signal });
+  const refresh = createRefreshButton({ label: 'Refresh Pro users', onRefresh: load, signal });
   root.refreshButton = refresh.button;
   root.help = [
-    'Last 30 days, in UTC. Purchases started on the website are not included.',
+    'Pro users are accounts on this website that have Pro. Most people buy it in the app and never link it to an account, so the Revenue tab has many more sales.',
+    'Page views, taps and purchases are from the app, of the last 30 days, in UTC. Purchases started on the website are not included.',
     'Taps and purchases are credited to the place where the person first saw the page in the 7 days before. That does not prove the page caused the purchase.',
   ];
   watchLive({ topic: 'subscriptions', isActive: () => ready && root.isConnected, onData: render, signal });
@@ -36,26 +38,36 @@ export default function ProStats({ signal }) {
 
   async function load() {
     try {
-      const res = await fetch('/api/admin/pro-events', { signal });
-      if (!res.ok) throw new Error('Failed to load subscriptions');
-      const stats = await res.json();
+      const [users, stats] = await Promise.all(
+        ['/api/admin/insights/proUsers', '/api/admin/pro-events'].map(async (url) => {
+          const res = await fetch(url, { signal });
+          if (!res.ok) throw new Error(`Failed to load the Pro users (${res.status})`);
+          return res.json();
+        }),
+      );
       if (signal.aborted) return false;
+      accounts = users;
       render(stats);
       ready = true;
       return true;
     } catch (error) {
       if (signal.aborted) return false;
-      console.error('Failed to load subscriptions', error);
-      if (!ready) board.showError('Failed to load subscriptions. Refresh to try again.');
+      console.error('Failed to load the Pro users', error);
+      if (!ready) board.showError('Failed to load the Pro users. Refresh to try again.');
       return false;
     }
   }
 
   function render({ total, recent, daily, sources, platforms }) {
+    const { total: all, website, google, apple } = accounts;
     board.update([
+      { id: 'users', node: <Card title='Pro users' value={all} icon='star' note='Accounts with Pro' /> },
+      { id: 'website', node: <Card title='Bought on the website' value={website} icon='earth' note='Of all Pro users' /> },
+      { id: 'google', node: <Card title='Linked from Google Play' value={google} icon='googleplay' tab='proLinks' note='Of all Pro users' /> },
+      { id: 'apple', node: <Card title='Linked from App Store' value={apple} icon='apple' tab='proLinks' note='Of all Pro users' /> },
       ...STEPS.map(({ key, title, icon }) => ({
         id: key,
-        node: <Card title={title} value={recent[key]} icon={icon} note={`${total[key].toLocaleString()} all time`} />,
+        node: <Card title={title} value={recent[key]} icon={icon} note={`Last 30 days, ${total[key].toLocaleString()} all time`} />,
       })),
       ...STEPS.map(({ key, title }) => ({
         id: `${key}-daily`,

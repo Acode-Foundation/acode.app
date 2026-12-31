@@ -483,7 +483,12 @@ function routeLabel(req) {
     if (pattern === '*path') return 'Website pages';
     if (pattern === '/:filename') return 'Website files (scripts, styles, images)';
   }
-  const base = isSync ? '/api/settings-sync' : (req.baseUrl || '').toLowerCase();
+  let base = (req.baseUrl || '').toLowerCase();
+  if (!base && isApiRequest(req)) {
+    // Express has reset it after an unhandled error, but it is the start of the address. All of them are /api/<name>.
+    const pathname = req.originalUrl.split('?')[0].toLowerCase().replace(/\/+$/, '');
+    base = pathname === `/api${pattern}` ? '/api' : pathname.match(/^\/api\/[\w-]+/)?.[0] || '/api';
+  }
   return `${req.method} ${base}${pattern === '/' && base ? '' : pattern}`.slice(0, 120);
 }
 

@@ -20,9 +20,10 @@ export const PROFILE_TABS = {
 export const ADMIN_TABS = {
   dashboard: { id: 'dashboard', group: 'Overview', icon: 'dashboard', label: 'Dashboard' },
   traffic: { id: 'traffic', group: 'Overview', icon: 'earth', label: 'Traffic' },
-  payments: { id: 'payments', group: 'Revenue', icon: 'payment', label: 'Payments' },
+  revenue: { id: 'revenue', group: 'Revenue', icon: 'trending_up', label: 'Overview', heading: 'Revenue' },
+  payments: { id: 'payments', group: 'Revenue', icon: 'payment', label: 'Payouts' },
   holds: { id: 'holds', group: 'Revenue', icon: 'warning', label: 'Earnings holds' },
-  subscriptions: { id: 'subscriptions', group: 'Revenue', icon: 'star', label: 'Subscriptions' },
+  subscriptions: { id: 'subscriptions', group: 'Revenue', icon: 'star', label: 'Pro users' },
   proLinks: { id: 'proLinks', group: 'Revenue', icon: 'link', label: 'Pro requests' },
   sponsors: { id: 'sponsors', group: 'Revenue', icon: 'favorite', label: 'Sponsors' },
   promotions: { id: 'promotions', group: 'Revenue', icon: 'bullhorn', label: 'Promotions' },
@@ -32,8 +33,8 @@ export const ADMIN_TABS = {
   users: { id: 'users', group: 'People', icon: 'person', label: 'Users' },
   verification: { id: 'verification', group: 'People', icon: 'verified', label: 'Verification' },
   email: { id: 'email', group: 'People', icon: 'mail', label: 'Email' },
-  sync: { id: 'sync', group: 'System', icon: 'save', label: 'Settings sync' },
-  logs: { id: 'logs', group: 'System', icon: 'menu', label: 'Logs' },
+  sync: { id: 'sync', group: 'System', icon: 'sync', label: 'Settings sync' },
+  logs: { id: 'logs', group: 'System', icon: 'terminal', label: 'Logs' },
   settings: { id: 'settings', group: 'System', icon: 'settings', label: 'Settings' },
 };
 
@@ -41,7 +42,7 @@ export const ADMIN_TABS = {
 export const ADMIN_SHORTCUTS = [
   ['dashboard', 'Dashboard'],
   ['traffic', 'Traffic'],
-  ['payments', 'Payments'],
+  ['revenue', 'Revenue'],
   ['updates', 'Updates'],
 ];
 

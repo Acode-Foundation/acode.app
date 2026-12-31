@@ -60,10 +60,10 @@ const PERIOD_STARTS = {
 };
 
 /**
- * Groups the visible days. The first period is always complete, so that the chart doesn't seem to rise at its start.
+ * Groups the visible days. The first and last period are always complete, so that the chart doesn't seem to rise or fall there.
  * @param {{ start: string, before: number, counts: number[] }} growth New accounts per day
  * @param {{ first: number, last: number }} visible Indexes in `counts`
- * @returns {{ period: string, points: { start: string, count: number, total: number }[] }}
+ * @returns {{ period: string, running: boolean, points: { start: string, count: number, total: number }[] }}
  */
 export function groupDays({ start, before, counts }, { first, last }) {
   const period = periodFor(last - first + 1);
@@ -73,7 +73,10 @@ export function groupDays({ start, before, counts }, { first, last }) {
   let total = before;
   for (let index = 0; index < from; index++) total += counts[index];
   const points = [];
-  for (let index = from; index <= last; index++) {
+  // The last period is complete too, as far as there are numbers.
+  let end = last;
+  while (end + 1 < counts.length && startOf(end + 1) === startOf(last)) end++;
+  for (let index = from; index <= end; index++) {
     const name = iso(startOf(index));
     if (points.at(-1)?.start !== name) points.push({ start: name, count: 0, total });
     total += counts[index];
@@ -81,5 +84,5 @@ export function groupDays({ start, before, counts }, { first, last }) {
     point.count += counts[index];
     point.total = total;
   }
-  return { period, points };
+  return { period, points, running: end === counts.length - 1 };
 }

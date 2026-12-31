@@ -69,6 +69,8 @@ router.get('/', async (_req, res) => {
 
 const INSIGHTS = {
   dashboard: insights.dashboard,
+  revenue: insights.overview,
+  proUsers: insights.proUsers,
   users: insights.users,
   sponsors: insights.sponsors,
   plugins: insights.plugins,
@@ -211,6 +213,9 @@ router.get('/analytics', async (_req, res) => {
         END as status,
         COUNT(*) as count
        FROM purchase_order
+       -- Those of the website are in razorpay_order, too. Failed ones of both are deleted after 30 days.
+       WHERE created_at >= date('now', '-29 days')
+         AND NOT EXISTS (SELECT 1 FROM razorpay_order WHERE razorpay_order_id = purchase_order.order_id)
        GROUP BY provider, status`,
       [purchaseOrder.STATE_PURCHASED, purchaseOrder.STATE_CANCELED],
       purchaseOrder,
@@ -219,6 +224,8 @@ router.get('/analytics', async (_req, res) => {
     const rzpRaw = await Entity.execSql(
       `SELECT status, COUNT(*) as count
        FROM razorpay_order
+       -- Another try to pay reuses the order of the first one, with its date.
+       WHERE updated_at >= date('now', '-29 days')
        GROUP BY status`,
       [],
       RazorpayOrder,
@@ -401,6 +408,8 @@ router.get('/payments', async (req, res) => {
       (p) => (!search || has(p.user_name, search) || has(p.user_email, search)) && has(p.user_name, name) && has(p.user_email, email),
     );
 
+    // Their ids are random.
+    payments.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id);
     total = payments.length;
     const offset = (pageNum - 1) * limitNum;
     payments = payments.slice(offset, offset + limitNum);
@@ -427,15 +436,20 @@ router.get('/payment-method/:id', async (req, res) => {
 router.patch('/payment', async (req, res) => {
   const { id, status } = req.body;
   const statusInt = Payment.statusInt(status);
+  const [before] = await Payment.get([Payment.ID, id]);
+  if (!before) {
+    res.status(404).send({ error: 'Payout not found' });
+    return;
+  }
   await Payment.update([Payment.STATUS, statusInt], [Payment.ID, id]);
   const [row] = await Payment.get([Payment.ID, id]);
   res.send(row);
 
-  if (statusInt !== Payment.STATUS_PAID) return;
+  if (statusInt !== Payment.STATUS_PAID || before.status === 'paid') return;
   const [user] = await User.get([User.ID, row.user_id]);
-  // last month of current year
-  const lastMonth = moment().subtract(1, 'month').format('MM-YYYY');
-  const message = `Your payment for ${lastMonth} has been sent.`;
+  // A payout can cover several months.
+  const [from, to] = [row.date_from, row.date_to].map((date) => moment(date).format('MM-YYYY'));
+  const message = `Your payment for ${from === to ? from : `${from} to ${to}`} has been sent.`;
 
   notifyByEmail(user.email, user.name, 'Payment Sent', message);
 });
@@ -447,10 +461,19 @@ router.delete('/user/:id', async (req, res) => {
     res.status(404).send({ error: 'User not found' });
     return;
   }
+  if (['admin', 'deleted'].includes(user.role)) {
+    res.status(400).send({ error: user.role === 'admin' ? 'Admin accounts cannot be deleted' : 'This account is already deleted' });
+    return;
+  }
   await User.delete([User.ID, id]);
   res.send(user);
 });
 
+const HTML_TAG = /<\/?(a|p|br|div|span|ul|ol|li|strong|b|em|i|u|h[1-6]|img|table|hr)\b[^>]*>/i;
+/** Others only count as a pair, because a text can mention one of them. */
+const HTML_PAIR = /<(code|pre|blockquote|small|center|font|s|sub|sup)\b[^>]*>[\s\S]*<\/\1>/i;
+/** This many refused in a row end a mailing. */
+const MAX_FAILED_EMAILS = 10;
 const ALLOWED_FILTERS = ['all', 'with_plugins', 'with_paid_plugins', 'with_payment'];
 
 router.get('/email-recipients-count', async (req, res) => {
@@ -474,10 +497,31 @@ router.post('/send-email', async (req, res) => {
     return;
   }
   const users = await User.getUsersByFilter(filter);
+  const text = message.trim();
+  // Only a message with tags is HTML. Any other one keeps its lines, and what looks like a tag.
+  const html = HTML_TAG.test(text) || HTML_PAIR.test(text) ? text : escapeHtml(text).replace(/\r?\n/g, '<br>');
+  let sent = 0;
+  let failedInRow = 0;
+  let lastError;
   for (const user of users) {
-    await sendEmail(user.email, user.name, subject.trim(), message.trim());
+    try {
+      await sendEmail(user.email, user.name, subject.trim(), html);
+      sent += 1;
+      failedInRow = 0;
+    } catch (error) {
+      lastError = error;
+      failedInRow += 1;
+      // The server for emails doesn't work, and every try would wait for it.
+      if (failedInRow === MAX_FAILED_EMAILS) break;
+    }
   }
-  res.send({ sent: users.length });
+  const failed = users.length - sent;
+  if (failed) log.error('Mailing not sent to everyone', { error: lastError, sent, failed });
+  if (failed && !sent) {
+    res.status(502).send({ error: 'No email could be sent' });
+    return;
+  }
+  res.send({ sent, failed });
 });
 
 const ALLOWED_CONFIG_KEYS = ['acode_pro_price', 'payment_threshold', 'paypal_payouts_enabled'];
@@ -824,7 +868,7 @@ router.put('/modes', async (req, res) => {
     }
     const allIds = [...new Set(normalizedModes.flatMap((m) => m.pluginIds))];
     if (allIds.length) {
-      const existing = await plugin.get([plugin.ID], [plugin.ID, allIds, 'IN']);
+      const existing = await plugin.get([plugin.ID], [plugin.ID, allIds, 'IN'], { limit: allIds.length });
       const existingIds = new Set(existing.map((r) => String(r.id)));
       const invalid = allIds.filter((id) => !existingIds.has(String(id)));
       if (invalid.length) {
@@ -866,6 +910,7 @@ router.get('/sponsors', async (req, res) => {
     Sponsor.AMOUNT,
     Sponsor.CREATED_AT,
     Sponsor.EXPIRES_AT,
+    Sponsor.ORDER_ID,
   ];
 
   const sponsors = await Sponsor.get(SPONSOR_ADMIN_COLUMNS, where, {
@@ -875,7 +920,12 @@ router.get('/sponsors', async (req, res) => {
   });
   res.send({
     pages: Math.ceil(total / limit),
-    sponsors: sponsors.map((sponsor) => ({ ...sponsor, ...insights.sponsorAmount(sponsor) })),
+    // Testers pay nothing in the sandbox of the App Store, so these are in no statistics.
+    sponsors: sponsors.map(({ order_id: orderId, ...sponsor }) => ({
+      ...sponsor,
+      ...insights.sponsorAmount(sponsor),
+      test: String(orderId).startsWith('appstore:Sandbox:'),
+    })),
     total,
   });
 });

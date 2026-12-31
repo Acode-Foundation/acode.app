@@ -32,10 +32,12 @@ describe('days in longer periods', () => {
 
   it('counts complete periods and adds up the total', () => {
     // From Wednesday, 7 January: its week starts on Monday, the 5th.
-    const { period, points } = groupDays(growth, { first: 6, last: 99 });
+    const { period, points, running } = groupDays(growth, { first: 6, last: 99 });
     expect(period).toBe('week');
     expect(points[0]).toEqual({ start: '2026-01-05', count: 7, total: 16 });
-    expect(points.at(-1)).toEqual({ start: '2026-04-06', count: 5, total: 105 });
+    // The last one too, although the view ends on a Friday.
+    expect(points.at(-1)).toEqual({ start: '2026-04-06', count: 7, total: 107 });
+    expect(running).toBe(false);
   });
 });
 
@@ -90,6 +92,47 @@ describe('zooming with a mouse and keys', () => {
     expect(zoom.view()).toEqual({ from: 85, to: 101 });
     box.dispatchEvent(new MouseEvent('dblclick'));
     expect(zoom.view()).toEqual({ from: 81, to: 101 });
+  });
+
+  const pointer = (type, options, target = box) =>
+    target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, ...options }), { pointerId: 1 }));
+
+  it('moves the chart with a finger, also after the canvas lost it to the box', () => {
+    const canvas = box.querySelector('canvas');
+    pointer('pointerdown', { clientX: 50, buttons: 1 }, canvas);
+    pointer('pointermove', { clientX: 70, buttons: 1 }, canvas);
+    pointer('lostpointercapture', {}, canvas);
+    pointer('pointermove', { clientX: 100, buttons: 1 });
+    expect(zoom.view()).toEqual({ from: 70, to: 90 });
+    pointer('pointerup', {});
+    pointer('pointermove', { clientX: 0, buttons: 1 });
+    expect(zoom.view()).toEqual({ from: 70, to: 90 });
+  });
+
+  it('gives up the point below a finger that moved the chart, and the chosen one on reset, but not one that was tapped', () => {
+    const canvas = box.querySelector('canvas');
+    const left = vi.fn();
+    canvas.addEventListener('mouseout', left);
+    const lift = () => box.dispatchEvent(Object.assign(new Event('touchend'), { touches: [] }));
+    pointer('pointerdown', { clientX: 50, buttons: 1 });
+    pointer('pointerup', {});
+    lift();
+    expect(left).not.toHaveBeenCalled();
+    pointer('pointerdown', { clientX: 50, buttons: 1 });
+    pointer('pointermove', { clientX: 90, buttons: 1 });
+    pointer('pointerup', {});
+    lift();
+    expect(left).toHaveBeenCalledOnce();
+    box.querySelector('.chart-reset').click();
+    expect(left).toHaveBeenCalledTimes(2);
+    expect(zoom.view()).toEqual({ from: 80, to: 100 });
+  });
+
+  it('ends a drag whose button was released somewhere else', () => {
+    pointer('pointerdown', { clientX: 50, buttons: 1 });
+    pointer('pointermove', { clientX: 90, buttons: 0 });
+    pointer('pointermove', { clientX: 90, buttons: 1 });
+    expect(zoom.view()).toEqual({ from: 80, to: 100 });
   });
 
   it('shows all of another time range, and keeps the zoom while the range is the same', () => {

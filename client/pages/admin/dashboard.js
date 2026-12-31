@@ -6,14 +6,9 @@ import { BOARDS } from 'components/ui/skeleton';
 import { formatRupees } from 'lib/formatNumber';
 import { since } from 'lib/relativeTime';
 import watchLive from './live';
+import { revenueSeries } from './revenue';
 import createUserGrowth from './userGrowth';
 
-const REVENUE = [
-  { key: 'plugins', label: 'Plugins (website)', color: '#3987e5' },
-  { key: 'googlePlay', label: 'Plugins (Google Play)', color: '#d95926' },
-  { key: 'pro', label: 'Pro (website)', color: '#199e70' },
-  { key: 'sponsors', label: 'Sponsors', color: '#c98500' },
-];
 const VOTES = {
   1: { name: 'thumb_up', label: 'Recommended', tone: 'good' },
   '-1': { name: 'thumb_down', label: 'Not recommended', tone: 'bad' },
@@ -29,7 +24,8 @@ export default function Dashboard({ signal }) {
   root.refreshButton = refresh.button;
   root.help = [
     'Tap a card or the title of a chart to open its section. Days and months are in UTC. A trend compares the last 30 days with the 30 days before.',
-    'Revenue is what customers paid, before store fees and developer payouts. Plugin orders on Google Play are the exception: once the earnings of a month are calculated, they count with what Google paid out, after its fee. Pro bought in the apps is not known to the server, and in-app sponsorships are counted at the price of their tier.',
+    'Revenue per month is what customers paid on the website, Google Play and the App Store, after refunds. Profit is what is left after fees and the shares of developers. The Revenue tab has the details.',
+    'Plugin sales and best selling plugins only have orders that are stored here. On Google Play they count with what Google paid out, after its fee, once the earnings of their month are calculated. In-app sponsorships are counted at the price of their tier.',
   ];
   watchLive({
     topic: 'dashboard',
@@ -79,12 +75,12 @@ export default function Dashboard({ signal }) {
       newUsers: { title: 'New users', value: users.month.count, trend: users.month, icon: 'person', tab: 'users', note: compared },
       revenue: {
         title: 'Revenue this month',
-        value: REVENUE.reduce((total, { key }) => total + month[key], 0),
+        value: month.revenue,
         currency: true,
         usdRate,
         icon: 'attach_money',
-        tab: 'plugins',
-        note: 'Plugins, Pro and sponsors',
+        tab: 'revenue',
+        note: `${formatRupees(month.profit)} profit`,
       },
       downloads: {
         title: 'Plugin downloads',
@@ -183,9 +179,9 @@ export default function Dashboard({ signal }) {
         wide: true,
         chart: {
           title: 'Revenue per month',
-          text: 'Income from plugins, Pro and sponsorships',
-          tab: 'plugins',
-          config: () => monthlyAmountsConfig(revenue.monthly, REVENUE),
+          text: 'Plugins, Pro and sponsors, from the stores and the website',
+          tab: 'revenue',
+          config: () => monthlyAmountsConfig(revenue.monthly, revenueSeries(revenue.monthly)),
         },
       },
       ...cardItems.slice(6),
@@ -238,7 +234,7 @@ export default function Dashboard({ signal }) {
         id: 'orders',
         chart: {
           title: 'Orders by provider',
-          text: 'How payments ended on Google Play and Razorpay',
+          text: 'How payments ended, last 30 days',
           tab: 'plugins',
           config: () => providerStatusChartConfig(analytics.providerStatus),
         },

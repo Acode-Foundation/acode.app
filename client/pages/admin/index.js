@@ -33,6 +33,7 @@ import Plugins from './plugins';
 import ProLinks from './proLinks';
 import ProStats from './proStats';
 import pullToRefresh from './pullToRefresh';
+import Revenue from './revenue';
 import AppSettings from './settings';
 import Sponsors from './sponsors';
 import Sync from './sync';
@@ -78,6 +79,11 @@ export default async function Admin({ queries = {} }) {
       content: () => <Traffic signal={signal} />,
     },
     {
+      ...ADMIN_TABS.revenue,
+      description: 'What Acode earns, and what is left as profit',
+      content: () => <Revenue signal={signal} />,
+    },
+    {
       ...ADMIN_TABS.payments,
       description: 'Developer payouts and their status',
       content: () => <Payments signal={signal} />,
@@ -89,7 +95,7 @@ export default async function Admin({ queries = {} }) {
     },
     {
       ...ADMIN_TABS.subscriptions,
-      description: 'From opening the Pro page to buying',
+      description: 'Accounts with Pro, and how people get to buying it',
       content: () => <ProStats signal={signal} />,
     },
     {
@@ -186,10 +192,10 @@ export default async function Admin({ queries = {} }) {
 }
 
 /** The title and refresh button of a tab, for the title bar. */
-function createHeading({ id, label }, { refreshButton }) {
+function createHeading({ id, label, heading = label }, { refreshButton }) {
   const title = (
     <div className='admin-tab-heading'>
-      <h2 id={`admin-${id}-title`}>{label}</h2>
+      <h2 id={`admin-${id}-title`}>{heading}</h2>
     </div>
   );
   return { title, refreshButton };
@@ -277,16 +283,39 @@ function PluginUpdates({ onCount, signal }) {
 }
 
 function EmailUsers() {
-  const recipientCount = Reactive(0);
-  const sendBtn = <Button variant='primary' label='Send Email' onclick={onSend} />;
+  const recipients = Reactive('Counting the recipients');
+  /** Null while it isn't known, so that nobody confirms the number of another group. */
+  let count = null;
+  let sending = false;
+  const sendBtn = <Button variant='primary' label='Send Email' onclick={onSend} disabled={true} />;
   let filter = 'all';
   let subject = '';
   let message = '';
 
+  const retry = <Button label='Try again' small={true} hidden={true} onclick={() => fetchCount(filter)} />;
+  const updateButton = () => {
+    sendBtn.disabled = sending || count === null;
+  };
+
   const fetchCount = async (selectedFilter) => {
-    const res = await fetch(`/api/admin/email-recipients-count?filter=${selectedFilter}`);
-    const json = await res.json();
-    recipientCount.value = json.count;
+    count = null;
+    retry.hidden = true;
+    recipients.value = 'Counting the recipients';
+    updateButton();
+    try {
+      const res = await fetch(`/api/admin/email-recipients-count?filter=${selectedFilter}`);
+      const json = await res.json();
+      if (selectedFilter !== filter) return;
+      if (!res.ok || !Number.isInteger(json.count)) throw new Error(json.error || `Server error (${res.status})`);
+      count = json.count;
+      recipients.value = `${count.toLocaleString()} ${count === 1 ? 'person' : 'people'} will receive this email`;
+    } catch (error) {
+      if (selectedFilter !== filter) return;
+      console.error('Failed to count the recipients', error);
+      recipients.value = 'Could not count the recipients.';
+      retry.hidden = false;
+    }
+    updateButton();
   };
 
   fetchCount(filter);
@@ -301,9 +330,10 @@ function EmailUsers() {
       alert('ERROR', 'Subject and message are required');
       return;
     }
-    const confirmation = await confirm('Confirm', `Send email to ${recipientCount.value} recipient(s)?`);
+    const confirmation = await confirm('Confirm', `Send this email to ${count.toLocaleString()} ${count === 1 ? 'person' : 'people'}?`);
     if (!confirmation) return;
-    sendBtn.disabled = true;
+    sending = true;
+    updateButton();
     sendBtn.textContent = 'Sending...';
     try {
       const res = await fetch('/api/admin/send-email', {
@@ -315,12 +345,13 @@ function EmailUsers() {
       if (json.error) {
         alert('ERROR', json.error);
       } else {
-        alert('Success', `Email sent to ${json.sent} user(s)`);
+        alert(json.failed ? 'Not sent to everyone' : 'Success', `Sent: ${json.sent}.${json.failed ? ` Failed: ${json.failed}.` : ''}`);
       }
     } catch {
       alert('ERROR', 'Failed to send emails');
     } finally {
-      sendBtn.disabled = false;
+      sending = false;
+      updateButton();
       sendBtn.textContent = 'Send Email';
     }
   }
@@ -335,12 +366,13 @@ function EmailUsers() {
             { value: 'all', label: 'All Users' },
             { value: 'with_plugins', label: 'Users with Plugins' },
             { value: 'with_paid_plugins', label: 'Users with Paid Plugins' },
-            { value: 'with_payment', label: 'Users who Received Payment' },
+            { value: 'with_payment', label: 'Developers who were paid' },
           ]}
           value='all'
           onchange={onFilterChange}
         />
-        <small>{recipientCount} recipient(s) will receive this email</small>
+        <small>{recipients}</small>
+        {retry}
       </div>
       <Input
         label='Subject'
@@ -357,6 +389,7 @@ function EmailUsers() {
           message = e.target.value;
         }}
       />
+      <p className='panel-note'>Lines are kept as you type them. A message with HTML tags is sent as HTML.</p>
       {sendBtn}
     </Panel>
   );
@@ -439,6 +472,8 @@ function Payments({ signal }) {
       }
 
       const { payments, pages, total } = data;
+      // The last row of the last page is gone.
+      if (pages > 0 && page > pages) return fetchPayments(pages, keepRows, message);
 
       currentPage.value = pages > 0 ? page : 0;
       totalPages.value = pages;
@@ -447,11 +482,11 @@ function Payments({ signal }) {
 
       const start = total === 0 ? 0 : (page - 1) * limit + 1;
       const end = Math.min(page * limit, total);
-      pagination.summary.textContent = `Showing ${start}–${end} of ${total} payments`;
+      pagination.summary.textContent = `Showing ${start}–${end} of ${total} payouts`;
 
       if (!total) {
         pagination.show(() => {
-          tblBody.el.innerHTML = '<tr><td colspan="6" class="empty-cell">No payments found</td></tr>';
+          tblBody.el.innerHTML = '<tr><td colspan="6" class="empty-cell">No payouts found</td></tr>';
         });
         return true;
       }
@@ -473,7 +508,7 @@ function Payments({ signal }) {
     } catch (err) {
       if (err?.name === 'AbortError') return false;
       if (hasRows && !outdated) {
-        console.error('Failed to load payments', err);
+        console.error('Failed to load payouts', err);
         pagination.fail(message);
         return false;
       }
@@ -483,7 +518,7 @@ function Payments({ signal }) {
       pagination.summary.textContent = '';
       pagination.show(() => {
         tblBody.el.innerHTML = '<tr><td colspan="6" class="error-cell"></td></tr>';
-        tblBody.el.querySelector('.error-cell').textContent = err.message || 'Failed to load payments';
+        tblBody.el.querySelector('.error-cell').textContent = err.message || 'Failed to load payouts';
       });
       return false;
     }
@@ -520,7 +555,7 @@ function Payments({ signal }) {
       return;
     }
 
-    const row = e.target.closest('tr');
+    const row = e.target.closest('tr.payment-row');
     if (row) {
       showPaymentMethod({
         id: row.dataset.id,
@@ -614,7 +649,7 @@ function Payments({ signal }) {
   const goTo = (page) => {
     if (page < 1 || (totalPages.value > 0 && page > totalPages.value)) return;
     if (totalPages.value < 1) return;
-    fetchPayments(page, true, 'Failed to load payments. Try again.');
+    fetchPayments(page, true, 'Failed to load payouts. Try again.');
   };
 
   const cards = createBoard({ signal, skeleton: BOARDS.payments });
@@ -623,7 +658,7 @@ function Payments({ signal }) {
     section: 'payments',
     boards: [cards, details],
     signal,
-    render: ({ paid, initiated, year, unpaid, developers, monthly }) => {
+    render: ({ paid, initiated, none, year, unpaid, developers, monthly }) => {
       cards.update([
         { id: 'paid', node: <Card title='Paid out' value={paid.amount} currency={true} icon='account_balance' note={`${paid.count} payouts`} /> },
         { id: 'year', node: <Card title='Paid this year' value={year} currency={true} icon='payment' /> },
@@ -638,6 +673,10 @@ function Payments({ signal }) {
           node: (
             <Card title='In progress' value={initiated.amount} currency={true} icon='published_with_changes' note={`${initiated.count} payouts`} />
           ),
+        },
+        {
+          id: 'none',
+          node: <Card title='Not sent' value={none.amount} currency={true} icon='warning' note={`${none.count} payouts`} />,
         },
         { id: 'developers', node: <Card title='Developers paid' value={developers} icon='person' /> },
         {
@@ -699,7 +738,7 @@ function Payments({ signal }) {
     </div>
   );
   const refresh = createRefreshButton({
-    label: 'Refresh payments',
+    label: 'Refresh payouts',
     onRefresh: async () => (await Promise.all([fetchPayments(Math.max(1, currentPage.value), true), loadInsights()])).every(Boolean),
     signal,
   });

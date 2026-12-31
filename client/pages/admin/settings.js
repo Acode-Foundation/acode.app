@@ -96,7 +96,7 @@ export default function AppSettings({ signal }) {
 
   function showInsights({ pro, payouts, system: info }) {
     cards.update([
-      { id: 'pro', node: <Card title='Pro accounts' value={pro.users} icon='star' tab='subscriptions' /> },
+      { id: 'pro', node: <Card title='Pro users' value={pro.users} icon='star' tab='subscriptions' /> },
       {
         id: 'sales',
         node: (
@@ -114,7 +114,7 @@ export default function AppSettings({ signal }) {
         id: 'due',
         node: (
           <Card
-            title='Due at next payout'
+            title='Above the minimum payout'
             value={payouts.due.amount}
             currency={true}
             icon='account_balance'

@@ -35,6 +35,10 @@ export default function Users({ signal }) {
   const limit = 10;
   const ref = Ref();
   let requestController;
+  /** The query of the rows that are shown. */
+  let shownQuery;
+  /** Whether they are from before a change, or for another filter, so that they can't stay after a failed request. */
+  let outdated = false;
   let debounceTimer;
   let name = '';
   let email = '';
@@ -49,7 +53,7 @@ export default function Users({ signal }) {
   );
 
   const oninput = (e) => {
-    const { value } = e.target;
+    const value = e.target.value.trim();
     if (e.target.name === 'name') {
       name = value;
     } else {
@@ -132,7 +136,7 @@ export default function Users({ signal }) {
 
   /** Someone who is normal again no longer belongs in the restricted list. */
   function onStatusChange() {
-    if (filter === 'restricted') goTo(currentPage.value);
+    if (filter === 'restricted') goTo(currentPage.value, { changed: true });
   }
 
   /**
@@ -140,7 +144,7 @@ export default function Users({ signal }) {
    * @param {number} page
    * @returns
    */
-  async function goTo(page) {
+  async function goTo(page, { changed = false } = {}) {
     if (signal.aborted) return false;
     if (debounceTimer !== undefined) {
       clearTimeout(debounceTimer);
@@ -162,6 +166,7 @@ export default function Users({ signal }) {
     if (name) query += `&name=${encodeURIComponent(name)}`;
     if (email) query += `&email=${encodeURIComponent(email)}`;
     if (filter !== 'all') query += `&filter=${filter}`;
+    if (changed || query !== shownQuery) outdated = true;
     pagination.start(page, query);
 
     try {
@@ -171,8 +176,10 @@ export default function Users({ signal }) {
       if (requestSignal.aborted) return false;
       if (!Array.isArray(users)) throw new Error('Invalid user response');
       const pageCount = pages || 0;
-      if (pageCount > 0 && page > pageCount) return goTo(pageCount);
+      if (pageCount > 0 && page > pageCount) return goTo(pageCount, { changed });
       totalPages.value = pageCount;
+      shownQuery = query;
+      outdated = false;
       currentPage.value = pageCount === 0 ? 0 : page;
       if (users.length === 0) {
         pagination.show(() => {
@@ -194,7 +201,9 @@ export default function Users({ signal }) {
           <td>{moment(user.created_at).format('DD-MM-YY')}</td>
           <td>{!['admin', 'deleted'].includes(user.role) && <DeveloperStatusBadge user={user} onChange={onStatusChange} />}</td>
           <td style={{ textAlign: 'center' }}>
-            <IconButton data-action='delete' data-user-id={user.id} icon='delete' className='delete' label={`Delete ${user.name}`} />
+            {!['admin', 'deleted'].includes(user.role) && (
+              <IconButton data-action='delete' data-user-id={user.id} icon='delete' className='delete' label={`Delete ${user.name}`} />
+            )}
           </td>
         </tr>
       ));
@@ -202,7 +211,14 @@ export default function Users({ signal }) {
       return true;
     } catch (error) {
       if (requestSignal.aborted) return false;
-      pagination.fail('Failed to load users. Refresh to try again.');
+      const message = 'Failed to load users. Refresh to try again.';
+      if (outdated) {
+        currentPage.value = page;
+        totalPages.value = 0;
+        pagination.show(() => {
+          ref.innerHTML = `<tr><td colspan="6" class="empty-cell">${message}</td></tr>`;
+        });
+      } else pagination.fail(message);
       console.error('Failed to load users', error);
       return false;
     }

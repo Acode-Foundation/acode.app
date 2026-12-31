@@ -12,7 +12,7 @@ const root = path.resolve(import.meta.dirname, '../..');
 const compiled = new Map();
 const files = ['pages/earnings/index.js', 'pages/user/dashboard.js', 'components/MonthSelect.js', 'components/YearSelect.js', 'lib/formatNumber.js'];
 // What the dashboard is built from, in the order that they need each other.
-const uiFiles = ['index', 'card', 'empty', 'skeleton', 'zoom', 'chartZoom', 'packing', 'masonry', 'charts', 'board'];
+const uiFiles = ['index', 'card', 'empty', 'skeleton', 'zoom', 'chartZoom', 'packing', 'masonry', 'chartReadout', 'charts', 'board'];
 files.push(...uiFiles.map((name) => `components/ui/${name}.js`));
 let dom;
 
@@ -38,7 +38,7 @@ function mount(fetch) {
   const context = dom.getInternalVMContext();
   const charts = [];
   class Chart {
-    static defaults = { font: {} };
+    static defaults = { font: {}, plugins: { tooltip: {} } };
     static getChart() {}
     constructor(_canvas, config) {
       charts.push(config);

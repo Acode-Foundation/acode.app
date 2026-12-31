@@ -84,6 +84,25 @@ it('polls while disconnected, reconnects and stops polling', async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it('says that the numbers are old when they can not be polled either, but only to who is on screen', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const onError = vi.fn();
+  let visible = true;
+  watchLive({ topic: 'traffic', param: () => 'live', isActive: () => visible, onData: vi.fn(), onError, signal: lifecycle.signal });
+  fetch.mockImplementation(async () => ({ ok: false, status: 502 }));
+  await vi.advanceTimersByTimeAsync(1000);
+  sockets[0].drop();
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(onError).toHaveBeenCalled();
+  onError.mockClear();
+  fetch.mockImplementation(async () => {
+    visible = false;
+    throw new TypeError('Failed to fetch');
+  });
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(onError).not.toHaveBeenCalled();
+});
+
 it('closes the socket when the admin panel is left', async () => {
   await vi.advanceTimersByTimeAsync(1000);
   sockets[0].open();

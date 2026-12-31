@@ -227,6 +227,35 @@ it('names requests of settings sync also when they are refused or fail', async (
   expect(names).toEqual(['GET /api/settings-sync (refused)', 'GET /api/settings-sync', 'GET /api/settings-sync/history/:revision']);
 });
 
+it('names routes of the API whose handler failed like the ones that worked', async () => {
+  const app = express();
+  const names = [];
+  app.use((req, res, next) => {
+    res.once('close', () => names.push(routeLabel(req)));
+    next();
+  });
+  const fail = () => {
+    throw new Error('Broken');
+  };
+  const router = express.Router();
+  router.get('/plugins', fail);
+  const plugin = express.Router();
+  plugin.get('/', fail);
+  plugin.get('/:id/history', fail);
+  router.use('/plugin', plugin);
+  app.use('/api', router);
+  app.get('/broken', fail);
+  app.use((_error, _req, res, _next) => res.status(500).send({ error: 'Broken' }));
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  for (const path of ['/api/plugins?x=/api/plugins', '/api/plugin/', '/api/Plugin/secret-id/history', '/broken']) {
+    await (await fetch(`http://127.0.0.1:${server.address().port}${path}`)).text();
+  }
+  await vi.waitFor(() => expect(names).toHaveLength(4));
+  await new Promise((resolve) => server.close(resolve));
+  expect(names).toEqual(['GET /api/plugins', 'GET /api/plugin', 'GET /api/plugin/:id/history', 'GET /broken']);
+});
+
 it('adds up the workers of a cluster, whichever one answers', () => {
   const workers = [traffic, create('two', { cpu: 60, processMemory: 100, loopDelay: 30 })];
   workers[0].record({ ...entry, location: { country: 'IN', region: 'MH' } });

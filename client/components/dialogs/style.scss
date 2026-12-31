@@ -157,16 +157,30 @@
         padding: 0;
         margin: 10px 0;
 
-        li {
+        button {
+          @include focus(-2px);
+
           display: flex;
           align-items: center;
-          height: 40px;
-          padding: 0 10px;
-          cursor: pointer;
-          text-transform: uppercase;
+          justify-content: flex-start;
+          width: 100%;
+          max-width: none;
+          height: auto;
+          min-height: 44px;
+          margin: 0;
+          padding: 8px 10px;
+          border: 0;
+          border-radius: var(--ui-radius-button);
+          background: none;
+          box-shadow: none;
+          color: var(--page-text);
+          font-weight: 500;
+          text-align: left;
+          white-space: normal;
+          overflow-wrap: anywhere;
 
           &:hover {
-            background-color: rgba(0, 0, 0, 0.1);
+            background: rgb(var(--ink) / 0.08);
           }
 
           .icon {

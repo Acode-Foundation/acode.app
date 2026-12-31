@@ -218,8 +218,10 @@ export function ReviewActions({ scan, onReviewed }) {
       alert('Done', data.warning ? `${data.message} ${data.warning}` : data.message, null, true);
       onReviewed?.();
     } catch (error) {
-      alert('ERROR', error.message);
+      alert('ERROR', error.message, null, true);
       $approve.disabled = $reject.disabled = false;
+      // It was refused, so what is shown is probably outdated. Without a connection nothing better can be loaded.
+      if (!(error instanceof TypeError)) onReviewed?.();
     }
   }
 }

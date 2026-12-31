@@ -4,6 +4,7 @@ import createRefreshButton from 'components/refreshButton';
 import { Button, Facts, Legend, Notice, Panel, PanelHeading, Toolbar } from 'components/ui';
 import createBoard from 'components/ui/board';
 import Card from 'components/ui/card';
+import { POINT_CLIP } from 'components/ui/charts';
 import Segments from 'components/ui/segments';
 import { BOARDS } from 'components/ui/skeleton';
 import { drawCrosshair } from 'lib/dashboardCharts';
@@ -129,6 +130,9 @@ export default function Traffic({ signal }) {
     // Closed tabs stay in memory, so only the one on screen is updated.
     isActive: () => !controls.paused && root.isConnected,
     onData: show,
+    onError: () => {
+      if (report) message.hidden = false;
+    },
     signal,
   });
   signal.addEventListener(
@@ -151,12 +155,12 @@ export default function Traffic({ signal }) {
       const res = await fetch(`/api/admin/live?topic=traffic&param=${requested}`, { signal: requestSignal });
       if (!res.ok) throw new Error(`Server error (${res.status})`);
       const data = await res.json();
-      if (requestSignal.aborted || signal.aborted) return false;
+      if (requestSignal.aborted || signal.aborted) return null;
       show(data);
       failures.load(range, true);
       return true;
     } catch (error) {
-      if (requestSignal.aborted || signal.aborted) return false;
+      if (requestSignal.aborted || signal.aborted) return null;
       console.error('Failed to load traffic', error);
       if (report) message.hidden = false;
       else board.showError('Failed to load traffic. Refresh to try again.');
@@ -523,6 +527,7 @@ function chartConfig({ series, format, max }, { points, range }) {
         pointHoverRadius: 4,
         pointHitRadius: 12,
         pointBackgroundColor: color,
+        clip: POINT_CLIP,
       })),
     },
     options: {

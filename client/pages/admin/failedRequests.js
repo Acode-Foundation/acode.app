@@ -76,6 +76,10 @@ export default function FailedRequests({ signal }) {
   function render() {
     const { failures, more } = data;
     text.textContent = PERIODS[range];
+    for (const node of list.querySelectorAll('[data-last-at]')) {
+      const time = ago(Number(node.dataset.lastAt));
+      if (node.textContent !== time) node.textContent = time;
+    }
     // Replacing the list would close a text selection, so it is only done when something changed.
     const next = JSON.stringify([data, showAll, range, kind]);
     if (next === shown) return;
@@ -115,7 +119,7 @@ export default function FailedRequests({ signal }) {
             </span>
             <span className='failure-count'>
               <strong>{`${count.toLocaleString()}×`}</strong>
-              <span>{ago(lastAt)}</span>
+              <span data-last-at={String(lastAt)}>{ago(lastAt)}</span>
             </span>
           </span>
         }

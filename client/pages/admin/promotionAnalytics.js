@@ -1,6 +1,6 @@
 import Chart from 'chart.js/auto';
 import { Button, Disclosure, Notice, Panel } from 'components/ui';
-import { drawChart } from 'components/ui/charts';
+import { drawChart, POINT_CLIP } from 'components/ui/charts';
 import { themeColor } from 'lib/theme';
 import { drawCrosshair } from '../../lib/dashboardCharts';
 
@@ -282,6 +282,7 @@ export function chartConfig(daily, metrics) {
           borderWidth: 2,
           pointRadius: isLonePoint ? 4 : 0,
           pointHoverRadius: 5,
+          clip: POINT_CLIP,
         };
       }),
     },
@@ -299,7 +300,7 @@ export function chartConfig(daily, metrics) {
       },
     },
     plugins: [{ id: 'crosshair', afterDatasetsDraw: (chart) => drawCrosshair(chart) }],
-    zoom: { size: daily.length },
+    zoom: { size: daily.length, sum: (count) => count.toLocaleString() },
   };
 }
 

@@ -210,12 +210,13 @@ function getVerificationCandidates({ db = require('./db'), includeVerified = fal
       .prepare(
         // Admin rescans re-check a package already counted, and the same zip can be
         // uploaded again, so each package counts once.
-        `SELECT p.user_id,
+        // It counts for who uploaded it, also after the plugin got another owner.
+        `SELECT COALESCE(s.user_id, p.user_id) AS user_id,
            COUNT(DISTINCT CASE WHEN s.recommendation = 'block' THEN COALESCE(s.zip_sha256, s.id) END) AS blocked,
            COUNT(DISTINCT CASE WHEN s.status = 'rejected' THEN COALESCE(s.zip_sha256, s.id) END) AS rejected
          FROM plugin_scan s JOIN plugin p ON p.id = s.plugin_id
          WHERE s.kind != 'rescan' AND s.created_at >= datetime(?, '-${SCAN_LOOKBACK_DAYS} days')
-         GROUP BY p.user_id`,
+         GROUP BY COALESCE(s.user_id, p.user_id)`,
       )
       .all(now),
   );

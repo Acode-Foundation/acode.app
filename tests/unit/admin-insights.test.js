@@ -9,20 +9,25 @@ let insights;
 beforeEach(() => {
   db = new Database(':memory:');
   db.exec(`
-    CREATE TABLE user (id INTEGER PRIMARY KEY, name TEXT, verified INTEGER, acode_pro INTEGER, primary_auth TEXT, created_at TEXT);
+    CREATE TABLE user (id INTEGER PRIMARY KEY, name TEXT, verified INTEGER, acode_pro INTEGER, primary_auth TEXT, role TEXT DEFAULT 'user',
+      pro_purchase_token TEXT, pro_purchased_at TEXT, created_at TEXT);
+    CREATE TABLE pro_link_request (user_id INTEGER, store TEXT, status TEXT);
     CREATE TABLE login (user_id INTEGER, created_at TEXT);
     CREATE TABLE plugin (id TEXT, name TEXT, user_id INTEGER, price INTEGER, downloads INTEGER, status INTEGER, featured INTEGER DEFAULT 0,
       supported_editor TEXT, package_updated_at TEXT, created_at TEXT);
-    CREATE TABLE download (plugin_id TEXT, created_at TEXT);
+    CREATE TABLE download (plugin_id TEXT, package_name TEXT, created_at TEXT);
     CREATE TABLE comment (id INTEGER PRIMARY KEY, plugin_id TEXT, user_id INTEGER, comment TEXT, vote INTEGER, created_at TEXT);
     CREATE TABLE sponsor (id INTEGER PRIMARY KEY, name TEXT, email TEXT, tier TEXT, amount INTEGER, status INTEGER, package_name TEXT,
-      public INTEGER DEFAULT 1, created_at TEXT, expires_at TEXT);
+      public INTEGER DEFAULT 1, order_id TEXT, created_at TEXT, expires_at TEXT);
     CREATE TABLE purchase_order (id INTEGER PRIMARY KEY, plugin_id TEXT, amount REAL, currency TEXT, provider TEXT, order_id TEXT, state INTEGER, created_at TEXT);
-    CREATE TABLE razorpay_order (id INTEGER PRIMARY KEY, razorpay_order_id TEXT, product_type TEXT, amount_inr REAL, status TEXT, created_at TEXT);
+    CREATE TABLE razorpay_order (id INTEGER PRIMARY KEY, user_id INTEGER, razorpay_payment_id TEXT, razorpay_order_id TEXT, product_type TEXT, amount_inr REAL, currency TEXT DEFAULT 'INR', status TEXT, created_at TEXT);
     CREATE TABLE payment (user_id INTEGER, amount REAL, status INTEGER, created_at TEXT);
-    CREATE TABLE user_earnings (user_id INTEGER, amount REAL, payment_id INTEGER);
+    CREATE TABLE user_earnings (user_id INTEGER, year INTEGER, month INTEGER, amount REAL, payment_id INTEGER);
     CREATE TABLE payment_method (user_id INTEGER, paypal_email TEXT, is_default INTEGER, is_deleted INTEGER);
+    CREATE TABLE app_config (key TEXT, value TEXT);
+    CREATE TABLE active_run (name TEXT, detail TEXT, seen_at INTEGER);
   `);
+  require('../../server/migrations/025_add_store_sales').up(db);
   insights = createInsights(db, { tiers, now: () => NOW });
 });
 
@@ -51,6 +56,33 @@ describe('users', () => {
     expect(growth.counts).toHaveLength(1059);
     expect(growth.counts.slice(-6)).toEqual([1, 1, 0, 0, 0, 1]);
     expect(growth.counts.reduce((total, count) => total + count, 0)).toBe(5);
+  });
+
+  it('leaves deleted accounts out of the ways to sign in and of the latest users', () => {
+    insert('user', [
+      { name: 'Ann', primary_auth: 'google', created_at: '2026-12-20 00:00:00' },
+      { name: 'Deleted', primary_auth: 'email', role: 'deleted', created_at: '2026-12-21 00:00:00' },
+    ]);
+    expect(insights.users().signIn).toEqual([{ name: 'Google', count: 1 }]);
+    expect(insights.dashboard().recent.users.map(({ name }) => name)).toEqual(['Ann']);
+  });
+
+  it('counts Pro users by how they got it', () => {
+    insert('user', [
+      { id: 1, acode_pro: 1, pro_purchase_token: 'pay_1' },
+      { id: 2, acode_pro: 1 },
+      { id: 3, acode_pro: 1 },
+      { id: 4, acode_pro: 0 },
+      { id: 6, acode_pro: 1, pro_purchased_at: '2025-01-01 00:00:00' },
+      { id: 5, acode_pro: 1, role: 'deleted' },
+    ]);
+    insert('pro_link_request', [
+      { user_id: 2, store: 'google_play', status: 'approved' },
+      { user_id: 2, store: 'google_play', status: 'approved' },
+      { user_id: 3, store: 'app_store', status: 'approved' },
+      { user_id: 1, store: 'app_store', status: 'rejected' },
+    ]);
+    expect(insights.proUsers()).toEqual({ total: 4, website: 2, google: 1, apple: 1 });
   });
 
   it('gives zeros without users', () => {
@@ -101,6 +133,15 @@ describe('sponsors', () => {
     const { monthly } = insights.sponsors();
     expect(monthly).toHaveLength(26);
     expect(monthly[0]).toEqual({ month: '2024-11', sponsors: 1000 });
+  });
+
+  it('leaves out free purchases of testers, and does not take sponsors without an email for one person', () => {
+    insert('sponsor', [
+      { ...paid, email: '', tier: 'gold' },
+      { ...paid, email: null, tier: 'gold' },
+      { ...paid, email: 'a@example.com', tier: 'gold', order_id: 'appstore:Sandbox:1' },
+    ]);
+    expect(insights.sponsors()).toMatchObject({ total: 2, people: 2, returning: 0, revenue: 2000 });
   });
 
   it('never sends an email address', () => {

@@ -83,7 +83,8 @@ export default function Card({
 
 /** Without anything to compare with, a percentage means nothing. */
 export function describeTrend({ count, previous }) {
-  if (!previous) return null;
+  // Neither does one of a loss.
+  if (!(previous > 0)) return null;
   const percent = Math.round(((count - previous) / previous) * 100);
   if (!percent) return { direction: 'same', text: 'No change' };
   return percent > 0 ? { direction: 'up', text: `▲ ${percent.toLocaleString()}%` } : { direction: 'down', text: `▼ ${-percent}%` };
