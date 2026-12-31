@@ -168,19 +168,23 @@ function createPurchaseLookupLimiter(limit, refusedLimit, windowMinutes, keyOf =
   return async (req, res) => {
     const key = await keyOf(req);
     keys.set(req, key);
-    let allowed = false;
-    await all(req, res, (error) => {
-      if (error) throw error;
-      allowed = true;
-    });
-    if (!allowed) return null;
-
+    // First, so that what is blocked for refused lookups doesn't use up the other limit, which would go on after this one ended.
     const place = await enter(key);
     if (!place.done) {
       tooManyRequests(res, place.retryAfter);
       return null;
     }
-    return place.done;
+
+    let allowed = false;
+    try {
+      await all(req, res, (error) => {
+        if (error) throw error;
+        allowed = true;
+      });
+    } finally {
+      if (!allowed) place.done(false);
+    }
+    return allowed ? place.done : null;
   };
 }
 

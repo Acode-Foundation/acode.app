@@ -273,6 +273,23 @@ describe('purchase lookups at Google Play', () => {
     }
   });
 
+  it('does not let tries of a blocked address use up the limit of all lookups', async () => {
+    await refuse(10);
+    for (let i = 0; i < 70; i++) expect((await lookup()).finish).toBeNull();
+    vi.advanceTimersByTime(quarter);
+    for (let i = 0; i < 50; i++) (await lookup()).finish(false);
+    expect((await lookup()).finish).toBeTypeOf('function');
+  });
+
+  it('gives the place back when the limit of all lookups refuses', async () => {
+    for (let i = 0; i < 60; i++) (await lookup()).finish(false);
+    // More than the 10 places: none of them may be kept.
+    for (let i = 0; i < 15; i++) expect((await lookup()).finish).toBeNull();
+    vi.advanceTimersByTime(quarter);
+    const sent = await Promise.all(Array.from({ length: 10 }, () => lookup()));
+    for (const { finish } of sent) expect(finish).toBeTypeOf('function');
+  });
+
   it('lets lookups that waited for others go on if those were valid purchases', async () => {
     const sent = Array.from({ length: 12 }, () => lookup());
     for (const { finish } of await Promise.all(sent.slice(0, 10))) finish(false);

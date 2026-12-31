@@ -192,8 +192,8 @@ function loadSaveGooglePurchase() {
   return module.exports;
 }
 
-async function request(routePath, { params = {}, query = {}, headers = {}, body = {} } = {}) {
-  const req = { params, query, headers, body, ip: '127.0.0.1' };
+async function request(routePath, { params = {}, query = {}, headers = {}, body = {}, left = false } = {}) {
+  const req = { params, query, headers, body, ip: '127.0.0.1', socket: { destroyed: left } };
   const res = { statusCode: 200, send: vi.fn(), sendFile: vi.fn(), vary: vi.fn(), set: vi.fn() };
   res.status = vi.fn((code) => {
     res.statusCode = code;
@@ -1398,6 +1398,32 @@ describe('limit of purchase lookups at Google Play', () => {
     expect(res.statusCode).toBe(status);
     expect(purchaseLookupLimiter).not.toHaveBeenCalled();
     expect(googlePurchase).not.toHaveBeenCalled();
+  });
+});
+
+describe('lookups for an app that left while it waited for a place', () => {
+  const app = { token: 'token', package: 'com.foxdebug.acode' };
+
+  it('does not ask Google for a download, and gives the place back', async () => {
+    const res = await request('/download/:id', { params: { id: paidPlugin.id }, query: app, left: true });
+    expect(googlePurchase).not.toHaveBeenCalled();
+    expect(finishLookup).toHaveBeenCalledExactlyOnceWith(false);
+    expect(res.sendFile).not.toHaveBeenCalled();
+  });
+
+  it('does not ask Google about the saved order of an account', async () => {
+    helpers.getLoggedInUser.mockResolvedValue({ id: 3, authType: 'app' });
+    order.get.mockResolvedValue([{ id: 10, token: 'valid', provider: 'google_play', package: app.package }]);
+    const res = await request('/download/:id', { params: { id: paidPlugin.id }, left: true });
+    expect(googlePurchase).not.toHaveBeenCalled();
+    expect(finishLookup).toHaveBeenCalledExactlyOnceWith(false);
+    expect(res.sendFile).not.toHaveBeenCalled();
+  });
+
+  it('still saves an order, because the app does not wait for the answer', async () => {
+    await request('/order', { body: { id: paidPlugin.id, ...app }, left: true });
+    expect(googlePurchase).toHaveBeenCalledOnce();
+    expect(order.insert).toHaveBeenCalledOnce();
   });
 });
 

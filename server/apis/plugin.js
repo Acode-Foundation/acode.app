@@ -215,6 +215,11 @@ router.get('/download/:id', async (req, res) => {
           // Each of these asks Google Play too. Razorpay has no quota that others need.
           const finishLookup = userOrder.provider === Order.PROVIDER_GOOGLE_PLAY ? await accountPurchaseLookupLimiter(req, res) : () => {};
           if (!finishLookup) return;
+          // Nobody waits for the file if the app left while this waited for a place.
+          if (req.socket.destroyed) {
+            finishLookup(false);
+            return;
+          }
           let purchaseValid = false;
           try {
             purchaseValid = await verifyPurchase(userOrder, row);
@@ -264,6 +269,11 @@ router.get('/download/:id', async (req, res) => {
       // Only here, so that downloads of free plugins and what is refused without asking Google don't count.
       const finishLookup = await purchaseLookupLimiter(req, res);
       if (!finishLookup) return;
+      // Nobody waits for the file if the app left while this waited for a place. An order is still saved, see below.
+      if (req.socket.destroyed) {
+        finishLookup(false);
+        return;
+      }
       let refused = false;
       try {
         const purchase = await androidpublisher.purchases.products.get(
@@ -730,7 +740,8 @@ router.post('/order', async (req, res) => {
       return;
     }
 
-    // Only here, so that what is answered without asking Google doesn't count.
+    // Only here, so that what is answered without asking Google doesn't count. It goes on if the app has left, because the
+    // app doesn't wait for the answer and the purchase must be saved.
     const finishLookup = await purchaseLookupLimiter(req, res);
     if (!finishLookup) return;
     let refused = false;
