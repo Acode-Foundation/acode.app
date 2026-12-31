@@ -107,6 +107,23 @@ it('passes on the reason when Litestream can’t restore, or is not installed', 
   }
 });
 
+it('removes what a check that was stopped left behind, but not the folder of one that is running', async () => {
+  const old = path.join(dir, 'acode-backup-stopped');
+  const running = path.join(dir, 'acode-backup-running');
+  const other = path.join(dir, 'something-else');
+  for (const folder of [old, running, other]) {
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, 'restored.sqlite3'), 'x');
+  }
+  const twoHoursAgo = Date.now() / 1000 - 2 * 60 * 60;
+  for (const folder of [old, other]) fs.utimesSync(folder, twoHoursAgo, twoHoursAgo);
+
+  await check(current);
+  expect(fs.existsSync(old)).toBe(false);
+  expect(fs.existsSync(running)).toBe(true);
+  expect(fs.existsSync(other)).toBe(true);
+});
+
 it('asks Litestream for the database by its path, into a file that does not exist yet', async () => {
   const fake = path.join(dir, 'fake-litestream');
   const calls = path.join(dir, 'calls.txt');

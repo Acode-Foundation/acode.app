@@ -10,6 +10,10 @@ const MARKER = 'backup-check';
 /** Litestream sends changes within seconds, so a copy that is a minute behind is not slow, it is broken. */
 const SYNC_WAIT_MS = 60_000;
 const RESTORE_MS = 10 * 60_000;
+/** Every check restores into a folder with this name and removes it, unless its process is ended first, such as by a deploy. */
+const FOLDER = 'acode-backup-';
+/** No check takes this long, so a folder of this age was left behind. */
+const LEFT_BEHIND_MS = 60 * 60_000;
 
 /**
  * Proves that the database can be restored from the copy that Litestream keeps in the bucket (docs/backups.md), and that
@@ -25,12 +29,13 @@ const RESTORE_MS = 10 * 60_000;
  */
 function createBackupCheck({ db, file, restore = litestreamRestore, wait = SYNC_WAIT_MS, tmpdir = os.tmpdir() }) {
   return async function check() {
+    await removeLeftBehind(tmpdir);
     const marker = `${new Date().toISOString()} ${crypto.randomUUID()}`;
     db.prepare('INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(MARKER, marker);
     const version = db.prepare('SELECT MAX(version) FROM schema_version').pluck().get();
     await new Promise((resolve) => setTimeout(resolve, wait));
 
-    const folder = await fs.promises.mkdtemp(path.join(tmpdir, 'acode-backup-'));
+    const folder = await fs.promises.mkdtemp(path.join(tmpdir, FOLDER));
     const copy = path.join(folder, 'restored.sqlite3');
     const startedAt = Date.now();
     try {
@@ -42,6 +47,20 @@ function createBackupCheck({ db, file, restore = litestreamRestore, wait = SYNC_
       await fs.promises.rm(folder, { recursive: true, force: true });
     }
   };
+}
+
+/** A restored database is as large as the real one, so a folder that a stopped check left must not stay for good. */
+async function removeLeftBehind(tmpdir, now = Date.now()) {
+  const names = await fs.promises.readdir(tmpdir).catch(() => []);
+  for (const name of names) {
+    if (!name.startsWith(FOLDER)) continue;
+    const folder = path.join(tmpdir, name);
+    const made = await fs.promises.stat(folder).then(
+      (stats) => stats.mtimeMs,
+      () => now,
+    );
+    if (now - made > LEFT_BEHIND_MS) await fs.promises.rm(folder, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 /** @returns {string | null} what is wrong with the restored file */
@@ -71,10 +90,13 @@ function litestreamRestore(file, target) {
   return new Promise((resolve, reject) => {
     execFile(bin, ['restore', '-o', target, file], { timeout: RESTORE_MS, maxBuffer: 1024 * 1024 }, (error, _stdout, stderr) => {
       if (!error) return resolve();
-      const reason = error.code === 'ENOENT' ? `${bin} is not installed` : stderr.trim().split('\n').pop() || error.message;
+      let reason = stderr.trim().split('\n').pop() || error.message;
+      if (error.code === 'ENOENT') reason = `${bin} is not installed`;
+      // Node ended it, and the output says nothing about that.
+      else if (error.killed) reason = `it took longer than ${RESTORE_MS / 60_000} minutes`;
       reject(new Error(`Litestream could not restore the database: ${reason}`));
     });
   });
 }
 
-module.exports = { createBackupCheck, verify, MARKER };
+module.exports = { createBackupCheck, verify, removeLeftBehind, MARKER };

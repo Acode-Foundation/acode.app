@@ -15,7 +15,8 @@ dbs:
     replica:
       type: s3
       bucket: NAME_OF_THE_BUCKET
-      # Give a restored database a new path (db-2), so that its history does not mix with the one before.
+      # Give a restored database a new path (db-2), so that its history does not mix with the one before, and move
+      # `data/.db.sqlite3-litestream` away first. See "Restoring the database" in docs/backups.md.
       path: db
       endpoint: REGION.digitaloceanspaces.com
       region: REGION

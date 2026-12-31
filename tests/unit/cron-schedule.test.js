@@ -279,6 +279,32 @@ describe('jobs', () => {
     expect(runMissed.mock.calls).toEqual([schedule.mock.calls[3]]);
   });
 
+  it('checks the backup only where it is asked to, and again after a check that was interrupted', () => {
+    const jobs = (env) => {
+      const schedule = vi.fn();
+      const runMissed = vi.fn();
+      const job = async () => {};
+      const stubs = Object.fromEntries(
+        ['updateOrders', 'updateEarnings', 'cleanDb', 'updateSponsors', 'updateRazorpayOrders', 'updateStoreSales', 'backupCheck'].map((name) => [
+          `crons/${name}.js`,
+          job,
+        ]),
+      );
+      vi.stubEnv('BACKUP_CHECK', env);
+      const { db, load } = loadWithDb(file, { ...stubs, 'crons/schedule.js': { runMissed, schedule } });
+      open.push(db);
+      load('crons/index.js');
+      const named = (calls) => calls.filter(([name]) => name === 'backup-check').map(([name, time]) => [name, time]);
+      return { planned: named(schedule.mock.calls), repeated: named(runMissed.mock.calls) };
+    };
+    try {
+      expect(jobs('')).toEqual({ planned: [], repeated: [] });
+      expect(jobs('true')).toEqual({ planned: [['backup-check', '40 4 * * *']], repeated: [['backup-check', '40 4 * * *']] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('loads store sales in one process at a time, and the next planned run waits instead of counting as finished', async () => {
     const NEXT = new Date(SLOT.getTime() + 3 * 3600 * 1000);
     const loads = [];
