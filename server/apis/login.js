@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const { comparePassword, isOutdated } = require('../password');
+const { BusyError, comparePassword, isOutdated } = require('../password');
 const login = require('../entities/login');
 const user = require('../entities/user');
 const { getLoggedInUser, getToken } = require('../lib/helpers');
@@ -50,6 +50,7 @@ route.post('/', loginLimiter, rejectSignedIn, async (req, res) => {
 
     res.send({ message: 'Logged in', token });
   } catch (error) {
+    if (error instanceof BusyError) throw error;
     log.error('Sign-in failed', { error });
     res.status(500).send({ error: 'Unable to sign in. Please try again.' });
   }
@@ -81,12 +82,17 @@ async function signIn(email, password) {
   // Twice, because another sign-in can save an old password in the new way between the check and the login.
   for (let attempt = 0; attempt < 2; attempt++) {
     const [account] = await user.get([user.ID, user.PASSWORD], [user.EMAIL, email]);
-    if (!account || !(await comparePassword(password, account.password))) return null;
+    // Also without an account, because it takes a while.
+    const isRight = await comparePassword(password, account?.password);
+    if (!account || !isRight) return null;
 
     const token = login.addWebLogin(account.id, account.password);
     if (!token) continue;
     if (isOutdated(account.password)) {
-      await user.renewPasswordHash(account.id, password, account.password).catch((error) => log.error('Password not saved again', { error }));
+      await user.renewPasswordHash(account.id, password, account.password).catch((error) => {
+        // The next sign-in tries again.
+        if (!(error instanceof BusyError)) log.error('Password not saved again', { error });
+      });
     }
     return token;
   }

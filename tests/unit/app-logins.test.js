@@ -21,6 +21,7 @@ let Login;
 let User;
 let AppAuthCode;
 let issueEmailCode;
+let passwords;
 
 beforeEach(async () => {
   db = new Database(':memory:');
@@ -39,6 +40,7 @@ beforeEach(async () => {
   app.use('/api/user', routes.user);
   app.use('/api/login', routes.login);
   app.use('/api/password', routes.password);
+  app.use(routes.errorHandler);
   server = await new Promise((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
   });
@@ -296,6 +298,35 @@ it('lets right passwords in after failed ones, and forgets those after 15 minute
   expect(await signInStatus(PASSWORD)).toBe(200);
 });
 
+it('refuses at once while too many passwords are waiting, which costs nobody a try or a code', async () => {
+  const web = await signInOnWebsite();
+  const saved = savedPassword(7);
+  const codes = { one: await issueEmailCode('one@example.com', 'reset'), new: await issueEmailCode('new@example.com', 'signup') };
+  const reset = () => request('PUT', '/password/reset', { body: { email: 'one@example.com', otp: codes.one, password: 'third-password' } });
+  const signUp = () => request('POST', '/user', { body: { name: 'New', email: 'new@example.com', password: PASSWORD, otp: codes.new } });
+  const signIn = (email, password) => request('POST', '/login', { body: { email, password } });
+  const change = () => request('PUT', '/password', { token: web, body: { oldPassword: PASSWORD, password: 'second-password' } });
+
+  const finish = fillQueue();
+  // Also without an account and with an old hash, because all of them need a hash.
+  const emails = Array.from({ length: 12 }, (_, index) => ['one@example.com', 'two@example.com', 'nobody@example.com'][index % 3]);
+  const refused = await Promise.all([...emails.map((email) => signIn(email, 'wrong-password')), reset(), signUp(), change()]);
+  const oldHash = await signIn('two@example.com', PASSWORD);
+  expect(passwords.isBusy()).toBe(true);
+  expect(refused.map((response) => response.status)).toEqual(Array(15).fill(503));
+  expect(refused[0].headers.get('Retry-After')).toBe('5');
+  expect(await refused[0].json()).toEqual({ error: 'The server is busy. Please try again in a moment.' });
+  // Its check is quick, and it is saved in the new way another time.
+  expect(oldHash.status).toBe(200);
+  expect([savedPassword(7), savedPassword(8)]).toEqual([saved, OLD_HASH]);
+
+  await finish;
+  expect((await signIn('one@example.com', 'wrong-password')).status).toBe(400);
+  expect((await signUp()).status).toBe(200);
+  expect((await change()).status).toBe(200);
+  expect((await reset()).status).toBe(200);
+}, 30_000);
+
 it('does not count sign-ins whose browser left, and keeps no place for them', async () => {
   await signInStatus(PASSWORD);
   const leave = () => {
@@ -373,6 +404,12 @@ it('finds the logins of an account by an index', () => {
   expect(plan[0].detail).toContain('idx_login_user');
 });
 
+/** Two slow hashes keep both places for a while, and quick ones fill the queue behind them. */
+function fillQueue() {
+  const check = (cost) => passwords.comparePassword('any-password', `scrypt$${cost}$c2FsdA$${'A'.repeat(43)}`);
+  return Promise.all([...Array.from({ length: 2 }, () => check('16384$8$150')), ...Array.from({ length: 50 }, () => check('1024$8$1'))]);
+}
+
 function savedPassword(userId) {
   return db.prepare('SELECT password FROM user WHERE id = ?').pluck().get(userId);
 }
@@ -425,7 +462,10 @@ function loadServer() {
     User = require('../../server/entities/user');
     AppAuthCode = require('../../server/entities/appAuthCode');
     ({ issueEmailCode } = require('../../server/lib/emailCode'));
+    // The copy that the routes use, because its queue is in memory.
+    passwords = require('../../server/password');
     return {
+      errorHandler: require('../../server/lib/errorHandler'),
       user: require('../../server/apis/user'),
       login: require('../../server/apis/login'),
       password: require('../../server/apis/password'),

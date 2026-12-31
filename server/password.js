@@ -5,6 +5,8 @@ const scryptNow = promisify(crypto.scrypt);
 
 /** Hashes at the same time, because they share four threads with all file reads, images and DNS lookups. */
 const MAX_HASHING = 2;
+/** The last one waits a few seconds. More are refused, so that a flood of sign-ins doesn't keep everyone waiting. */
+const MAX_WAITING = 50;
 const waiting = [];
 let hashing = 0;
 
@@ -15,8 +17,21 @@ const FORMAT = `scrypt$${COST.N}$${COST.r}$${COST.p}$`;
 /** Saved for accounts without a password. No password matches it. */
 const NO_PASSWORD = 'none';
 
+/** Too many passwords are waiting to be hashed. `errorHandler` answers it with 503. */
+class BusyError extends Error {
+  constructor() {
+    super('The server is busy. Please try again in a moment.');
+  }
+}
+
+/** @returns {boolean} whether the next hash would be refused, to ask before something that can't be repeated */
+function isBusy() {
+  return waiting.length >= MAX_WAITING;
+}
+
 /** Like `crypto.scrypt`, but the others wait while enough are running. */
 async function scrypt(...args) {
+  if (isBusy()) throw new BusyError();
   if (hashing >= MAX_HASHING) await new Promise((resolve) => waiting.push(resolve));
   else hashing++;
   try {
@@ -48,19 +63,22 @@ function toSaved(salt, hash) {
 }
 
 /**
+ * A wrong password takes as long as a hash, whatever is saved. Otherwise the time would tell which emails have an account.
  * @param {string} password
- * @param {string} saved
+ * @param {string} [saved] nothing if there is no account
  * @returns {Promise<boolean>}
  */
-async function comparePassword(password, saved) {
-  if (typeof password !== 'string' || typeof saved !== 'string') return false;
-  if (isOldHash(saved)) return crypto.timingSafeEqual(oldHash(password), Buffer.from(saved, 'hex'));
+async function comparePassword(password, saved = NO_PASSWORD) {
+  if (typeof password !== 'string') return false;
+  if (isOldHash(saved) && crypto.timingSafeEqual(oldHash(password), Buffer.from(saved, 'hex'))) return true;
 
-  const [method, N, r, p, salt, hash] = saved.split('$');
-  if (method !== 'scrypt' || !hash) return false;
+  const [method, N, r, p, salt, hash = ''] = String(saved).split('$');
   const expected = Buffer.from(hash, 'base64url');
   // A damaged hash can be empty, which would match every password.
-  if (expected.length !== KEY_LENGTH) return false;
+  if (method !== 'scrypt' || expected.length !== KEY_LENGTH) {
+    await hashPassword(password);
+    return false;
+  }
   const actual = await scrypt(password, Buffer.from(salt, 'base64url'), expected.length, { N: Number(N), r: Number(r), p: Number(p) });
   return crypto.timingSafeEqual(actual, expected);
 }
@@ -87,7 +105,9 @@ function isValidPassword(password) {
 }
 
 module.exports = {
+  BusyError,
   NO_PASSWORD,
+  isBusy,
   hashPassword,
   hashPasswordSync,
   comparePassword,

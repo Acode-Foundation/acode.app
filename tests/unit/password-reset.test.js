@@ -31,6 +31,8 @@ beforeEach(async () => {
         '../lib/rateLimits': { emailCodeCheckLimiter: (_req, _res, next) => next(), passwordChangeLimiter: (_req, _res, next) => next() },
         '../lib/log': () => ({ error() {} }),
         '../password': {
+          BusyError: class extends Error {},
+          isBusy: () => false,
           comparePassword: async () => false,
           isValidPassword: (p) => typeof p === 'string' && p.length >= 8,
         },

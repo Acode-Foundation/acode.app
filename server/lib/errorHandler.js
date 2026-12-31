@@ -1,4 +1,5 @@
 const { STATUS_CODES } = require('node:http');
+const { BusyError } = require('../password');
 const log = require('./log')('server');
 
 function errorHandler(err, req, res, next) {
@@ -10,6 +11,10 @@ function errorHandler(err, req, res, next) {
   if (isRequestError(err)) {
     // Not logged, and without its message: errors of the body parser contain the body, such as a password.
     res.status(err.status).send({ error: STATUS_CODES[err.status] || 'Bad Request' });
+    return;
+  }
+  if (err instanceof BusyError) {
+    res.status(503).set('Retry-After', '5').send({ error: err.message });
     return;
   }
   // The path without the query, which can contain anything.

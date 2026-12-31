@@ -4,7 +4,7 @@ const { consumeEmailCode } = require('../lib/emailCode');
 const { getToken, getWebLoggedInUser } = require('../lib/helpers');
 const { emailCodeCheckLimiter, passwordChangeLimiter } = require('../lib/rateLimits');
 const log = require('../lib/log')('auth');
-const { comparePassword, isValidPassword } = require('../password');
+const { BusyError, comparePassword, isBusy, isValidPassword } = require('../password');
 
 const router = Router();
 
@@ -23,6 +23,8 @@ router.put('/reset', emailCodeCheckLimiter, async (req, res) => {
     }
 
     const [user] = typeof email === 'string' ? await User.get([User.ID], [User.EMAIL, email]) : [];
+    // Before the code is used up, because the change needs a hash.
+    if (isBusy()) throw new BusyError();
     if (!user || !consumeEmailCode(email, 'reset', otp)) {
       res.status(400).send({ error: 'Invalid or expired OTP' });
       return;
@@ -35,6 +37,7 @@ router.put('/reset', emailCodeCheckLimiter, async (req, res) => {
 
     res.send({ message: 'Password changed successfully' });
   } catch (error) {
+    if (error instanceof BusyError) throw error;
     log.error('Password not reset', { error });
     res.status(500).send({ error: 'Unable to reset password. Please try again.' });
   }
@@ -72,6 +75,7 @@ router.put('/', passwordChangeLimiter, async (req, res) => {
 
     res.send({ message: 'Password changed successfully' });
   } catch (error) {
+    if (error instanceof BusyError) throw error;
     log.error('Password not changed', { error });
     res.status(500).send({ error: 'Unable to change password. Please try again.' });
   }

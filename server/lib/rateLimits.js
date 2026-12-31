@@ -101,8 +101,8 @@ function failureLimiter(limit, windowMinutes) {
     client.running++;
     res.once('close', () => {
       client.running--;
-      // Who left before the answer learned nothing from it.
-      if (res.writableFinished && res.statusCode >= 400) {
+      // Who left before the answer learned nothing from it, and neither did who got an error of the server.
+      if (res.writableFinished && res.statusCode >= 400 && res.statusCode < 500) {
         if (!client.failures) client.resetAt = Date.now() + windowMs;
         client.failures++;
       }
