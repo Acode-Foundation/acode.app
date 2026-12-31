@@ -221,6 +221,13 @@ describe('emails about reviews', () => {
   const escaped = '&lt;a href=&quot;https://evil.example&quot;&gt;Tom &amp; &#39;Co&#39;&lt;/a&gt;';
 
   async function post(routePath, body, existing) {
+    const { comment, res, sendEmail } = await request(routePath, body, existing);
+    expect(res.status).not.toHaveBeenCalled();
+    expect(sendEmail).toHaveBeenCalledOnce();
+    return { comment, answer: res.send.mock.calls[0][0], message: sendEmail.mock.calls[0][3] };
+  }
+
+  async function request(routePath, body, existing) {
     const loggedInUser = { id: 7, name: markup, authType: 'app' };
     const comment = {
       ID: 'id',
@@ -258,9 +265,7 @@ describe('emails about reviews', () => {
     const res = { send: vi.fn(), status: vi.fn(() => res) };
     const { route } = module.exports.stack.find((layer) => layer.route?.path === routePath && layer.route.methods.post);
     await route.stack.at(-1).handle({ params: { commentId: '3' }, body }, res);
-    expect(res.status).not.toHaveBeenCalled();
-    expect(sendEmail).toHaveBeenCalledOnce();
-    return { comment, answer: res.send.mock.calls[0][0], message: sendEmail.mock.calls[0][3] };
+    return { comment, res, sendEmail };
   }
 
   it('escapes the name and the comment of a new review', async () => {
@@ -291,18 +296,22 @@ describe('emails about reviews', () => {
     expect(answer).toEqual({ message: 'Comment updated', id: 3, comment: markup, vote: 1 });
   });
 
-  // Only the first two are text. A list with one item is stored as that item.
   it.each([
     [markup, escaped],
     ['Thanks', 'Thanks'],
-    [[markup], escaped],
-    [undefined, 'undefined'],
-    [null, 'null'],
-    [5, '5'],
   ])('escapes the reply %j', async (reply, text) => {
     const { comment, answer, message } = await post('/:commentId/reply', { reply }, { id: 3, user_id: 8 });
     expect(message).toBe(`<p>${text}</p>`);
     expect(comment.update).toHaveBeenCalledExactlyOnceWith(['author_reply', reply], ['id', '3']);
     expect(answer).toEqual({ message: 'Reply updated successfully' });
+  });
+
+  // A request without a body has no reply. It would be left out of the update, and "undefined" would be emailed.
+  it.each([[undefined], [null], [5], [[markup]], [{ text: markup }]])('refuses the reply %j, which is not text', async (reply) => {
+    const { comment, res, sendEmail } = await request('/:commentId/reply', reply === undefined ? {} : { reply }, { id: 3, user_id: 8 });
+    expect(res.status).toHaveBeenCalledExactlyOnceWith(400);
+    expect(res.send).toHaveBeenCalledExactlyOnceWith({ error: 'Reply must be text' });
+    expect(comment.update).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });
