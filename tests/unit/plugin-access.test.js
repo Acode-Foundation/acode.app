@@ -31,12 +31,14 @@ let apiKeyEntity;
 let checkGooglePurchaseAccounting;
 let finishLookup;
 let purchaseLookupLimiter;
+let accountPurchaseLookupLimiter;
 
 beforeEach(() => {
   checkGooglePurchaseAccounting = vi.fn().mockResolvedValue();
   apiKeyAuth = null;
   finishLookup = vi.fn();
   purchaseLookupLimiter = vi.fn(async () => finishLookup);
+  accountPurchaseLookupLimiter = vi.fn(async () => finishLookup);
   sendEmail = vi.fn().mockResolvedValue();
   apiKeyEntity = { addPlugin: vi.fn().mockReturnValue(true) };
   plugin = {
@@ -157,6 +159,7 @@ beforeEach(() => {
       pluginScanReadLimiter: (_req, _res, next) => next(),
       pluginTransferLimiter: (_req, _res, next) => next(),
       purchaseLookupLimiter: (...args) => purchaseLookupLimiter(...args),
+      accountPurchaseLookupLimiter: (...args) => accountPurchaseLookupLimiter(...args),
     },
   };
   const module = { exports: {} };
@@ -1395,5 +1398,53 @@ describe('limit of purchase lookups at Google Play', () => {
     expect(res.statusCode).toBe(status);
     expect(purchaseLookupLimiter).not.toHaveBeenCalled();
     expect(googlePurchase).not.toHaveBeenCalled();
+  });
+});
+
+describe('limit of lookups of the saved orders of an account', () => {
+  const saved = (provider) => [{ id: 10, token: 'valid', provider, package: 'com.foxdebug.acode' }];
+  beforeEach(() => helpers.getLoggedInUser.mockResolvedValue({ id: 3, authType: 'app' }));
+
+  it('counts the lookup of a Google Play order by account, with a timeout', async () => {
+    order.get.mockResolvedValue(saved('google_play'));
+    expect((await downloadPlugin()).sendFile).toHaveBeenCalledOnce();
+    expect(accountPurchaseLookupLimiter).toHaveBeenCalledOnce();
+    expect(purchaseLookupLimiter).not.toHaveBeenCalled();
+    expect(googlePurchase).toHaveBeenCalledExactlyOnceWith(expect.anything(), { timeout: 15000, retryConfig: { noResponseRetries: 0 } });
+    expect(finishLookup).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('counts an order that Google no longer calls active as refused', async () => {
+    order.get.mockResolvedValue(saved('google_play'));
+    googlePurchase.mockResolvedValue({ data: { purchaseState: 1 } });
+    expect((await downloadPlugin()).statusCode).toBe(403);
+    expect(finishLookup).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('does not count an error of Google as refused, and allows the download', async () => {
+    order.get.mockResolvedValue(saved('google_play'));
+    googlePurchase.mockRejectedValue(new Error('timeout'));
+    expect((await downloadPlugin()).sendFile).toHaveBeenCalledOnce();
+    expect(finishLookup).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('neither asks Google nor sends the file over the limit', async () => {
+    order.get.mockResolvedValue(saved('google_play'));
+    accountPurchaseLookupLimiter.mockImplementation(async (_req, res) => {
+      res.status(429).send({ error: 'Too many requests, please try again later.' });
+      return null;
+    });
+    const res = await downloadPlugin();
+    expect(res.statusCode).toBe(429);
+    expect(res.send).toHaveBeenCalledOnce();
+    expect(res.sendFile).not.toHaveBeenCalled();
+    expect(googlePurchase).not.toHaveBeenCalled();
+    expect(order.update).not.toHaveBeenCalled();
+  });
+
+  it('does not count an order of Razorpay', async () => {
+    order.get.mockResolvedValue(saved('razorpay'));
+    expect((await downloadPlugin()).sendFile).toHaveBeenCalledOnce();
+    expect(accountPurchaseLookupLimiter).not.toHaveBeenCalled();
   });
 });

@@ -280,6 +280,27 @@ describe('purchase lookups at Google Play', () => {
   });
 });
 
+it('counts the lookups of saved orders by account, not by address', async () => {
+  const { accountPurchaseLookupLimiter } = module.exports;
+  const lookup = async (ip) => {
+    const res = { setHeader: vi.fn(), append: vi.fn(), set: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+    return { finish: await accountPurchaseLookupLimiter({ ip, method: 'GET', headers: {}, path: '/' }, res), res };
+  };
+  getLoginSession.mockResolvedValue({ user_id: 71 });
+  try {
+    for (let i = 0; i < 10; i++) (await lookup(`198.51.100.${210 + i}`)).finish(true);
+    const { finish, res } = await lookup('198.51.100.230');
+    expect(finish).toBeNull();
+    expect(res.status).toHaveBeenCalledExactlyOnceWith(429);
+    // One look at the session per lookup.
+    expect(getLoginSession).toHaveBeenCalledTimes(11);
+    getLoginSession.mockResolvedValue({ user_id: 72 });
+    expect((await lookup('198.51.100.230')).finish).toBeTypeOf('function');
+  } finally {
+    getLoginSession.mockResolvedValue(null);
+  }
+});
+
 describe('failed sign-ins', () => {
   const [, limiter] = module.exports.loginLimiter;
   const signIn = async (statusCode, ip) => {

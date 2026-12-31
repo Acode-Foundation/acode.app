@@ -27,7 +27,14 @@ const { convertPrice } = require('../lib/exchangeRates');
 const { purchaseErrorReason, isRefusedByGooglePlay } = require('../lib/googlePurchase');
 const saveGooglePurchase = require('../lib/saveGooglePurchase');
 const { isModeKeywordSafe, validateModeRegex } = require('../lib/modeRegex');
-const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter, pluginTransferLimiter, purchaseLookupLimiter } = require('../lib/rateLimits');
+const {
+  pluginUploadLimiter,
+  pluginAdminLimiter,
+  pluginScanReadLimiter,
+  pluginTransferLimiter,
+  purchaseLookupLimiter,
+  accountPurchaseLookupLimiter,
+} = require('../lib/rateLimits');
 const { LICENSES, normalizeLicense } = require('../lib/pluginLicense');
 const { pluginSearchWhere, pluginSearchRank, isPluginStatusFilter } = require('../lib/pluginSearch');
 const db = require('../lib/db');
@@ -205,7 +212,16 @@ router.get('/download/:id', async (req, res) => {
         );
         // Someone can have bought it twice, such as on the website and in the app. One that is left is enough.
         for (const userOrder of userOrders) {
-          const purchaseValid = await verifyPurchase(userOrder, row);
+          // Each of these asks Google Play too. Razorpay has no quota that others need.
+          const finishLookup = userOrder.provider === Order.PROVIDER_GOOGLE_PLAY ? await accountPurchaseLookupLimiter(req, res) : () => {};
+          if (!finishLookup) return;
+          let purchaseValid = false;
+          try {
+            purchaseValid = await verifyPurchase(userOrder, row);
+          } finally {
+            // Refused only if Google says that it is no longer active: after an error the download is allowed.
+            finishLookup(!purchaseValid);
+          }
           if (purchaseValid) {
             res.sendFile(path.resolve(__dirname, '../../data/plugins', `${id}.zip`));
             await recordDownload(id, device, clientIp, packageName || 'web');
@@ -3010,11 +3026,14 @@ async function verifyPurchase(order, plugin) {
     }
 
     if (order.provider === Order.PROVIDER_GOOGLE_PLAY) {
-      const purchase = await androidpublisher.purchases.products.get({
-        packageName: order.package,
-        productId: plugin.sku,
-        token: order.token,
-      });
+      const purchase = await androidpublisher.purchases.products.get(
+        {
+          packageName: order.package,
+          productId: plugin.sku,
+          token: order.token,
+        },
+        PURCHASE_LOOKUP_OPTIONS,
+      );
       return Number(purchase.data.purchaseState) === 0;
     }
 

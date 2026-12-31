@@ -157,12 +157,17 @@ function failureLimiter(limit, windowMinutes) {
  * @param {number} limit lookups per window
  * @param {number} refusedLimit refused lookups per window
  * @param {number} windowMinutes
+ * @param {(req: object) => string | Promise<string>} [keyOf] by address without it
  */
-function createPurchaseLookupLimiter(limit, refusedLimit, windowMinutes) {
-  const all = limiter(limit, windowMinutes, { keyGenerator: (req) => ipKeyGenerator(req.ip) });
+function createPurchaseLookupLimiter(limit, refusedLimit, windowMinutes, keyOf = (req) => ipKeyGenerator(req.ip)) {
+  // The key is found once per lookup, because it can need the session.
+  const keys = new WeakMap();
+  const all = limiter(limit, windowMinutes, { keyGenerator: (req) => keys.get(req) });
   const enter = failureCounter(refusedLimit, windowMinutes);
 
   return async (req, res) => {
+    const key = await keyOf(req);
+    keys.set(req, key);
     let allowed = false;
     await all(req, res, (error) => {
       if (error) throw error;
@@ -170,7 +175,7 @@ function createPurchaseLookupLimiter(limit, refusedLimit, windowMinutes) {
     });
     if (!allowed) return null;
 
-    const place = await enter(ipKeyGenerator(req.ip));
+    const place = await enter(key);
     if (!place.done) {
       tooManyRequests(res, place.retryAfter);
       return null;
@@ -282,6 +287,10 @@ module.exports = {
   // 10 refused tokens are far more than a person has, and 60 lookups are enough for the buyers behind one address of a
   // carrier, since few plugins are paid. So one address can use 5,760 lookups a day in each worker, a small part of the quota.
   purchaseLookupLimiter: createPurchaseLookupLimiter(60, 10, 15),
+  // The same for the saved Google Play orders of an account, which are looked up at every download of a paid plugin. By
+  // account, so that a buyer who downloads in a loop uses up neither the quota nor the lookups of others at the address.
+  // An order is refused once, because it is cancelled then.
+  accountPurchaseLookupLimiter: createPurchaseLookupLimiter(60, 10, 15, sessionKey),
   // Only the stores send these, from few addresses. They send again later what was refused.
   storeNotificationLimiter: limiter(600, 1, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),
