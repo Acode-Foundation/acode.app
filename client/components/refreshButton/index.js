@@ -1,5 +1,9 @@
 import './style.scss';
 
+/**
+ * @param {object} options
+ * @param {() => Promise<boolean | null>} options.onRefresh Whether it worked, or `null` if another request took its place
+ */
 export default function createRefreshButton({ label, onRefresh, signal, canRefresh = () => true }) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -47,9 +51,9 @@ export default function createRefreshButton({ label, onRefresh, signal, canRefre
     clearTimeout(resetTimer);
     setState('loading');
     const started = Date.now();
-    let success = false;
+    let result = false;
     try {
-      success = (await onRefresh()) === true;
+      result = await onRefresh();
     } catch (error) {
       if (error?.name !== 'AbortError') console.error('Failed to refresh', error);
     }
@@ -58,8 +62,9 @@ export default function createRefreshButton({ label, onRefresh, signal, canRefre
     pending = false;
     if (signal?.aborted) return;
     if (feedback) nextRefreshAt = Date.now() + 5000;
-    const result = success ? 'success' : 'error';
-    setState(feedback ? result : 'idle');
+    let state = 'idle';
+    if (feedback && result !== null) state = result === true ? 'success' : 'error';
+    setState(state);
     if (feedback) {
       resetTimer = setTimeout(() => setState('idle'), 1400);
       cooldownTimer = setTimeout(updateDisabled, 5000);

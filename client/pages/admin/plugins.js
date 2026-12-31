@@ -41,7 +41,7 @@ export default function Plugins({ signal }) {
   const loadInsights = listInsights({ section: 'plugins', boards: [cards, details], render: renderInsights, signal });
 
   const onSearchInput = (e) => {
-    searchQuery = e.target.value;
+    searchQuery = e.target.value.trim();
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => fetchPlugins(1), 400);
   };

@@ -16,7 +16,7 @@ async function getDashboardStats() {
   const [users, plugins, activeSponsors, expiredSponsors, [{ total: pluginDownloads }], { total: pluginSales }, [{ total: amountPaid }]] =
     await Promise.all([
       User.count(),
-      plugin.count(),
+      plugin.count([plugin.STATUS, plugin.STATUS_DELETED, '<>']),
       Sponsor.count(getSponsorWhereClause(Sponsor, 'active', sponsorCutoff)),
       Sponsor.count(getSponsorWhereClause(Sponsor, 'expired', sponsorCutoff)),
       plugin.get(['SUM(downloads) as total'], []),

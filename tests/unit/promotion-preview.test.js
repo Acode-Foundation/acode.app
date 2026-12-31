@@ -11,11 +11,13 @@ vi.mock('chart.js/auto', () => {
   const instances = new Map();
   return {
     default: class {
+      static defaults = { font: {}, plugins: { tooltip: {} } };
       constructor(canvas, config) {
         this.canvas = canvas;
         this.config = config;
         this.data = config.data;
         this.setDatasetVisibility = vi.fn();
+        this.isDatasetVisible = () => true;
         this.update = vi.fn();
         instances.set(canvas, this);
       }

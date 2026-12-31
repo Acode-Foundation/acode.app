@@ -17,8 +17,10 @@ const AUTHORITY = { extname: 'basicConstraints', cA: true, critical: true };
 /**
  * Signs like the App Store, with a certificate chain of its own and a server that says whether a certificate was revoked.
  * `ocsp.answer` is what that server says: good, revoked, tryLater, html or error.
+ * @param {object} [options]
+ * @param {string} [options.leafUntil] When the certificate that signs expires, as YYMMDDhhmmssZ
  */
-module.exports = async function createAppStoreSigner() {
+module.exports = async function createAppStoreSigner({ leafUntil } = {}) {
   const ocsp = { answer: 'good' };
   const issuers = new Map();
   const server = http.createServer(async (req, res) => {
@@ -34,7 +36,7 @@ module.exports = async function createAppStoreSigner() {
   const keys = { root: createKeys('P-384'), intermediate: createKeys('P-384'), leaf: createKeys('P-256'), ocsp: createKeys('P-256') };
   const root = certificate(1, 'root', 'root', keys, [AUTHORITY]);
   const intermediate = certificate(2, 'intermediate', 'root', keys, [AUTHORITY, access, INTERMEDIATE_MARK]);
-  const leaf = certificate(3, 'leaf', 'intermediate', keys, [access, LEAF_MARK]);
+  const leaf = certificate(3, 'leaf', 'intermediate', keys, [access, LEAF_MARK], leafUntil);
   for (const [name, pem] of Object.entries({ root, intermediate })) {
     const signer = certificate(4, 'ocsp', name, keys, [{ extname: 'extKeyUsage', array: ['ocspSigning'] }]);
     issuers.set(new asn1.ocsp.CertID().getParamByCerts(pem, pem, 'sha256').isskey, { signer, key: keys.ocsp.privateKey });
@@ -61,7 +63,7 @@ function createKeys(namedCurve) {
   });
 }
 
-function certificate(serial, subject, issuer, keys, ext) {
+function certificate(serial, subject, issuer, keys, ext, notafter = '490101000000Z') {
   return new asn1.x509.Certificate({
     version: 3,
     serial: { int: serial },
@@ -69,7 +71,7 @@ function certificate(serial, subject, issuer, keys, ext) {
     issuer: { str: NAMES[issuer] },
     subject: { str: NAMES[subject] },
     notbefore: '250101000000Z',
-    notafter: '490101000000Z',
+    notafter,
     sbjpubkey: keys[subject].publicKey,
     ext,
     cakey: keys[issuer].privateKey,

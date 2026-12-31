@@ -30,8 +30,8 @@ function toFiniteNumber(value) {
 
 export function formatCompactNumber(value, { currency = false } = {}) {
   const number = toFiniteNumber(value);
-  const formatted = compactNumber.format(number);
-  return currency ? `₹${formatted}` : formatted;
+  const formatted = compactNumber.format(Math.abs(number));
+  return `${number < 0 && formatted !== '0' ? '-' : ''}${currency ? '₹' : ''}${formatted}`;
 }
 
 export function formatExactNumber(value, { currency = false } = {}) {
@@ -54,7 +54,9 @@ export function convertInrToUsd(value, rate) {
 }
 
 export function formatCompactUsd(value) {
-  return `$${compactNumber.format(toFiniteNumber(value))}`;
+  const number = toFiniteNumber(value);
+  const formatted = compactNumber.format(Math.abs(number));
+  return `${number < 0 && formatted !== '0' ? '-' : ''}$${formatted}`;
 }
 
 export function formatExactUsd(value) {

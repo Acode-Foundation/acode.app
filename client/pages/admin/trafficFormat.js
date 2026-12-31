@@ -27,5 +27,8 @@ export function formatDuration(ms) {
 }
 
 export function formatRate(rate) {
-  return (Number(rate) || 0).toLocaleString(undefined, { maximumFractionDigits: rate < 10 ? 1 : 0 });
+  const number = Number(rate) || 0;
+  // A few errors in an hour are far below one per minute, but not zero.
+  const digits = number > 0 && number < 1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: number < 10 ? 1 : 0 };
+  return number.toLocaleString(undefined, digits);
 }

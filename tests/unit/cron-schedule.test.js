@@ -186,6 +186,7 @@ describe('jobs', () => {
       ['daily', '0 1 * * *'],
       ['monthly-earnings', '0 0 16 * *'],
       ['interrupted-earnings', '7-59/15 * * * *'],
+      ['store-sales', '20 */3 * * *'],
       ['razorpay-sync', '*/15 * * * *'],
     ]);
   });

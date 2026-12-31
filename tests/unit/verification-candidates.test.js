@@ -15,7 +15,7 @@ beforeEach(() => {
     CREATE TABLE comment (id INTEGER PRIMARY KEY, plugin_id TEXT, user_id INTEGER, comment TEXT, author_reply TEXT, vote INTEGER DEFAULT 0,
       created_at TEXT DEFAULT '2026-05-10');
     CREATE TABLE plugin_scan (id INTEGER PRIMARY KEY, plugin_id TEXT, kind TEXT DEFAULT 'publish', status TEXT, recommendation TEXT,
-      zip_sha256 TEXT, created_at TEXT);
+      zip_sha256 TEXT, user_id INTEGER, created_at TEXT);
   `);
   const user = db.prepare('INSERT INTO user (id, name, role, verified, github, avatar_url, website, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   user.run(1, 'Established', 'user', 0, 'est', 'a.png', 'https://est.dev', '2025-01-01');

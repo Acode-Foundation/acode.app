@@ -21,14 +21,25 @@ const compile = (file) =>
     plugins: ['html-tag-js/jsx/jsx-to-tag.js', 'html-tag-js/jsx/syntax-parser.js'],
   }).code;
 const sources = Object.fromEntries([
-  ...['card', 'segments', 'masonry', 'charts', 'board'].flatMap((name) => {
+  ...['card', 'segments', 'masonry', 'chartReadout', 'charts', 'board'].flatMap((name) => {
     const code = compile(`components/ui/${name}`);
     return [`components/ui/${name}`, `./${name}`].map((id) => [id, code]);
   }),
-  ...['userGrowth', 'dashboard'].map((name) => [`./${name}`, compile(`pages/admin/${name}`)]),
+  ...['userGrowth', 'revenue', 'dashboard'].map((name) => [`./${name}`, compile(`pages/admin/${name}`)]),
 ]);
 const CHARTS = 5;
-const month = { month: '2026-12', plugins: 60, googlePlay: 40, pro: 200, sponsors: 300, payments: 50 };
+const month = {
+  month: '2026-12',
+  revenue: 600,
+  profit: 450,
+  fees: 60,
+  developers: 90,
+  plugins: 100,
+  pro: 200,
+  sponsors: 300,
+  other: 0,
+  payments: 50,
+};
 const insights = {
   users: {
     today: 1,
@@ -79,9 +90,11 @@ beforeEach(async () => {
       this.config = config;
       this.data = config.data;
       this.update = vi.fn();
+      this.isDatasetVisible = () => true;
       this.destroy = vi.fn(() => charts.delete(canvas));
       charts.set(canvas, this);
     }
+    static defaults = { font: {}, plugins: { tooltip: {} } };
     static getChart(canvas) {
       return charts.get(canvas);
     }
@@ -111,7 +124,7 @@ beforeEach(async () => {
     'components/refreshButton': { default: createRefreshButton },
     'lib/dashboardCharts': { createChartSafely, drawBarValueLabels: vi.fn(), drawCrosshair: vi.fn() },
     'lib/formatNumber': formatNumber,
-    'lib/relativeTime': { since: () => 'now' },
+    'lib/relativeTime': { since: () => 'now', fromNow: () => 'now' },
     'components/ui/empty': empty,
     'components/ui': ui,
     './live': {
@@ -186,6 +199,8 @@ it('opens the section of a card and of a chart', () => {
 
 it('adds up the revenue of all sources and compares with the period before', () => {
   expect(value('revenue')).toBe('₹600');
+  expect(card('revenue').textContent).toContain('₹450 profit');
+  expect(card('revenue').dataset.openTab).toBe('revenue');
   expect(card('newUsers').querySelector('.card-trend').textContent.trim()).toBe('▲ 20%');
   expect(card('downloads').querySelector('.card-trend').textContent.trim()).toBe('▼ 50%');
 });

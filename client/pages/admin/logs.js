@@ -46,6 +46,7 @@ export default function Logs({ signal }) {
   let debounceTimer;
   const areaField = Ref();
   const controls = <LiveControls onResume={load} />;
+  const outdated = <Notice role='alert' hidden={true} text='Could not update. New lines may be missing.' />;
   const message = <Notice role='alert' hidden={true} text='Could not load the log. Refresh to try again.' />;
   const list = <div className='log-list' />;
   const older = <Button label='Load older' hidden={true} onclick={loadOlder} />;
@@ -68,6 +69,7 @@ export default function Logs({ signal }) {
         <Input type='datetime-local' label='Until' onchange={({ target }) => setFilter({ until: target.value }, TYPING)} />
       </div>
       {message}
+      {outdated}
       {list}
       {older}
     </div>
@@ -85,10 +87,14 @@ export default function Logs({ signal }) {
     // Closed tabs stay in memory, so only the one on screen is updated.
     isActive: () => !controls.paused && !filter.until && root.isConnected,
     onData: (data) => {
+      outdated.hidden = true;
       newest = data.newest;
       // Lower if the file was deleted and the ids start again. Then what is shown is gone too.
       if (loaded && newest < seen) load();
       else update();
+    },
+    onError: () => {
+      outdated.hidden = !loaded;
     },
     signal,
   });
@@ -114,6 +120,7 @@ export default function Logs({ signal }) {
   function setFilter(change, delay) {
     Object.assign(filter, change);
     loaded = false;
+    outdated.hidden = true;
     // What was asked with the old filters doesn't fit any more.
     controller?.abort();
     older.disabled = true;
@@ -160,7 +167,7 @@ export default function Logs({ signal }) {
     if (!lines.length) list.replaceChildren(skeletonPanels());
     older.disabled = true;
     const data = await request();
-    if (data === undefined) return false;
+    if (data === undefined) return null;
     older.disabled = false;
     if (!data) {
       if (loaded) render();
@@ -173,6 +180,7 @@ export default function Logs({ signal }) {
       return false;
     }
     loaded = true;
+    outdated.hidden = true;
     limit = MAX_LINES;
     ({ lines, more, newest: seen } = data);
     for (const area of data.areas) {

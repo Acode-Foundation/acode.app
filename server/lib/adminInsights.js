@@ -1,5 +1,6 @@
 const { TIER_ORDER } = require('../../shared/sponsorTiers');
 const { RECENT_DOWNLOAD_DAYS } = require('../../shared/verification');
+const { createRevenue } = require('./revenue');
 const hasText = require('./writtenReview');
 
 /**
@@ -106,7 +107,8 @@ function createInsights(db, { tiers, now = Date.now }) {
 
   function users() {
     const flags = get(`SELECT SUM(COALESCE(verified, 0) = 1) AS verified, SUM(COALESCE(acode_pro, 0) = 1) AS pro FROM user`);
-    const signIn = all(`SELECT COALESCE(primary_auth, 'email') AS method, COUNT(*) AS count FROM user GROUP BY method ORDER BY count DESC`);
+    const signIn = all(`SELECT COALESCE(primary_auth, 'email') AS method, COUNT(*) AS count FROM user
+      WHERE COALESCE(role, 'user') <> 'deleted' GROUP BY method ORDER BY count DESC`);
     return {
       ...userTotals(),
       verified: flags.verified || 0,
@@ -131,7 +133,9 @@ function createInsights(db, { tiers, now = Date.now }) {
   }
 
   function sponsors() {
-    const rows = all('SELECT id, name, email, tier, amount, status, package_name, public, created_at, expires_at FROM sponsor').map((row) => ({
+    const rows = all(`SELECT id, name, email, tier, amount, status, package_name, public, created_at, expires_at FROM sponsor
+       -- Free purchases of testers.
+       WHERE COALESCE(order_id, '') NOT LIKE 'appstore:Sandbox:%'`).map((row) => ({
       ...row,
       ...sponsorAmount(row),
       state: sponsorState(row),
@@ -145,7 +149,11 @@ function createInsights(db, { tiers, now = Date.now }) {
     const summarize = (name, items) => ({ name, count: items.length, amount: sum(items, 'amount') });
     const months = [...new Set(paid.map(({ month }) => month))].map((month) => ({ month, total: sum(group('month', month), 'amount') }));
     const people = new Map();
-    for (const { email } of paid) people.set(email.toLowerCase(), (people.get(email.toLowerCase()) || 0) + 1);
+    for (const { id, email } of paid) {
+      // Sponsors in the app don't have to give one.
+      const key = email?.trim().toLowerCase() || `sponsor:${id}`;
+      people.set(key, (people.get(key) || 0) + 1);
+    }
     const recent = paid.filter(({ day }) => day >= daysAgo(29));
     const before = paid.filter(({ day }) => day < daysAgo(29) && day >= daysAgo(59));
     return {
@@ -284,7 +292,7 @@ function createInsights(db, { tiers, now = Date.now }) {
     return {
       users: all(
         `SELECT id, name, primary_auth AS method, replace(substr(created_at, 1, 19), 'T', ' ') AS createdAt FROM user
-         ORDER BY created_at DESC, id DESC LIMIT 6`,
+         WHERE COALESCE(role, 'user') <> 'deleted' ORDER BY created_at DESC, id DESC LIMIT 6`,
       ).map((row) => ({
         ...row,
         method: SIGN_IN[row.method] || SIGN_IN.email,
@@ -301,11 +309,33 @@ function createInsights(db, { tiers, now = Date.now }) {
     };
   }
 
+  /** From all stores, unlike `revenue`, which only has what is stored with the orders. */
+  const income = createRevenue(db, { sponsorAmount, now });
+
   function dashboard() {
-    return { users: users(), plugins: plugins(), sponsors: sponsors(), payments: payments(), revenue: revenue(), recent: recent() };
+    return {
+      users: users(),
+      plugins: plugins(),
+      sponsors: sponsors(),
+      payments: payments(),
+      revenue: { ...revenue(), monthly: income.monthly() },
+      recent: recent(),
+    };
   }
 
-  return { users, sponsors, plugins, payments, payouts, revenue, dashboard, sponsorAmount, sponsorState };
+  /** Accounts with Pro, by how they got it. Older payments on the website have a date but no token. */
+  function proUsers() {
+    const linked = `EXISTS (SELECT 1 FROM pro_link_request r WHERE r.user_id = u.id AND r.status = 'approved' AND r.store = ?)`;
+    const { total, website, google, apple } = get(
+      `SELECT COUNT(*) AS total, SUM(COALESCE(NULLIF(u.pro_purchase_token, ''), u.pro_purchased_at) IS NOT NULL) AS website, SUM(${linked}) AS google, SUM(${linked}) AS apple
+       FROM user u WHERE u.acode_pro = 1 AND COALESCE(u.role, 'user') <> 'deleted'`,
+      'google_play',
+      'app_store',
+    );
+    return { total, website: website || 0, google: google || 0, apple: apple || 0 };
+  }
+
+  return { overview: income.overview, proUsers, users, sponsors, plugins, payments, payouts, revenue, dashboard, sponsorAmount, sponsorState };
 }
 
 /** SQLite's own timestamps are UTC, but don't say so. */

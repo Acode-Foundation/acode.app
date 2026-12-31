@@ -18,6 +18,7 @@ function load(name, dependencies) {
 }
 const DialogBox = load('dialogBox', { './style.scss': {}, 'lib/glass': { refract: vi.fn() }, 'lib/Router': router });
 const confirm = load('confirm', { './dialogBox': DialogBox });
+const select = load('select', { './dialogBox': DialogBox });
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -30,4 +31,33 @@ it.each(['OK', 'Cancel', 'overlay', 'navigation'])('settles confirmation on %s w
   else if (action === 'overlay') document.querySelector('.dialog-box-overlay').click();
   else [...document.querySelectorAll('button')].find((button) => button.textContent.trim() === action).click();
   expect(await result).toBe(action === 'OK');
+});
+
+it('offers choices as buttons for the keyboard and gives the one that was picked, or null', async () => {
+  const opener = document.createElement('button');
+  document.body.append(opener);
+  opener.focus();
+  const picked = select('Status', ['none', 'paid']);
+  const [first, second] = document.querySelectorAll('.options button');
+  expect([first, second].map(({ textContent }) => textContent.trim())).toEqual(['None', 'Paid']);
+  expect(document.activeElement).toBe(first);
+  second.click();
+  expect(await picked).toBe('paid');
+  expect(document.activeElement).toBe(opener);
+  document.querySelector('.dialog-box-container').remove();
+  const dismissed = select('Status', ['none', 'paid']);
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(await dismissed).toBeNull();
+});
+
+it('leaves the focus alone when another page opens after a choice was made', async () => {
+  const [opener, link] = [document.createElement('button'), document.createElement('button')];
+  document.body.append(opener, link);
+  opener.focus();
+  const picked = select('Status', ['none', 'paid']);
+  document.querySelector('.options button').click();
+  expect(await picked).toBe('none');
+  link.focus();
+  for (const [, listener] of router.on.mock.calls) listener();
+  expect(document.activeElement).toBe(link);
 });

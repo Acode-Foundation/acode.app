@@ -183,7 +183,7 @@
     }
 
     @media (max-width: 700px) {
-      height: 220px;
+      height: 250px;
     }
   }
 
@@ -276,29 +276,129 @@
     }
   }
 
-  // There is no hovering on touch screens, so it shows below the chart until it is known.
+  // There is no hovering on touch screens, so it shows beside the numbers until it is known.
   @media (pointer: coarse) {
-    .chart-container--zoom:has(> .chart-hint:not([hidden])) {
-      margin-bottom: 18px;
-    }
-
     .chart-hint {
-      bottom: -20px;
+      top: 0;
+      right: 0;
+      bottom: auto;
+      left: auto;
       padding: 0;
       border: 0;
       background: none;
       color: var(--page-faint);
+      line-height: 20px;
       opacity: 1;
-      transform: translate(-50%, 0);
+      transform: none;
+    }
+
+    // The button has the same place.
+    .is-zoomed > .chart-hint {
+      display: none;
+    }
+  }
+
+  // The numbers of a chart without a tooltip (chartReadout.js, which leaves this much room for them).
+  .chart-readout {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    display: flex;
+    gap: 10px;
+    overflow: hidden;
+    color: var(--page-muted);
+    font-size: 0.78rem;
+    line-height: 20px;
+    white-space: nowrap;
+    pointer-events: none;
+
+    strong {
+      flex: none;
+      color: var(--page-text);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+  }
+
+  // Beside the numbers is the hint or the button.
+  .chart-container--docked:is(.is-zoomed, :has(> .chart-hint:not([hidden]))) > .chart-readout {
+    right: 96px;
+  }
+
+  .chart-readout-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chart-readout-key::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 5px;
+    border-radius: 3px;
+    background: var(--series-color);
+  }
+
+  .chart-readout-legend {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    gap: 4px 12px;
+    pointer-events: none;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  .chart-readout-series {
+    display: grid;
+    height: 36px;
+    font-size: 0.74rem;
+    line-height: 18px;
+
+    > * {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    > span {
+      color: var(--page-muted);
+    }
+
+    strong {
+      font-size: 0.82rem;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+  }
+
+  // The part that is shown is named in the line of numbers.
+  .chart-container--docked .chart-zoom {
+    top: -4px;
+    padding: 0;
+    border: 0;
+    background: none;
+
+    .chart-range {
+      display: none;
+    }
+
+    button.chart-reset {
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 9px;
     }
   }
 
   .chart-container--small {
     height: 220px;
-
-    @media (max-width: 700px) {
-      height: 200px;
-    }
   }
 
   .chart-container--error {
@@ -405,6 +505,11 @@
   }
 
   // Several panels below each other.
+  // Notices of a tab, between its controls and its board.
+  .toolbar + .panel-list {
+    margin-bottom: 14px;
+  }
+
   .panel-list {
     display: flex;
     flex-direction: column;

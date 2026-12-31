@@ -3,6 +3,7 @@ import { refract } from 'lib/glass';
 import Router from 'lib/Router';
 
 let nextDialogId = 0;
+const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * @typedef {(hide: ()=>void, $box: HTMLElement) => void} DialogBoxCallback
@@ -59,7 +60,11 @@ export default function DialogBox(
     body = (
       <ul className='options'>
         {options.map((option, index) => (
-          <li onclick={() => onselect(index, hide)}>{option}</li>
+          <li>
+            <button type='button' onclick={() => onselect(index, hide)}>
+              {capitalize(option)}
+            </button>
+          </li>
         ))}
       </ul>
     );

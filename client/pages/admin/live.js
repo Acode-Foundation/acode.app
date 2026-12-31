@@ -29,11 +29,12 @@ let startedAt = 0;
  * @param {() => string | undefined} [options.param] Read again on every check, so it may change
  * @param {() => boolean} options.isActive Whether the numbers are on screen
  * @param {(data: object) => void} options.onData
+ * @param {() => void} [options.onError] The numbers could not be updated, so what is shown gets old
  * @param {AbortSignal} options.signal Stops watching
  */
-export default function watchLive({ topic, param = () => undefined, isActive, onData, signal }) {
+export default function watchLive({ topic, param = () => undefined, isActive, onData, onError, signal }) {
   if (signal.aborted) return;
-  const watcher = { topic, param, isActive, onData, polledAt: Date.now(), polling: false };
+  const watcher = { topic, param, isActive, onData, onError, polledAt: Date.now(), polling: false };
   watchers.add(watcher);
   timer ??= setInterval(check, CHECK_INTERVAL);
   signal.addEventListener(
@@ -117,9 +118,11 @@ async function poll(watcher) {
   try {
     const query = new URLSearchParams(param === undefined ? { topic } : { topic, param });
     const res = await fetch(`${PATH}?${query}`);
-    if (res.ok) deliver(watcher, { topic, param, data: await res.json() });
+    if (!res.ok) throw new Error(`Server error (${res.status})`);
+    deliver(watcher, { topic, param, data: await res.json() });
   } catch (error) {
     console.error('Failed to update live numbers', error);
+    if (isWatched(watcher, param)) watcher.onError?.();
   } finally {
     watcher.polling = false;
   }
@@ -127,8 +130,11 @@ async function poll(watcher) {
 
 /** Ignores numbers for a range that is no longer selected, or for a page that was left. */
 function deliver(watcher, { topic, param, data }) {
-  if (!watchers.has(watcher) || watcher.topic !== topic || watcher.param() !== param || !watcher.isActive()) return;
-  watcher.onData(data);
+  if (watcher.topic === topic && isWatched(watcher, param)) watcher.onData(data);
+}
+
+function isWatched(watcher, param) {
+  return watchers.has(watcher) && watcher.param() === param && watcher.isActive();
 }
 
 function stop() {
