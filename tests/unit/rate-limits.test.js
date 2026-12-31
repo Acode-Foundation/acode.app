@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as rateLimit from 'express-rate-limit';
@@ -10,6 +11,7 @@ vm.runInNewContext(fs.readFileSync(new URL('../../server/lib/rateLimits.js', imp
   module,
   process: { env: {} },
   require(name) {
+    if (name === 'node:crypto') return crypto;
     if (name === 'express-rate-limit') return rateLimit;
     if (name === './pluginBadge') return pluginBadge;
     if (name === './helpers') return { getLoginSession };

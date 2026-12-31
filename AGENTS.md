@@ -97,7 +97,7 @@ All routes defined in client/main.js using custom Router from client/lib/Router.
 ## Server API Routes (server/apis/)
 All under /api prefix:
 - /api/user — user CRUD, profile, earnings, payment methods
-- /api/login — auth (login/logout/session). Every sign-in has its own `login` row, also in the app, where the oldest is dropped above 10 per account (`Login.addAppLogin`). A password change ends all others, a reset ends all. A password saved as SHA-256 is saved again with scrypt when its owner signs in; accounts without a password have `NO_PASSWORD`
+- /api/login — auth (login/logout/session). Every sign-in has its own `login` row, also in the app, where the oldest is dropped above 10 per account (`Login.addAppLogin`). A password change ends all others, a reset ends all. A password saved as SHA-256 is saved again with scrypt when its owner signs in; new accounts without a password have `NO_PASSWORD`, and older ones the SHA-256 of random bytes. A worker hashes two passwords at a time, because hashes share their threads with file reads. Only failed sign-ins count towards the lower limit, once they have failed (`failureLimiter`), and password changes are limited per login, so a stolen one can't block the owner's
 - /api/plugin(s) — plugin CRUD, download, search, count, ownership transfer (`POST /api/plugin/:id/transfer` sends a request; `GET /api/plugin/transfer-requests`; `POST /api/plugin/transfer-requests/:requestId/accept|decline|cancel`). `POST` and `PUT /api/plugin` answer with `review: true` when the upload is not live: with `reasons` if the security scan held the update, without if the plugin itself isn't approved. The website and the `publish-plugin` Action read it. An answer or email that calls something live or published must ask `hiddenReason(pluginId, status)` first. An upload with the same version changes only the details, never the zip, and gets a `warning`. What plugin.json leaves out stays as it is on an update, also `price` and `minVersionCode`: only `"price": 0` makes a paid plugin free, and the publish page shows the price that stays
 - /api/password — password reset/change
 - /api/otp — OTP verification
@@ -174,7 +174,7 @@ All entities extend Entity base class (server/entities/entity.js) for generic SQ
 - Store attribution: links to the stores use `playStoreLink(campaign)` / `appStoreLink(campaign)` from `shared/appLinks.js` (Play `referrer` UTM tags; App Store `pt`/`ct`, with `APP_STORE_PROVIDER_TOKEN` taken from App Store Connect's campaign link generator). Campaigns: `home`, each landing page slug, `store_redirect`; Play links written into landing page JSON must match `playStoreLink(<slug>)` (tested). Keep the plain `PLAY_STORE_URL` / `APP_STORE_URL` for structured data.
 
 ## Environment Variables (.env)
-PORT, HOST, NODE_ENV, SALT, admin credentials, email SMTP, Razorpay keys (PG_KEY_ID, PG_KEY_SECRET), GitHub/Google OAuth credentials, earnings percentages, withdrawal minimums.
+PORT, HOST, NODE_ENV, admin credentials, email SMTP, Razorpay keys (PG_KEY_ID, PG_KEY_SECRET), GitHub/Google OAuth credentials, earnings percentages, withdrawal minimums.
 
 ## Available Scripts
 - `npm run dev` — Development (webpack watch + nodemon)

@@ -1,7 +1,12 @@
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 
-const scrypt = promisify(crypto.scrypt);
+const scryptNow = promisify(crypto.scrypt);
+
+/** Hashes at the same time, because they share four threads with all file reads, images and DNS lookups. */
+const MAX_HASHING = 2;
+const waiting = [];
+let hashing = 0;
 
 const COST = { N: 16_384, r: 8, p: 5 };
 const KEY_LENGTH = 32;
@@ -9,6 +14,19 @@ const FORMAT = `scrypt$${COST.N}$${COST.r}$${COST.p}$`;
 
 /** Saved for accounts without a password. No password matches it. */
 const NO_PASSWORD = 'none';
+
+/** Like `crypto.scrypt`, but the others wait while enough are running. */
+async function scrypt(...args) {
+  if (hashing >= MAX_HASHING) await new Promise((resolve) => waiting.push(resolve));
+  else hashing++;
+  try {
+    return await scryptNow(...args);
+  } finally {
+    // The next one takes this place.
+    if (waiting.length) waiting.shift()();
+    else hashing--;
+  }
+}
 
 /**
  * @param {string} password
@@ -41,6 +59,8 @@ async function comparePassword(password, saved) {
   const [method, N, r, p, salt, hash] = saved.split('$');
   if (method !== 'scrypt' || !hash) return false;
   const expected = Buffer.from(hash, 'base64url');
+  // A damaged hash can be empty, which would match every password.
+  if (expected.length !== KEY_LENGTH) return false;
   const actual = await scrypt(password, Buffer.from(salt, 'base64url'), expected.length, { N: Number(N), r: Number(r), p: Number(p) });
   return crypto.timingSafeEqual(actual, expected);
 }

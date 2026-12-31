@@ -632,6 +632,7 @@ async function start() {
   const limits = load(
     '../../server/lib/rateLimits.js',
     {
+      'node:crypto': crypto,
       'express-rate-limit': rateLimit,
       './pluginBadge': { renderBadge: () => '<svg/>' },
       './helpers': helpers,

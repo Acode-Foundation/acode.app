@@ -4,13 +4,15 @@ const path = require('node:path');
 const Database = require('better-sqlite3');
 const express = require('express');
 
+const { generateApiKey, hashApiKey } = require('../../server/lib/apiKey');
+
 const DB_PATH = path.join(process.cwd(), 'server/lib/db.js');
 const verifier = 'ab'.repeat(32);
 const state = 'cd'.repeat(24);
 const challenge = crypto.createHash('sha256').update(verifier).digest('hex');
 const PASSWORD = 'first-password';
 const OLD_HASH = '52348728fc25a287553404548ec049371b3b0de3f1581c88a6660d2249251fe0'; // SHA-256 of it
-const { NO_PASSWORD } = require('../../server/password');
+const { NO_PASSWORD, hashPassword } = require('../../server/password');
 
 let db;
 let server;
@@ -44,6 +46,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await new Promise((resolve) => server.close(resolve));
   db.close();
 });
@@ -138,6 +141,15 @@ it('lets two sign-ins at the same time in while the password is saved in the new
   expect(await signInStatus(PASSWORD)).toBe(200);
 });
 
+it('checks again if the password was saved in the new way between the check and the login', async () => {
+  const hash = await hashPassword(PASSWORD);
+  vi.spyOn(Login, 'addWebLogin').mockImplementationOnce((...args) => {
+    db.prepare('UPDATE user SET password = ? WHERE id = 7').run(hash);
+    return Login.addWebLogin(...args);
+  });
+  expect(await signInStatus(PASSWORD)).toBe(200);
+});
+
 it('still signs in if the password can’t be saved in the new way', async () => {
   db.exec("CREATE TRIGGER fail BEFORE UPDATE ON user BEGIN SELECT RAISE(ABORT, 'busy'); END");
   expect(await signInStatus(PASSWORD)).toBe(200);
@@ -192,7 +204,45 @@ it('signs in with the password from the sign-up', async () => {
   expect((await request('POST', '/login', { body: { email, password: PASSWORD } })).status).toBe(200);
 });
 
-it('limits password changes by account, whatever key is sent along', async () => {
+it('keeps the code if the email gets an account while the password is hashed', async () => {
+  const email = 'new@example.com';
+  const otp = await issueEmailCode(email, 'signup');
+  const signUp = request('POST', '/user', { body: { name: 'New', email, password: PASSWORD, otp } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  db.prepare("INSERT INTO user (name, email, password) VALUES ('Google', ?, 'none')").run(email);
+  const response = await signUp;
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: 'User already exists' });
+  expect(db.prepare('SELECT COUNT(*) FROM otp WHERE email = ?').pluck().get(email)).toBe(1);
+});
+
+it('lets the owner change the password while another login uses up its requests', async () => {
+  const [web, stolenWeb] = [await signInOnWebsite(), await signInOnWebsite()];
+  const stolenApp = await signInApp(stolenWeb);
+  const change = (token, oldPassword) => request('PUT', '/password', { token, body: { oldPassword, password: 'second-password' } });
+  for (const token of [stolenWeb, stolenApp]) {
+    const statuses = (await Promise.all(Array.from({ length: 11 }, () => change(token, 'wrong-password')))).map((response) => response.status);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(1);
+  }
+  expect((await change(web, PASSWORD)).status).toBe(200);
+  expect(await Promise.all([web, stolenWeb, stolenApp].map(account))).toEqual([7, null, null]);
+});
+
+it('does not pass a used-up limit on to the next login', async () => {
+  const first = await signInOnWebsite();
+  const change = (token, oldPassword) => request('PUT', '/password', { token, body: { oldPassword, password: 'second-password' } });
+  for (let sent = 0; sent < 10; sent++) await change(first, '');
+  expect((await change(first, PASSWORD)).status).toBe(429);
+  const id = db.prepare('SELECT id FROM login WHERE token = ?').pluck();
+  const usedId = id.get(first);
+  db.prepare('DELETE FROM login WHERE token = ?').run(first);
+
+  const next = await signInOnWebsite();
+  expect(id.get(next)).toBe(usedId);
+  expect((await change(next, PASSWORD)).status).toBe(200);
+});
+
+it('limits password changes by login, whatever key is sent along', async () => {
   const web = await signInOnWebsite();
   const guess = (_, index) =>
     fetch(`${origin}/password`, {
@@ -205,13 +255,70 @@ it('limits password changes by account, whatever key is sent along', async () =>
 });
 
 it('limits sign-ins with the right password too', async () => {
-  const statuses = [];
-  for (let sent = 0; sent < 104; sent += 8) statuses.push(...(await Promise.all(Array.from({ length: 8 }, () => signInStatus(PASSWORD)))));
+  // All at once, which must not count as failed ones.
+  const statuses = await Promise.all(Array.from({ length: 104 }, () => signInStatus(PASSWORD)));
   expect(statuses.filter((status) => status === 200)).toHaveLength(100);
-}, 30_000);
+  expect(statuses.filter((status) => status === 429)).toHaveLength(4);
+}, 60_000);
+
+it('allows ten wrong passwords, also at once or with the key of another account', async () => {
+  await signInStatus(PASSWORD);
+  const statuses = await Promise.all(Array.from({ length: 25 }, () => signInStatus('wrong-password')));
+  expect(statuses.filter((status) => status === 400)).toHaveLength(10);
+  expect(statuses.filter((status) => status === 429)).toHaveLength(15);
+
+  const refused = await request('POST', '/login', { body: { email: 'two@example.com', password: PASSWORD } });
+  expect(refused.status).toBe(429);
+  expect(Number(refused.headers.get('Retry-After'))).toBeGreaterThan(800);
+  expect(await refused.json()).toEqual({ error: 'Too many requests, please try again later.' });
+
+  const key = generateApiKey();
+  db.prepare(
+    `INSERT INTO api_key (user_id, name, token_hash, token_prefix, scopes, plugin_ids, created_at, expires_at)
+     VALUES (8, 'Key', ?, 'acode', '[]', '[]', '2026-01-01', '2999-01-01T00:00:00.000Z')`,
+  ).run(hashApiKey(key));
+  const withKey = await fetch(`${origin}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ email: 'one@example.com', password: 'wrong-password' }),
+  });
+  expect(withKey.status).toBe(429);
+});
+
+it('lets right passwords in after failed ones, and forgets those after 15 minutes', async () => {
+  for (let sent = 0; sent < 8; sent++) expect(await signInStatus('wrong-password')).toBe(400);
+  expect(await Promise.all(Array.from({ length: 5 }, () => signInStatus(PASSWORD)))).toEqual(Array(5).fill(200));
+  expect(await Promise.all(Array.from({ length: 3 }, () => signInStatus('wrong-password')))).toEqual(expect.arrayContaining([400, 400, 429]));
+  expect(await signInStatus(PASSWORD)).toBe(429);
+
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now + 15 * 60 * 1000 + 1000);
+  expect(await signInStatus(PASSWORD)).toBe(200);
+});
+
+it('does not count sign-ins whose browser left, and keeps no place for them', async () => {
+  await signInStatus(PASSWORD);
+  const leave = () => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 30);
+    return fetch(`${origin}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'one@example.com', password: PASSWORD }),
+      signal: controller.signal,
+    }).catch(() => 'left');
+  };
+  expect(await Promise.all(Array.from({ length: 25 }, leave))).toEqual(Array(25).fill('left'));
+  expect(await Promise.all(Array.from({ length: 12 }, () => signInStatus(PASSWORD)))).toEqual(Array(12).fill(200));
+}, 20_000);
+
+it.each([{ a: 1 }, ['one@example.com'], true])('refuses %j as an email', async (email) => {
+  expect((await request('POST', '/login', { body: { email, password: PASSWORD } })).status).toBe(400);
+});
 
 it('answers a sign-in that fails with an error that the page can show', async () => {
-  const response = await request('POST', '/login', { body: { email: { a: 1 }, password: PASSWORD } });
+  db.exec("CREATE TRIGGER fail BEFORE INSERT ON login BEGIN SELECT RAISE(ABORT, 'busy'); END");
+  const response = await request('POST', '/login', { body: { email: 'one@example.com', password: PASSWORD } });
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ error: 'Unable to sign in. Please try again.' });
 });

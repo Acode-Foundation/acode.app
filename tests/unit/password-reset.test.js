@@ -61,6 +61,12 @@ it('changes the password with a valid code, without a login that stays', async (
   expect(User.changePassword).toHaveBeenCalledExactlyOnceWith(7, 'new-password', { email: 'dev@example.com' });
 });
 
+it('does not report a change that was not saved', async () => {
+  User.changePassword.mockResolvedValue(false);
+  const res = await reset({ email: 'dev@example.com', otp: '123456', password: 'new-password' });
+  expect(res).toEqual({ status: 400, body: { error: 'Invalid or expired OTP' } });
+});
+
 it('gives the same answer for a wrong code and an unknown email', async () => {
   consumeEmailCode.mockReturnValue(false);
   const wrongCode = await reset({ email: 'dev@example.com', otp: '000000', password: 'new-password' });

@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const { renderBadge } = require('./pluginBadge');
 
@@ -31,6 +32,17 @@ async function getRequesterSession(req) {
 /** For routes that only accept a login session: a key in the request, valid or not, must not choose another bucket. */
 const sessionKey = createUserOrIpKey((req) => require('./helpers').getLoginSession(req));
 
+/**
+ * By login instead of account, so that a stolen login can't use up the requests with which the owner would end it.
+ * Not by the id of its row, because SQLite gives the id of a deleted row to the next login, also of another account.
+ */
+async function loginKey(req) {
+  const session = await require('./helpers').getLoginSession(req);
+  return session ? `login:${crypto.createHash('sha256').update(session.token).digest('base64url')}` : ipKeyGenerator(req.ip);
+}
+
+const TOO_MANY_REQUESTS = { error: 'Too many requests, please try again later.' };
+
 function limiter(limit, windowMinutes, options = {}) {
   return rateLimit({
     windowMs: windowMinutes * 60 * 1000,
@@ -38,9 +50,66 @@ function limiter(limit, windowMinutes, options = {}) {
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     keyGenerator: createUserOrIpKey(getRequesterSession),
-    message: { error: 'Too many requests, please try again later.' },
+    message: TOO_MANY_REQUESTS,
     ...options,
   });
+}
+
+/**
+ * Refuses a client after a number of failed requests. With `skipSuccessfulRequests`, a request counts as failed until it is
+ * answered, so many at once with the right password would lock an address. Here it counts once it has failed. If those that
+ * are still being answered could use up the limit, the next one waits for them, so nobody gets more tries by sending all at once.
+ * @param {number} limit
+ * @param {number} windowMinutes from the first failure
+ */
+function failureLimiter(limit, windowMinutes) {
+  const windowMs = windowMinutes * 60 * 1000;
+  /** @type {Map<string, { failures: number, resetAt: number, running: number, waiting: Array<() => void> }>} */
+  const clients = new Map();
+  let nextCleanup = 0;
+
+  function find(key) {
+    const now = Date.now();
+    if (now >= nextCleanup) {
+      nextCleanup = now + windowMs;
+      for (const [other, { resetAt, running, waiting }] of clients) {
+        if (now >= resetAt && !running && !waiting.length) clients.delete(other);
+      }
+    }
+    if (!clients.has(key)) clients.set(key, { failures: 0, resetAt: 0, running: 0, waiting: [] });
+    return clients.get(key);
+  }
+
+  function isBlocked(client) {
+    if (Date.now() >= client.resetAt) client.failures = 0;
+    return client.failures >= limit;
+  }
+
+  return async (req, res, next) => {
+    const client = find(await sessionKey(req));
+    while (!isBlocked(client) && client.failures + client.running >= limit) {
+      await new Promise((resolve) => client.waiting.push(resolve));
+    }
+    // It left while it waited.
+    if (req.socket.destroyed) return;
+    if (isBlocked(client)) {
+      res.set('Retry-After', String(Math.ceil((client.resetAt - Date.now()) / 1000)));
+      res.status(429).send(TOO_MANY_REQUESTS);
+      return;
+    }
+
+    client.running++;
+    res.once('close', () => {
+      client.running--;
+      // Who left before the answer learned nothing from it.
+      if (res.writableFinished && res.statusCode >= 400) {
+        if (!client.failures) client.resetAt = Date.now() + windowMs;
+        client.failures++;
+      }
+      for (const resume of client.waiting.splice(0)) resume();
+    });
+    next();
+  };
 }
 
 function publicReadLimiter() {
@@ -51,7 +120,7 @@ function publicReadLimiter() {
       if (/\.svg$/i.test(req.path || '')) {
         res.type('image/svg+xml').send(renderBadge('plugin', 'rate limited', '#9f3737'));
       } else {
-        res.send({ error: 'Too many requests, please try again later.' });
+        res.send(TOO_MANY_REQUESTS);
       }
     },
   });
@@ -122,10 +191,10 @@ module.exports = {
   emailCodeLimiter: limiter(5, 10),
   // Sign-up and password reset check an emailed code.
   emailCodeCheckLimiter: limiter(20, 15),
-  // Only failed sign-ins count in the first, so people who sign in often aren't locked out. The second counts all of them,
-  // because each check of a password keeps the server busy for about 0.1 seconds. Many people can share an address.
-  loginLimiter: [limiter(10, 15, { skipSuccessfulRequests: true }), limiter(100, 15)],
-  passwordChangeLimiter: limiter(10, 15, { keyGenerator: sessionKey }),
+  // The first counts every sign-in, because each check of a password keeps the server busy for about 0.1 seconds. Many people
+  // can share an address. In the second only failed ones count, so people who sign in often aren't locked out.
+  loginLimiter: [limiter(100, 15, { keyGenerator: sessionKey }), failureLimiter(10, 15)],
+  passwordChangeLimiter: limiter(10, 15, { keyGenerator: loginKey }),
   accountDeletionCodeLimiter: limiter(5, 10),
   accountDeletionLimiter: limiter(5, 10),
   apiKeyCodeLimiter: limiter(5, 10),

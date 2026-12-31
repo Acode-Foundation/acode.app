@@ -28,7 +28,7 @@ route.get('/', async (req, res) => {
 route.post('/', loginLimiter, rejectSignedIn, async (req, res) => {
   const { email, password } = req.body;
 
-  if (!email || !password) {
+  if (typeof email !== 'string' || !email || !password) {
     res.status(400).send({ error: 'Email and password are required.' });
     return;
   }
