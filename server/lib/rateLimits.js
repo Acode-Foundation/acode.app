@@ -60,8 +60,8 @@ function limiter(limit, windowMinutes, options = {}) {
  * could use up the limit, the next one waits for it, so nobody gets more tries by sending all at once.
  * @param {number} limit
  * @param {number} windowMinutes from the first failure
- * @returns {(key: string) => Promise<{ retryAfter: number } | { done: (failed: boolean) => void }>} `retryAfter` is in seconds.
- * Call `done` exactly once.
+ * @returns {(key: string) => Promise<{ retryAfter: number, done?: undefined } | { done: (failed: boolean) => void }>} Without
+ * `done` the client is blocked for `retryAfter` seconds. Else call `done` exactly once.
  */
 function failureCounter(limit, windowMinutes) {
   const windowMs = windowMinutes * 60 * 1000;
@@ -91,7 +91,8 @@ function failureCounter(limit, windowMinutes) {
     while (!isBlocked(client) && client.failures + client.running >= limit) {
       await new Promise((resolve) => client.waiting.push(resolve));
     }
-    if (isBlocked(client)) return { retryAfter: Math.ceil((client.resetAt - Date.now()) / 1000) };
+    // At least a second: the window can end between the two looks at the clock, and 0 must not be taken for a free place.
+    if (isBlocked(client)) return { retryAfter: Math.max(1, Math.ceil((client.resetAt - Date.now()) / 1000)) };
 
     client.running++;
     return {
@@ -123,7 +124,7 @@ function failureLimiter(limit, windowMinutes) {
 
   return async (req, res, next) => {
     const place = await enter(await sessionKey(req));
-    if (place.retryAfter) {
+    if (!place.done) {
       // Not answered if it left while it waited.
       if (!req.socket.destroyed) tooManyRequests(res, place.retryAfter);
       return;
@@ -145,10 +146,12 @@ function failureLimiter(limit, windowMinutes) {
  * For routes that ask Google Play about a purchase token of anyone, without an account. Every lookup uses up the daily quota
  * of the Play Developer API, and without it no purchase can be verified or acknowledged. Call it right before the lookup, so
  * that only requests which reach Google count: `const finish = await purchaseLookupLimiter(req, res)`. Without `finish` the
- * request is answered with 429. Else call `finish(refused)` once after the lookup.
+ * request is answered with 429. Else call `finish(refused)` once after the lookup, which keeps its place until then, so
+ * give the lookup a timeout.
  *
  * By address, because the app sends these requests without a session, and many people share one of a carrier:
  * - Refused lookups: a token is only refused when it was made up, refunded or is of another product, so nobody has many.
+ *   An error of Google or of this server is not one (`isRefusedByGooglePlay`), or an outage would lock out real buyers.
  * - All lookups: also a valid token is looked up at every download. The app sends one lookup per purchase, and one per
  *   install or update of a paid plugin.
  * @param {number} limit lookups per window
@@ -168,7 +171,7 @@ function createPurchaseLookupLimiter(limit, refusedLimit, windowMinutes) {
     if (!allowed) return null;
 
     const place = await enter(ipKeyGenerator(req.ip));
-    if (place.retryAfter) {
+    if (!place.done) {
       tooManyRequests(res, place.retryAfter);
       return null;
     }

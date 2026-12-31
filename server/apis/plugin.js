@@ -24,7 +24,7 @@ const sendEmail = require('../lib/sendEmail');
 const escapeHtml = require('../lib/escapeHtml');
 const notifyByEmail = require('../lib/notifyByEmail');
 const { convertPrice } = require('../lib/exchangeRates');
-const { purchaseErrorReason } = require('../lib/googlePurchase');
+const { purchaseErrorReason, isRefusedByGooglePlay } = require('../lib/googlePurchase');
 const saveGooglePurchase = require('../lib/saveGooglePurchase');
 const { isModeKeywordSafe, validateModeRegex } = require('../lib/modeRegex');
 const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter, pluginTransferLimiter, purchaseLookupLimiter } = require('../lib/rateLimits');
@@ -56,6 +56,8 @@ const { createProcessLock } = require('../lib/processLock');
 const log = require('../lib/log')('plugin');
 
 const androidpublisher = google.androidpublisher('v3');
+/** A lookup keeps its place in `purchaseLookupLimiter` until it ends, so one that gets no answer must be given up. */
+const PURCHASE_LOOKUP_OPTIONS = { timeout: 15000, retryConfig: { noResponseRetries: 0 } };
 
 const router = Router();
 const MIN_PRICE = 10;
@@ -248,13 +250,17 @@ router.get('/download/:id', async (req, res) => {
       if (!finishLookup) return;
       let refused = false;
       try {
-        const purchase = await androidpublisher.purchases.products.get({
-          packageName,
-          productId: row.sku,
-          token,
-        });
+        const purchase = await androidpublisher.purchases.products.get(
+          {
+            packageName,
+            productId: row.sku,
+            token,
+          },
+          PURCHASE_LOOKUP_OPTIONS,
+        );
         const { purchaseState } = purchase.data;
         if (![Order.STATE_PURCHASED, Order.STATE_PENDING].includes(Number(purchaseState))) {
+          refused = true;
           throw new Error('Purchase is not active');
         }
 
@@ -277,7 +283,8 @@ router.get('/download/:id', async (req, res) => {
           throw new Error('Purchase is not active');
         }
       } catch (error) {
-        refused = true;
+        // Not an error of Google or of this server, and not a pending purchase, which Google knows.
+        if (isRefusedByGooglePlay(error)) refused = true;
         const message = `Error while validating purchase: ${error.errors?.map((e) => e.message).join(', ') || error.message}`;
         res.status(403).send({ error: message });
         return;
@@ -712,15 +719,21 @@ router.post('/order', async (req, res) => {
     if (!finishLookup) return;
     let refused = false;
     try {
-      const purchase = await androidpublisher.purchases.products.get({
-        packageName,
-        productId: plugin.sku,
-        token,
-      });
+      const purchase = await androidpublisher.purchases.products.get(
+        {
+          packageName,
+          productId: plugin.sku,
+          token,
+        },
+        PURCHASE_LOOKUP_OPTIONS,
+      );
 
       const { price } = plugin;
       const state = Number(purchase.data.purchaseState);
-      if (![Order.STATE_PURCHASED, Order.STATE_PENDING].includes(state)) throw new Error('Purchase is not active.');
+      if (![Order.STATE_PURCHASED, Order.STATE_PENDING].includes(state)) {
+        refused = true;
+        throw new Error('Purchase is not active.');
+      }
 
       const orderInsert = [
         [Order.PLUGIN_ID, id],
@@ -741,7 +754,8 @@ router.post('/order', async (req, res) => {
       }
       res.send({ success: 'Order saved.' });
     } catch (error) {
-      refused = true;
+      // Not an error of Google or of this server.
+      if (isRefusedByGooglePlay(error)) refused = true;
       const message = `Error while validating purchase: ${error.errors?.map((e) => e.message).join(', ') || error.message}`;
       res.status(403).send({ error: message });
     } finally {

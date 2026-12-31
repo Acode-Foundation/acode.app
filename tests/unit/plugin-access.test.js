@@ -304,7 +304,7 @@ describe('paid plugin download access', () => {
       headers,
     });
     expect(res.sendFile).toHaveBeenCalledOnce();
-    expect(googlePurchase).toHaveBeenCalledWith({ packageName: 'com.foxdebug.acode', productId: paidPlugin.sku, token: 'valid' });
+    expect(googlePurchase).toHaveBeenCalledWith({ packageName: 'com.foxdebug.acode', productId: paidPlugin.sku, token: 'valid' }, expect.anything());
     expect(order.insert).toHaveBeenCalledOnce();
     expect(order.insert.mock.calls[0]).toEqual(expect.arrayContaining([['order_id', 'GPA.original']]));
   });
@@ -1306,27 +1306,57 @@ describe('limit of purchase lookups at Google Play', () => {
     const res = await lookups[route]();
     expect(res.statusCode).toBe(200);
     expect(purchaseLookupLimiter).toHaveBeenCalledOnce();
-    expect(googlePurchase).toHaveBeenCalledOnce();
+    // A lookup that never ends would keep its place in the limiter.
+    expect(googlePurchase).toHaveBeenCalledExactlyOnceWith(expect.anything(), { timeout: 15000, retryConfig: { noResponseRetries: 0 } });
     expect(finishLookup).toHaveBeenCalledExactlyOnceWith(false);
   });
 
-  it.each(Object.keys(lookups))('counts a pending purchase of the %s route as a lookup that was not refused by Google', async (route) => {
+  it.each([
+    ['order', 200],
+    ['download', 403],
+  ])('does not count a pending purchase of the %s route as refused, because Google knows it', async (route, status) => {
     googlePurchase.mockResolvedValue({ data: { purchaseState: 2, orderId: 'GPA.pending', purchaseTimeMillis: '1766541276000' } });
-    await lookups[route]();
-    expect(finishLookup).toHaveBeenCalledExactlyOnceWith(route === 'download');
+    const res = await lookups[route]();
+    expect(res.statusCode).toBe(status);
+    expect(finishLookup).toHaveBeenCalledExactlyOnceWith(false);
   });
 
-  it.each([
-    ['order', 'Google does not know the token', () => googlePurchase.mockRejectedValue(new Error('Invalid Value'))],
-    ['download', 'Google does not know the token', () => googlePurchase.mockRejectedValue(new Error('Invalid Value'))],
-    ['order', 'the purchase was canceled', () => googlePurchase.mockResolvedValue({ data: { purchaseState: 1 } })],
-    ['download', 'the purchase was canceled', () => googlePurchase.mockResolvedValue({ data: { purchaseState: 1 } })],
-  ])('counts a lookup of the %s route as refused if %s', async (route, _name, refuse) => {
-    refuse();
-    const res = await lookups[route]();
-    expect(res.statusCode).toBe(403);
-    expect(finishLookup).toHaveBeenCalledExactlyOnceWith(true);
-  });
+  const googleError = (status, details = {}) =>
+    Object.assign(new Error('Google Play'), { status, config: { url: 'https://androidpublisher.googleapis.com/' }, ...details });
+  const wrong = {
+    'Google does not know the token': () => googlePurchase.mockRejectedValue(googleError(400)),
+    'Google does not know the product': () => googlePurchase.mockRejectedValue(googleError(404)),
+    'Google does not show the app to this server': () => googlePurchase.mockRejectedValue(googleError(401)),
+    'the purchase was canceled': () => googlePurchase.mockResolvedValue({ data: { purchaseState: 1 } }),
+  };
+  it.each(Object.keys(lookups).flatMap((route) => Object.keys(wrong).map((name) => [route, name])))(
+    'counts a lookup of the %s route as refused if %s',
+    async (route, name) => {
+      wrong[name]();
+      const res = await lookups[route]();
+      expect(res.statusCode).toBe(403);
+      expect(finishLookup).toHaveBeenCalledExactlyOnceWith(true);
+    },
+  );
+
+  const failed = {
+    'Google has an error': () => googlePurchase.mockRejectedValue(googleError(503)),
+    'Google does not answer': () => googlePurchase.mockRejectedValue(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT', config: {} })),
+    'the quota is used up': () => googlePurchase.mockRejectedValue(googleError(403, { errors: [{ reason: 'quotaExceeded' }] })),
+    'Google limits the requests': () => googlePurchase.mockRejectedValue(googleError(429)),
+    'the server can not sign in to Google': () =>
+      googlePurchase.mockRejectedValue(googleError(400, { config: { url: 'https://oauth2.googleapis.com/token' } })),
+    'the purchase can not be saved': () => order.insert.mockRejectedValue(new Error('disk I/O error')),
+  };
+  it.each(Object.keys(lookups).flatMap((route) => Object.keys(failed).map((name) => [route, name])))(
+    'does not count a lookup of the %s route as refused if %s',
+    async (route, name) => {
+      failed[name]();
+      const res = await lookups[route]();
+      expect(res.statusCode).toBe(403);
+      expect(finishLookup).toHaveBeenCalledExactlyOnceWith(false);
+    },
+  );
 
   it.each(Object.keys(lookups))('does not ask Google on the %s route over the limit', async (route) => {
     purchaseLookupLimiter.mockImplementation(async (_req, res) => {

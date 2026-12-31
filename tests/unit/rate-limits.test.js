@@ -249,6 +249,30 @@ describe('purchase lookups at Google Play', () => {
     expect((await Promise.all(sent)).filter(({ finish }) => !finish)).toHaveLength(20);
   });
 
+  it('answers a blocked address also when its window ends between two looks at the clock', async () => {
+    const start = Date.now();
+    for (let early = 0; early < 12; early++) {
+      ip = `198.51.100.${100 + early}`;
+      vi.setSystemTime(start);
+      await refuse(10);
+      // Every look at the clock is a millisecond later, and one of these starts hits the end of the window.
+      let now = start + quarter - early;
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now++);
+      try {
+        const { finish, res } = await lookup();
+        if (finish === null) {
+          expect(res.status).toHaveBeenCalledExactlyOnceWith(429);
+          expect(res.set).toHaveBeenCalledWith('Retry-After', '1');
+        } else {
+          expect(finish).toBeTypeOf('function');
+          expect(res.status).not.toHaveBeenCalled();
+        }
+      } finally {
+        clock.mockRestore();
+      }
+    }
+  });
+
   it('lets lookups that waited for others go on if those were valid purchases', async () => {
     const sent = Array.from({ length: 12 }, () => lookup());
     for (const { finish } of await Promise.all(sent.slice(0, 10))) finish(false);
@@ -289,6 +313,29 @@ describe('failed sign-ins', () => {
       expect((await signIn(401, '198.51.100.241')).allowed).toBe(true);
       vi.advanceTimersByTime(15 * 60 * 1000);
       expect((await signIn(401, ip)).allowed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers or lets in a blocked address also when its window ends between two looks at the clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const start = Date.now();
+      for (let early = 0; early < 12; early++) {
+        const ip = `198.51.100.${150 + early}`;
+        vi.setSystemTime(start);
+        for (let i = 0; i < 10; i++) await signIn(401, ip);
+        let now = start + 15 * 60 * 1000 - early;
+        const clock = vi.spyOn(Date, 'now').mockImplementation(() => now++);
+        try {
+          // Without a place, closing the response would throw.
+          const { res, allowed } = await signIn(200, ip);
+          if (!allowed) expect(res.status).toHaveBeenCalledExactlyOnceWith(429);
+        } finally {
+          clock.mockRestore();
+        }
+      }
     } finally {
       vi.useRealTimers();
     }
