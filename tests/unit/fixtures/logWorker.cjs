@@ -26,5 +26,15 @@ else if (action === 'signal') {
 } else if (action === 'packages') {
   console.log('Hello %s', 'world', { deep: { deeper: { deepest: 1 } } });
   console.error('Not sent:', new Error('No route'));
+  console.log('Port:', undefined);
+  console.log();
+  console.error('%s failed for %s', new Error('Upload'), 'b');
+  console.error(new Error('Alone'));
+  console.error('Odd: %s', Object.assign(new Error('Odd'), { code: Symbol('code') }));
+  console.error('Odd:', Object.assign(new Error('Odd'), { message: Symbol('message') }));
   process.exit();
+} else if (action === 'warning') {
+  process.emitWarning('This is old', 'DeprecationWarning');
+  // Printed in a later tick.
+  setImmediate(() => process.exit());
 } else log.info('Only printed');

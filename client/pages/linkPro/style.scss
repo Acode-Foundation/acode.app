@@ -1,0 +1,119 @@
+@use '../../mixins' as *;
+
+#link-pro {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  max-width: unset !important;
+  min-height: calc(100vh - 50px);
+  padding: 48px 16px;
+
+  .link-pro-card {
+    @include card;
+
+    width: 100%;
+    max-width: 560px;
+    height: fit-content;
+    padding: 28px;
+    color: var(--page-text);
+  }
+
+  .link-pro-content {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 18px;
+  }
+
+  .link-pro-waiting {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+
+    .notice {
+      box-sizing: border-box;
+      width: 100%;
+    }
+
+    dd {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  form {
+    flex-direction: column;
+    max-width: none;
+  }
+
+  // Room for the floating label below the field above it.
+  .custom-input {
+    margin-top: 20px;
+  }
+
+  input[name='orderId'] {
+    text-transform: uppercase;
+
+    &::placeholder {
+      text-transform: none;
+    }
+  }
+
+  .hint {
+    display: block;
+    margin: 0;
+    color: var(--page-muted);
+    font-size: 0.8rem;
+    line-height: 1.5;
+    text-align: left;
+
+    strong {
+      color: var(--page-text);
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .error {
+    margin: 14px 0 0;
+    color: var(--ui-bad);
+    font-size: 0.9rem;
+    text-align: left;
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  button[type='submit'] {
+    width: 100%;
+    max-width: none;
+    min-height: 46px;
+    margin: 18px 0 0;
+    border: none;
+    border-radius: var(--ui-radius-button);
+    background: var(--button-color);
+    box-shadow: var(--tint-shadow);
+    color: var(--button-text-color);
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--button-hover-color);
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+  }
+
+  @media (max-width: 480px) {
+    padding: 24px 16px;
+
+    .link-pro-card {
+      padding: 22px 18px;
+    }
+  }
+}

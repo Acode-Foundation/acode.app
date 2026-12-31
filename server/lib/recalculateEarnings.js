@@ -61,13 +61,14 @@ module.exports = async function recalculateEarnings(userId, year, month) {
 
 /**
  * The same two reports as the monthly run. An order without a report entry falls back to an estimate,
- * so a missing report would release the hold on guessed numbers. The month before may have had no sales.
+ * so a missing report would release the hold on guessed numbers. The one of the month before may only be empty if it had no sales.
  */
 async function loadReports(year, month) {
   const previous = moment({ year, month }).subtract(1, 'month');
   const report = await downloadReport(year, month + 1);
   const previousReport = await downloadReport(previous.year(), previous.month() + 1);
-  if (!report.length || previousReport.missing) {
+  const hadSales = () => PurchaseOrder.hasGoogleSales(previous.format('YYYY-MM-DD'), moment({ year, month }).format('YYYY-MM-DD'));
+  if (!report.length || previousReport.missing || (!previousReport.length && (await hadSales()))) {
     throw refuse('This month has Google orders, but the Google earnings reports needed to check them are not available.');
   }
   return [...report, ...previousReport];

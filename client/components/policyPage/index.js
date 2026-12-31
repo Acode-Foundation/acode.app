@@ -4,6 +4,7 @@ const policies = [
   { id: 'terms-of-service', href: '/terms', label: 'Terms' },
   { id: 'privacy-policy', href: '/policy', label: 'Privacy' },
   { id: 'refund-policy', href: '/refund', label: 'Refunds' },
+  { id: 'delete-account', href: '/delete-account', label: 'Delete account' },
 ];
 
 export default function PolicyPage({ id }, children) {

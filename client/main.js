@@ -72,6 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
   Router.add('/policy', () => loadModule('privacyPolicy'));
   Router.add('/terms', () => loadModule('termsOfService'));
   Router.add('/refund', () => loadModule('refundPolicy'));
+  Router.add('/delete-account', () => loadModule('deleteAccount'));
   Router.add('/contact', () => loadModule('contactUs'));
   Router.add('/about', () => loadModule('aboutUs'));
 
@@ -87,6 +88,7 @@ document.addEventListener('DOMContentLoaded', () => {
   Router.add('/register', (_params, query) => loadModule('account', query));
   Router.add('/change-password', (_params, query) => loadModule('changePassword', query));
   Router.add('/api-keys', () => loadModule('apiKeys'));
+  Router.add('/link-pro', () => loadModule('linkPro'));
   Router.add('/transfer-plugin', (_params, query) => loadModule('transferPlugin', query));
   Router.add('/publish', (_params, query) => loadModule('publishPlugin', query));
   Router.add('/plugin/:id/:section?', (params, queries) => loadModule('plugin', { ...params, ...queries }));

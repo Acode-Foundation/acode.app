@@ -76,6 +76,7 @@ beforeEach(() => {
     './calcEarnings': calcEarnings,
     '../entities/userEarnings': earnings,
     '../entities/paymentMethod': { ID: 'id', get: async () => [method] },
+    '../entities/purchaseOrder': { hasGoogleSales: async () => false },
     './sendEmail': sendEmail,
     './log': () => ({ info: vi.fn(), error: vi.fn() }),
     './interruptedEarnings': Object.assign((...args) => settleInterrupted(...args), { holdUnsaved: async () => [] }),
@@ -351,6 +352,7 @@ describe('command line', () => {
       './calcEarnings',
       '../entities/userEarnings',
       '../entities/paymentMethod',
+      '../entities/purchaseOrder',
       './sendEmail',
       '../entities/appConfig',
       './earningsReview',
@@ -364,17 +366,22 @@ describe('command line', () => {
       return dependencies[name];
     };
     load.main = isMain ? module : {};
-    vm.runInNewContext(source, { module, process, require: load, __dirname: path.dirname(filename) });
+    const timer = { unref: vi.fn() };
+    const setTimer = vi.fn(() => timer);
+    vm.runInNewContext(source, { module, process, require: load, __dirname: path.dirname(filename), setTimeout: setTimer });
     await new Promise((resolve) => setTimeout(resolve));
-    return { process, auth, isComplete, downloadReport, error, message: error.mock.calls[0]?.[1].error.message };
+    return { process, auth, isComplete, downloadReport, error, setTimer, timer, message: error.mock.calls[0]?.[1].error.message };
   }
 
   it('runs a finished month whose downloads are stored', async () => {
-    const { auth, isComplete, downloadReport, error, message, process } = await runCommand(['2025', '9']);
+    const { auth, isComplete, downloadReport, error, message, process, setTimer, timer } = await runCommand(['2025', '9']);
     expect(isComplete).toHaveBeenCalledWith(2025, 9);
     expect(auth).toHaveBeenCalledOnce();
     expect(downloadReport).toHaveBeenCalledWith(2025, 10);
     expect(message).toBe('Reached the run');
+    // Ends although a request is still open, but not before emails are sent.
+    expect(setTimer).toHaveBeenCalledWith(expect.any(Function), 60_000);
+    expect(timer.unref).toHaveBeenCalledOnce();
     expect(error).toHaveBeenCalledOnce();
     expect(process.exitCode).toBe(1);
   });

@@ -15,6 +15,7 @@ const RazorpayOrder = require('../entities/razorpayOrder');
 const Sponsor = require('../entities/sponsor');
 const PluginScan = require('../entities/pluginScan');
 const DeveloperStatus = require('../entities/developerStatus');
+const ProLinkRequest = require('../entities/proLinkRequest');
 const downloadSalesReportCsv = require('../lib/downloadSalesCsv');
 const sendEmail = require('../lib/sendEmail');
 const notifyByEmail = require('../lib/notifyByEmail');
@@ -22,6 +23,8 @@ const { validateModeRegex } = require('../lib/modeRegex');
 const { createDashboardAnalytics } = require('../lib/adminDashboardContract');
 const { getAdminExchangeRateResponse } = require('../lib/adminExchangeRate');
 const { summarizeEvents } = require('../lib/proEvents');
+const { notifyRequester, receiptHeaders } = require('../lib/proLink');
+const { findProOrder } = require('../lib/proStoreOrder');
 const { TOPICS, getDashboardStats } = require('../lib/adminTopics');
 const { traffic } = require('../lib/traffic');
 const { getLogDb, newestLine, readLines } = require('../lib/logDb');
@@ -248,14 +251,23 @@ router.get('/analytics', async (_req, res) => {
 });
 
 router.get('/reports/:year/:month', async (req, res) => {
-  const { year, month } = req.params;
+  const year = Number(req.params.year);
+  const month = Number(req.params.month);
   const { type = 'sales' } = req.query;
+  if (!Number.isInteger(year) || year < 1970 || year > 9999 || !Number.isInteger(month) || month < 1 || month > 12) {
+    res.status(400).send({ error: 'Invalid month' });
+    return;
+  }
   if (!['sales', 'earnings'].includes(type)) {
     res.status(400).send({ error: 'Invalid report type. Must be "sales" or "earnings".' });
     return;
   }
-  const report = await downloadSalesReportCsv(year, month, type);
-  res.download(report);
+  try {
+    res.download(await downloadSalesReportCsv(year, month, type));
+  } catch (error) {
+    if (error.code !== 'REPORT_MISSING') throw error;
+    res.status(404).send({ error: error.message });
+  }
 });
 
 router.get('/users', async (req, res) => {
@@ -666,8 +678,58 @@ router.get('/attention', async (_req, res, next) => {
       PluginScan.count([PluginScan.STATUS, PluginScan.STATUS_PENDING]),
       earningsReview.listAll(),
     ]);
-    res.json({ updates, holds: holds.length + invalidMarkers.length });
+    res.json({ updates, holds: holds.length + invalidMarkers.length, proLinks: ProLinkRequest.countPending() });
   } catch (error) {
+    next(error);
+  }
+});
+
+// Requests to add Pro from a store to an account, see server/apis/proLink.js.
+router.get('/pro-links', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { status = ProLinkRequest.STATUS_PENDING } = req.query;
+  if (!ProLinkRequest.STATUSES.includes(status)) return res.status(400).json({ error: 'Unknown status' });
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const limit = 20;
+  res.json({
+    requests: ProLinkRequest.list(status, { search, page, limit }),
+    pages: Math.ceil(ProLinkRequest.count(status, search) / limit),
+    pending: ProLinkRequest.countPending(),
+  });
+});
+
+router.get('/pro-links/:id/receipt', (req, res) => {
+  const receipt = ProLinkRequest.receiptOf(Number(req.params.id));
+  if (!receipt) return res.status(404).json({ error: 'This receipt was deleted.' });
+  res.set(receiptHeaders(Number(req.params.id), receipt.type)).send(receipt.content);
+});
+
+router.put('/pro-links/:id', async (req, res, next) => {
+  const id = Number(req.params.id);
+  const { status } = req.body || {};
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  try {
+    if (status === ProLinkRequest.STATUS_APPROVED) {
+      // It may have been refunded since the request was sent.
+      const { store, order_id: orderId } = ProLinkRequest.waiting(id);
+      await findProOrder(store, orderId);
+      notifyRequester(ProLinkRequest.approve(id, req.adminUser.id), 'approved');
+    } else if ([ProLinkRequest.STATUS_REJECTED, ProLinkRequest.STATUS_REMOVED].includes(status)) {
+      if (!reason) return res.status(400).json({ error: 'A reason is required' });
+      if (reason.length > ProLinkRequest.REASON_MAX_LENGTH) {
+        return res.status(400).json({ error: `The reason can have up to ${ProLinkRequest.REASON_MAX_LENGTH} characters` });
+      }
+      const decide = status === ProLinkRequest.STATUS_REMOVED ? 'remove' : 'reject';
+      const request = ProLinkRequest[decide](id, reason, req.adminUser.id);
+      // The email says that Pro is gone, but the account can have another purchase.
+      if (request.lostPro !== false) notifyRequester(request, status, reason);
+    } else {
+      return res.status(400).json({ error: 'Unknown status' });
+    }
+    res.json({ status });
+  } catch (error) {
+    if (error instanceof ProLinkRequest.ProLinkError) return res.status(error.status).json({ error: error.message });
     next(error);
   }
 });

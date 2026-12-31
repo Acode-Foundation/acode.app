@@ -10,6 +10,7 @@ let reports;
 let states;
 let getOrder;
 let acknowledge;
+let listRefunds;
 let androidpublisher;
 let sendEmail;
 let updateOrders;
@@ -24,7 +25,8 @@ beforeEach(() => {
   getOrder = vi.fn(async ({ orderId }) => ({ data: { purchaseToken: `token-${orderId}` } }));
   acknowledge = vi.fn(async () => ({}));
   const get = async ({ token }) => ({ data: { purchaseState: 0, acknowledgementState: 0, ...states[token] } });
-  androidpublisher = { orders: { get: getOrder }, purchases: { products: { get, acknowledge } } };
+  listRefunds = vi.fn(async () => ({ data: {} }));
+  androidpublisher = { orders: { get: getOrder }, purchases: { products: { get, acknowledge }, voidedpurchases: { list: listRefunds } } };
   vi.spyOn(google, 'androidpublisher').mockReturnValue(androidpublisher);
   sendEmail = vi.fn();
   updateOrders = vi.fn(async () => {});
@@ -90,6 +92,21 @@ it.each([
   await expect(run()).rejects.toThrow('The sales report of Google Play has no recent sales.');
 });
 
+it('reports that the month before is missing, after the sales of the new one', async () => {
+  reports['sales 2026-12'] = Object.assign([], { missing: true });
+  reports['sales 2027-1'] = [sale('new', 5)];
+  await expect(run()).rejects.toThrow('The sales report of Google Play of 2026-12 is missing.');
+  expect(acknowledged()).toEqual(['token-new']);
+});
+
+it('accepts that a new month has no report yet', async () => {
+  vi.setSystemTime(Date.UTC(2027, 0, 1, 1));
+  reports['sales 2026-12'] = [sale('december', 30)];
+  reports['sales 2027-1'] = Object.assign([], { missing: true });
+  await run();
+  expect(acknowledged()).toEqual(['token-december']);
+});
+
 it('still acknowledges the sales in a report that is too old, and reports both problems', async () => {
   reports['sales 2027-1'] = [sale('bad', 50), sale('good', 50)];
   getOrder.mockRejectedValueOnce(new Error('down'));
@@ -119,7 +136,16 @@ describe('the daily job', () => {
     expect(subjects()[0][0]).toBe('Daily cron job failed');
   });
 
-  it('reports success if both worked', async () => {
+  it('looks at the refunds of both apps, and reports it if that failed', async () => {
+    reports['sales 2027-1'] = [sale('good', 5)];
+    listRefunds.mockRejectedValueOnce(new Error('No refunds.'));
+    await daily();
+    expect(subjects()).toEqual([['Daily cron job failed', 'Cron job failed, The refunds of com.foxdebug.acode can’t be listed.']]);
+    // The other app is still asked.
+    expect(listRefunds.mock.calls.map(([{ packageName }]) => packageName)).toEqual(['com.foxdebug.acode', 'com.foxdebug.acodefree']);
+  });
+
+  it('reports success if all worked', async () => {
     reports['sales 2027-1'] = [sale('good', 5)];
     await daily();
     expect(subjects()[0][0]).toBe('Daily cron job completed');

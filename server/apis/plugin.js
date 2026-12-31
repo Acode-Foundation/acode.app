@@ -24,8 +24,8 @@ const sendEmail = require('../lib/sendEmail');
 const escapeHtml = require('../lib/escapeHtml');
 const notifyByEmail = require('../lib/notifyByEmail');
 const { convertPrice } = require('../lib/exchangeRates');
-const { googlePurchaseAmount, googlePurchaseCompletion, purchaseErrorReason } = require('../lib/googlePurchase');
-const checkGooglePurchaseAccounting = require('../lib/checkGooglePurchaseAccounting');
+const { purchaseErrorReason } = require('../lib/googlePurchase');
+const saveGooglePurchase = require('../lib/saveGooglePurchase');
 const { isModeKeywordSafe, validateModeRegex } = require('../lib/modeRegex');
 const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter, pluginTransferLimiter } = require('../lib/rateLimits');
 const { LICENSES, normalizeLicense } = require('../lib/pluginLicense');
@@ -60,77 +60,6 @@ const androidpublisher = google.androidpublisher('v3');
 const router = Router();
 const MIN_PRICE = 10;
 const MAX_PRICE = 10000;
-
-async function saveGooglePurchase(columns, purchase, pluginId, existing) {
-  const amountColumn = columns.find(([column]) => column === Order.AMOUNT);
-  const orderId = typeof purchase.orderId === 'string' ? purchase.orderId.trim() : '';
-  if (orderId) columns.push([Order.ORDER_ID, orderId]);
-
-  // Token rotation must not depend on the plugin's current sale price.
-  if (!existing && orderId) [existing] = await Order.for('internal').get([Order.ORDER_ID, orderId]);
-  if (!existing) {
-    // Use the database registration timestamp. Backdating a late restore would
-    // put it in a closed month that the monthly earnings job never revisits.
-    const amount = googlePurchaseAmount(amountColumn?.[1]);
-    amountColumn[1] = amount;
-    try {
-      await Order.insert(...columns);
-      return;
-    } catch (error) {
-      if (error.code !== 'SQLITE_CONSTRAINT_UNIQUE') throw error;
-      if (!orderId) throw new Error('Purchase is already registered. Please try again or contact Acode support.');
-    }
-    // A validated token may be registered twice or rotate for the same Google order.
-    // Keep the existing accounting record; never let a shared SKU unlock another plugin.
-    [existing] = await Order.for('internal').get([Order.ORDER_ID, orderId]);
-  }
-  if (
-    !existing ||
-    (existing.provider ?? Order.PROVIDER_GOOGLE_PLAY) !== Order.PROVIDER_GOOGLE_PLAY ||
-    String(existing.plugin_id) !== String(pluginId) ||
-    Number(existing.state) === Order.STATE_CANCELED
-  ) {
-    throw new Error('Purchase not active for this plugin.');
-  }
-
-  const token = columns.find(([column]) => column === Order.TOKEN)?.[1];
-  const userId = columns.find(([column]) => column === Order.USER_ID)?.[1];
-  const updates = [];
-  const completing = Number(existing.state) === Order.STATE_PENDING && Number(purchase.purchaseState) === Order.STATE_PURCHASED;
-  if (completing) {
-    // Resolve the amount first so a hold is only placed for an order that can complete.
-    const completion = googlePurchaseCompletion(existing, amountColumn?.[1]);
-    // An ambiguous legacy month holds the developer's earnings, not the buyer's purchase.
-    // Google's order ID is saved below; give the hold the ID the completed purchase will have.
-    await checkGooglePurchaseAccounting({ ...existing, order_id: existing.order_id || orderId || null });
-    updates.push([Order.STATE, Order.STATE_PURCHASED], ...Object.entries(completion));
-    if (orderId && !existing.order_id) updates.push([Order.ORDER_ID, orderId]);
-  }
-  // A replacement token must not transfer an existing entitlement to another account.
-  if (existing.user_id == null || String(existing.user_id) === String(userId)) {
-    if (token && token !== existing.token) updates.push([Order.TOKEN, token]);
-    if (existing.user_id == null && userId != null) updates.push([Order.USER_ID, userId]);
-  }
-  if (updates.length) {
-    try {
-      await Order.update(updates, [
-        [Order.ID, existing.id],
-        [Order.USER_ID, existing.user_id ?? null],
-        [Order.TOKEN, existing.token],
-        [Order.STATE, existing.state],
-      ]);
-    } catch (error) {
-      if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-        throw new Error('Purchase is already registered. Please try again or contact Acode support.');
-      }
-      throw error;
-    }
-    if (completing) {
-      const [saved] = await Order.for('internal').get([Order.STATE], [Order.ID, existing.id]);
-      if (Number(saved?.state) !== Order.STATE_PURCHASED) throw new Error('Purchase not active.');
-    }
-  }
-}
 const VERSION_REGEX = /^\d+\.\d+\.\d+$/;
 const PRICE_NEEDS_WEBSITE = 'Price changes cannot be published with an API key. Update the price from the website.';
 const ID_REGEX = /^[a-z][a-z0-9._]{3,49}$/i;
@@ -264,7 +193,7 @@ router.get('/download/:id', async (req, res) => {
     if (row.price && !loggedInUser?.isAdmin) {
       // Check for user-linked purchase (Razorpay or any provider)
       if (loggedInUser) {
-        const [userOrder] = await Order.for('internal').get(
+        const userOrders = await Order.for('internal').get(
           [Order.ID, Order.TOKEN, Order.PROVIDER, Order.PACKAGE],
           [
             [Order.USER_ID, loggedInUser.id],
@@ -272,7 +201,8 @@ router.get('/download/:id', async (req, res) => {
             [Order.STATE, Order.STATE_PURCHASED],
           ],
         );
-        if (userOrder) {
+        // Someone can have bought it twice, such as on the website and in the app. One that is left is enough.
+        for (const userOrder of userOrders) {
           const purchaseValid = await verifyPurchase(userOrder, row);
           if (purchaseValid) {
             res.sendFile(path.resolve(__dirname, '../../data/plugins', `${id}.zip`));
@@ -280,7 +210,15 @@ router.get('/download/:id', async (req, res) => {
             return;
           }
           // Purchase revoked (refunded outside our system) — cancel in DB
-          await Order.update([[Order.STATE, Order.STATE_CANCELED]], [Order.ID, userOrder.id]);
+          await Order.update(
+            [
+              [Order.STATE, Order.STATE_CANCELED],
+              [Order.AMOUNT, 0],
+            ],
+            [Order.ID, userOrder.id],
+          );
+        }
+        if (userOrders.length) {
           res.status(403).send({ error: 'Purchase is no longer active.' });
           return;
         }

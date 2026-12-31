@@ -172,9 +172,10 @@ async function main() {
       next();
       return;
     }
-    // Accept if Content-Type is application/json (requires CORS preflight)
-    const contentType = req.headers['content-type'] || '';
-    if (contentType.includes('application/json')) {
+    // Accept if Content-Type is application/json (requires CORS preflight). Only the type itself counts: a parameter such as
+    // `text/plain; application/json` needs no preflight.
+    const [contentType] = (req.headers['content-type'] || '').split(';');
+    if (contentType.trim().toLowerCase() === 'application/json') {
       next();
       return;
     }

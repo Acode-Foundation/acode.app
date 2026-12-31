@@ -6,6 +6,7 @@ const downloadReport = require('./downloadGr');
 const calcEarnings = require('./calcEarnings');
 const UserEarnings = require('../entities/userEarnings');
 const PaymentMethod = require('../entities/paymentMethod');
+const PurchaseOrder = require('../entities/purchaseOrder');
 const sendEmail = require('./sendEmail');
 const AppConfig = require('../entities/appConfig');
 const ActiveRun = require('../entities/activeRun');
@@ -44,6 +45,8 @@ async function runFromCommandLine(yearArg, monthArg) {
     log.error('Earnings run not started', { error });
     process.exitCode = 1;
   }
+  // A request that Google never answered would keep the process open. Emails still have time to be sent.
+  setTimeout(() => process.exit(), 60_000).unref();
 }
 
 /**
@@ -92,6 +95,7 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
     const [previousYear, previousMonth] = previous(year, month);
     const report = await downloadReport(year, month + 1);
     const reportOfPreviousMonth = await downloadReport(previousYear, previousMonth + 1);
+    await assertReported(year, month, report, reportOfPreviousMonth);
 
     // Include adjacent report entries for the same order. Invalid entries from either
     // month intentionally hold its developer rather than risk a partial settlement.
@@ -142,8 +146,11 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
 
     const problems = [];
     if (heldUsers.length) {
+      const others = users.length > heldUsers.length + failedUsers.length ? 'Other users completed; review' : 'Review';
+      // Developers held for the same month have the same reason.
+      const reasons = [...new Set(holdReasons)].join(' ');
       problems.push(
-        `Earnings completed with holds for users: ${heldUsers.join(', ')}. Other users completed; review held users and payment links before a targeted retry. ${holdReasons.join(' ')}`,
+        `Earnings completed with holds for users: ${heldUsers.join(', ')}. ${others} held users and payment links before a targeted retry. ${reasons}`,
       );
     }
     if (failedUsers.length) {
@@ -281,6 +288,29 @@ async function updateEarnings(yearArg, monthArg, { prepare, started } = {}) {
       error.message += `. The developers could NOT be held yet; run ${year}-${month + 1} again before the next payout.`;
     }
   }
+}
+
+/**
+ * An order without a report entry is counted with an estimate, which can be more than Google pays. That is meant for single
+ * orders, so a month with Google sales is not calculated without its reports. In a month without any, they may be missing.
+ * The report of the month before must exist, and may only be empty if it had none. `recalculateEarnings` refuses the same.
+ */
+async function assertReported(year, month, report, reportOfPreviousMonth) {
+  if (report.length && reportOfPreviousMonth.length) return;
+  const start = moment({ year, month });
+  const previousStart = moment(start).subtract(1, 'month');
+  const hasSales = (from) => PurchaseOrder.hasGoogleSales(from.format('YYYY-MM-DD'), moment(from).add(1, 'month').format('YYYY-MM-DD'));
+  if (!(await hasSales(start))) return;
+
+  const unavailable = [];
+  if (!report.length) unavailable.push(start.format('YYYY-MM'));
+  if (reportOfPreviousMonth.missing || (!reportOfPreviousMonth.length && (await hasSales(previousStart)))) {
+    unavailable.push(previousStart.format('YYYY-MM'));
+  }
+  if (!unavailable.length) return;
+  throw new Error(
+    `${start.format('YYYY-MM')} has Google Play sales, but Google's earnings report of ${unavailable.join(' and ')} is missing or empty`,
+  );
 }
 
 /** Keeps the alert readable when everything fails for the same reason. */

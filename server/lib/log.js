@@ -99,19 +99,30 @@ function describeDetail(name, value) {
 }
 
 /** With its code and cause, because `fetch failed` alone says nothing. */
-function describeError({ name, message, code, cause }) {
-  const more = [code, cause instanceof Error && (cause.message || cause.code)].filter((text) => text && !String(message).includes(text));
-  return `${name}: ${message}${more.length ? ` (${more.join(', ')})` : ''}`;
+function describeError(error) {
+  try {
+    const { name, message, code, cause } = error;
+    const more = [code, cause instanceof Error && (cause.message || cause.code)].filter((text) => text && !String(message).includes(text));
+    return `${name}: ${message}${more.length ? ` (${more.join(', ')})` : ''}`;
+  } catch {
+    // Of a package that has something else than texts in it, such as a Symbol.
+    return 'Error that can’t be described';
+  }
 }
 
 /** Where it happened, one place per line. The message is in the details already. */
 function readStack(error) {
-  if (typeof error?.stack !== 'string' || located.has(error)) return '';
+  let stack;
+  let message;
+  try {
+    stack = error?.stack;
+    message = String(error?.message);
+  } catch {}
+  if (typeof stack !== 'string' || located.has(error)) return '';
   located.add(error);
   // Without the message, because it can contain lines that look like places.
-  const message = String(error.message);
-  const start = error.stack.indexOf(message);
-  return error.stack
+  const start = stack.indexOf(message);
+  return stack
     .slice(start < 0 ? 0 : start + message.length)
     .slice(0, 10000)
     .split('\n')
@@ -155,10 +166,27 @@ function watchConsole() {
     console[method] = (...values) => {
       if (level < LOWEST) return;
       const error = values.find((value) => value instanceof Error);
-      const texts = values.filter((value) => value !== error);
-      write(level, 'console', formatWithOptions(INSPECT, ...texts).slice(0, 2 * MAX_MESSAGE) || 'Error', { error });
+      const text = formatValues(values, error).slice(0, 2 * MAX_MESSAGE);
+      // An empty line, which only separates others.
+      if (!text.trim() && !error) return;
+      write(isNodeWarning(values[0]) ? WARN : level, 'console', text || 'Error', { error });
     };
   }
+}
+
+/** Without the Error, which is in the details, unless a placeholder such as `%s` is for it: the other values would move up. */
+function formatValues(values, error) {
+  const places = typeof values[0] === 'string' ? (values[0].match(/%[sdifjoOc]/g)?.length ?? 0) : 0;
+  const index = values.indexOf(error);
+  let texts = values;
+  if (error && index > 0 && index <= places) texts = values.with(index, describeError(error));
+  else if (error) texts = values.filter((value) => value !== error);
+  return formatWithOptions(INSPECT, ...texts);
+}
+
+/** Node prints its own warnings, such as of a deprecated function, with `console.error`: `(node:123) DeprecationWarning: …`. */
+function isNodeWarning(text) {
+  return typeof text === 'string' && text.startsWith(`(${process.release.name}:${process.pid}) `);
 }
 
 module.exports = Object.assign(createLog, { LEVELS, start, areas: () => [...areas].sort() });

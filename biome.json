@@ -5,6 +5,7 @@
     "ignoreUnknown": true,
     "includes": [
       "**",
+      "!!**/.claude/worktrees",
       "!**/data/*",
       "!**/*.css",
       "!**/*.scss",
