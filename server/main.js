@@ -44,6 +44,7 @@ const { fileInDir } = require('./lib/pluginScanner');
 const { sendSponsorImage } = require('./lib/sponsorImage');
 const { sendPluginIcon } = require('./lib/pluginIcons');
 const { sendPublicAsset, isHashed, homePosterSrcset } = require('./lib/publicAssets');
+const emptyBody = require('./lib/emptyBody');
 const errorHandler = require('./lib/errorHandler');
 const {
   createMetadataContext,
@@ -212,6 +213,7 @@ async function main() {
     express.json({ limit: '50mb' })(req, res, next);
   });
 
+  app.use(emptyBody);
   app.use(resumeRequest);
   app.get('/ai/oauth/openrouter', aiOAuthCallback);
 

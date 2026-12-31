@@ -683,6 +683,10 @@ router.post('/order', async (req, res) => {
   try {
     const loggedInUser = await getLoggedInUser(req);
     const { id, token, package: packageName } = req.body;
+    if (typeof id !== 'string' || typeof token !== 'string' || typeof packageName !== 'string') {
+      res.status(400).send({ error: 'Plugin id, token and package name are required.' });
+      return;
+    }
     const [plugin] = await Plugin.get([Plugin.ID, id]);
     if (!plugin) {
       res.status(404).send({ error: 'Not found' });
