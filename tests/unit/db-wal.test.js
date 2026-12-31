@@ -23,15 +23,27 @@ function worker(script) {
 
 const journalMode = (db) => db.pragma('journal_mode', { simple: true });
 
-it('creates the database in WAL mode, with foreign keys and durable commits', () => {
-  const settings = worker(`(db) => ({
+/**
+ * Read after a write: a connection takes what the file says with its first statement, and better-sqlite3 is built to
+ * lower `synchronous` to NORMAL for a file in WAL mode, which no longer syncs a commit to disk.
+ */
+const SETTINGS = `(db) => {
+  db.exec('CREATE TABLE IF NOT EXISTS probe (id INTEGER)');
+  db.prepare('INSERT INTO probe VALUES (1)').run();
+  return {
     mode: db.pragma('journal_mode', { simple: true }),
     keys: db.pragma('foreign_keys', { simple: true }),
     sync: db.pragma('synchronous', { simple: true }),
     limit: db.pragma('journal_size_limit', { simple: true }),
-  })`);
-  // 2 is FULL.
-  expect(settings).toEqual({ mode: 'wal', keys: 1, sync: 2, limit: 64 * 1024 * 1024 });
+  };
+}`;
+// 2 is FULL.
+const DURABLE = { keys: 1, sync: 2, limit: 64 * 1024 * 1024 };
+
+it('creates the database in WAL mode, with foreign keys and durable commits', () => {
+  expect(worker(SETTINGS)).toEqual({ mode: 'wal', ...DURABLE });
+  // The next worker finds the file in WAL mode already.
+  expect(worker(SETTINGS)).toEqual({ mode: 'wal', ...DURABLE });
 });
 
 it('switches a database of an earlier version, also while a worker of that version has it open', () => {
@@ -53,6 +65,7 @@ it('switches a database of an earlier version, also while a worker of that versi
       worker(`(db) => { db.prepare('INSERT INTO note VALUES (?)').run('new'); return db.prepare('SELECT text FROM note').pluck().all(); }`),
     ).toEqual(['before', 'after', 'new']);
     expect(old.prepare('SELECT COUNT(*) FROM note').pluck().get()).toBe(3);
+    expect(worker(SETTINGS)).toEqual({ mode: 'wal', ...DURABLE });
   } finally {
     old.close();
   }
@@ -66,7 +79,7 @@ it('starts in the old mode while another process writes, and switches at the nex
     // SQLite refuses at once, and the worker goes on without WAL.
     expect(worker(journalMode.toString())).toBe('delete');
     old.exec('COMMIT');
-    expect(worker(journalMode.toString())).toBe('wal');
+    expect(worker(SETTINGS)).toEqual({ mode: 'wal', ...DURABLE });
   } finally {
     old.close();
   }

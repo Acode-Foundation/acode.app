@@ -16,21 +16,25 @@ if (!fs.existsSync(dbFile)) {
 
 const db = sqlite3(dbFile);
 
+// Payments and earnings are in here, so a commit is synced to disk and survives a power failure. It must be said:
+// better-sqlite3 is built to lower this to NORMAL for a database in WAL mode, which syncs only now and then.
+db.pragma('synchronous = FULL');
 useWal();
+// Of this connection, also if another worker was the one to switch.
+db.pragma(`journal_size_limit = ${WAL_BYTES}`);
 // Enable foreign key constraints
 db.pragma('foreign_keys = ON');
 
 /**
  * Write-ahead logging: readers in every cluster worker go on while one of them writes. The mode is stored in the file,
- * so this changes it once. A worker of an earlier version that still has the file open switches at its next query.
- * `synchronous` stays FULL, because payments and earnings are in here and a commit must survive a power failure.
+ * so this changes it once. A worker of an earlier version that still has the file open switches at its next query,
+ * and syncs its commits only now and then until it is replaced.
  */
 function useWal() {
   let mode;
   let error;
   try {
     mode = db.pragma('journal_mode = WAL', { simple: true });
-    db.pragma(`journal_size_limit = ${WAL_BYTES}`);
   } catch (failure) {
     // Another process was writing at that moment. SQLite doesn't wait for a change of the mode.
     error = failure;
