@@ -8,6 +8,14 @@ const RETRY_MS = [1000, 2000, 4000, 8000];
 const START_DELAY = 30_000;
 const HOUR = 3_600_000;
 
+/** @type {Set<CronJob>} */
+const jobs = new Set();
+/** @type {Set<NodeJS.Timeout>} */
+const timers = new Set();
+/** @type {Set<Promise<boolean>>} */
+const running = new Set();
+let stopped = false;
+
 /**
  * Runs a job in one process only. Every cluster worker calls this for the same scheduled time, and the first one
  * to add the row in the shared database runs the task. No worker is special, so it doesn't matter which are up.
@@ -21,6 +29,18 @@ const HOUR = 3_600_000;
  * @returns {Promise<boolean>} whether this process ran it
  */
 async function runOnce(job, scheduledAt, task, onClaim, repeat) {
+  // A worker that is stopping would be ended in the middle of it. The other workers claim this time.
+  if (stopped) return false;
+  const run = claimAndRun(job, scheduledAt, task, onClaim, repeat);
+  running.add(run);
+  try {
+    return await run;
+  } finally {
+    running.delete(run);
+  }
+}
+
+async function claimAndRun(job, scheduledAt, task, onClaim, repeat) {
   const slot = scheduledAt.toISOString().replace(/\.\d+Z$/, 'Z');
   const claimed = await claim(job, slot, onClaim, repeat);
   if (!claimed) return false;
@@ -67,8 +87,11 @@ function schedule(job, cronTime, task, onClaim) {
     await runOnce(job, scheduledAt, task, onClaim);
   });
   planned = cron.nextDate().toJSDate();
+  // Not after `stopAll`, which is also how `node server/main --check` loads the jobs without running any.
+  if (stopped) return cron;
   cron.start();
   if (!cron.isActive) log.error('Job not scheduled', { job });
+  jobs.add(cron);
   return cron;
 }
 
@@ -81,10 +104,27 @@ function schedule(job, cronTime, task, onClaim) {
  * @param {() => Promise<void>} task
  */
 function runMissed(job, cronTime, task) {
+  if (stopped) return;
   const timer = setTimeout(() => {
+    timers.delete(timer);
     runOnce(job, lastPlanned(cronTime), task, undefined, true).catch((error) => log.error('Missed run of a job failed', { job, error }));
   }, START_DELAY);
   timer.unref();
+  timers.add(timer);
+}
+
+/**
+ * For when the worker stops: it starts no job anymore, here or later.
+ * @returns {Promise<void>} when the jobs that are running have ended. A deploy waits for them only for a while (see
+ * `server/lib/shutdown.js`), and a job that takes longer is interrupted as before.
+ */
+async function stopAll() {
+  stopped = true;
+  for (const cron of jobs) cron.stop();
+  jobs.clear();
+  for (const timer of timers) clearTimeout(timer);
+  timers.clear();
+  await Promise.allSettled([...running]);
 }
 
 /** The package only knows the next time, so this looks further and further back. */
@@ -98,4 +138,4 @@ function lastPlanned(cronTime) {
   return last.toJSDate();
 }
 
-module.exports = { runMissed, runOnce, schedule };
+module.exports = { runMissed, runOnce, schedule, stopAll };

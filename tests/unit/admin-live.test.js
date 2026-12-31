@@ -51,6 +51,15 @@ it('accepts signed-in admins on our own pages only', async () => {
   expect(live.wss.clients.size).toBe(1);
 });
 
+it('closes its connections when the worker stops, so that pages connect to another one', async () => {
+  const socket = await connect();
+  const closed = new Promise((resolve) => socket.on('close', resolve));
+  await live.close();
+  expect(await closed).toBe(1012);
+  expect(live.wss.clients.size).toBe(0);
+  await expect(connect()).rejects.toThrow('503');
+});
+
 it('answers other upgrade requests as plain HTTP', async () => {
   const body = await new Promise((resolve, reject) => {
     const request = http.get({ port, host: '127.0.0.1', path: '/plugins', headers: { Connection: 'Upgrade', Upgrade: 'h2c' } }, (res) => {

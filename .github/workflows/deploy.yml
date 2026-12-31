@@ -5,6 +5,11 @@ on:
     branches:
       - main
 
+# One at a time. A deploy that waits starts when the one before it has ended.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   Deploy:
     runs-on: ubuntu-latest
@@ -17,7 +22,10 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           passphrase: ${{ secrets.SSH_PASSPHRASE }}
+          # The deploy waits up to 10 minutes for the monthly earnings run.
+          command_timeout: 30m
           script: |
+            set -e
             export PATH="/home/${{ secrets.SSH_USER }}/.nvm/versions/node/v24.16.0/bin/:$PATH"
             if ! command -v git &> /dev/null
             then
@@ -26,7 +34,5 @@ jobs:
             fi
             cd ~/sites/acode.app
             git restore .
-            git pull
-            npm install
-            npm run build
-            pm2 restart acode.app
+            git pull --ff-only
+            bash scripts/deploy.sh

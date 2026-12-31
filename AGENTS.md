@@ -18,6 +18,7 @@
 ├── AGENTS.md               # This file (agent/contributor guide)
 ├── package.json            # Scripts & dependencies
 ├── webpack.config.js       # Webpack 5 config (entries: main.js, polyfills.js, consent.js, assets.js)
+├── ecosystem.config.cjs    # How pm2 runs the site (see Deploys)
 ├── biome.json              # Linter/formatter config
 ├── .env                    # Environment variables
 ├── constants.mjs           # Shared constants
@@ -198,6 +199,20 @@ PORT, HOST, NODE_ENV, admin credentials, email SMTP, Razorpay keys (PG_KEY_ID, P
 - `npm run reports` — Download sales reports
 - `npm run test:integration` — Skipped unless `GOOGLE_PLAY_WRITE_TESTS=true`, because it changes live Google Play products with `data/key.json`. It may only touch its own product (`tests/integration/playTestProduct.js`), never one of a real plugin, and restores it afterwards
 
+## Deploys
+A push to `main` runs `scripts/deploy.sh` on the server (`.github/workflows/deploy.yml`). It never stops the site, and a step that fails ends it while the workers of the version before go on:
+1. `npm install`, only if `package-lock.json` changed.
+2. The build, into a new folder in `public-builds` that starts as a copy of the one that is served (`dev/publicBuilds.cjs`). On the server `public` is a link to the latest of them, which is replaced in one step. Never build into `public` there: the folder is emptied first, so the site has no scripts until the build ends.
+3. `node server/main --check`, the gate: it runs the migrations and loads all that a worker loads at its start, without serving or running jobs, and waits up to 10 minutes for the monthly earnings run. pm2 replaces the workers even if the new ones can't start, so whatever a worker needs must fail here: load it in `start()` or `main()` of `server/main.js`, not at the first request.
+4. `pm2 startOrReload ecosystem.config.cjs`, which replaces the workers one by one. A new one tells pm2 when it listens (`process.send('ready')`). Only then does the one before it get SIGINT, and `server/lib/shutdown.js` lets it end what it began: it takes no new connections, answers the requests that are open, closes the live sockets of the admin panel, starts no cron job and waits for the one that runs. After 25 seconds it exits anyway, and pm2 ends it after 30 (`kill_timeout`).
+5. It asks `/api/status` and pm2 whether all workers are online.
+
+What follows from that:
+- Workers of two versions run at the same time for some seconds, and the ones before run against the new schema. So a migration only adds: a column or table that the version before uses is removed or renamed in a later deploy.
+- A request may take up to 25 seconds, also during a deploy. Work that goes on after the answer, in a promise that nobody waits for, is cut. Cron jobs that take longer are interrupted as before, except the monthly earnings run.
+- What keeps a connection open or works on its own (a socket server, a queue) needs a closer in `shutdown.watch(server, [...])`, or the worker waits the whole 25 seconds for it.
+- `ecosystem.config.cjs` is read when pm2 starts the app. After changing it: `pm2 delete acode.app && pm2 start ecosystem.config.cjs && pm2 save`, which stops the site for some seconds.
+
 ## Coding Conventions
 - SCSS with BEM-like naming, CSS Modules (.module.scss) for component-scoped styles
 - Custom JSX: html-tag-js with <>...</> fragments, functional components returning JSX
@@ -231,7 +246,7 @@ PORT, HOST, NODE_ENV, admin credentials, email SMTP, Razorpay keys (PG_KEY_ID, P
   - Pages that everyone opens don't use Moment: `lib/relativeTime.js` has `since`, `fromNow`, `formatDate` and `parseDate` with the same texts (tested against Moment). Libraries for one feature are loaded with `import()`; code is highlighted with the common languages, and all of them are only loaded for a readme that names another one
   - Icons of plugins in lists use `{...pluginIcon(id, size)}` (`lib/pluginIcon.js`), because uploaded ones have up to thousands of pixels. `GET /plugin-icon/:id?size=96|192|288` sends a small WebP (`server/lib/pluginIcons.js`, kept in memory per worker, two made at a time), and the original without a size or while too many wait. An address may ask for 3000 a minute (`pluginIconLimiter`)
   - Long work is done in parts while the page is idle, such as the answers of closed questions on `/faqs`, which are rendered at once when they are opened
-  - Lazy scripts and styles have a hash of their content in the name (production builds only) and are cached for good; `main`, `polyfills` and `consent` keep their names and are checked at every visit. A deploy builds into the folder that is being served, so `dev/buildOutput.cjs` keeps them and the hashed media of earlier builds for a week after they were replaced (`public/.hashed.json` names the current ones), for tabs that are still open. An older tab reloads itself when it opens another page and the server says that its file is gone (`reloadForNewVersion` in `client/main.js`, at most once a minute), but not when the connection failed. A missing one is a 404 that no cache keeps, never the HTML of the site
+  - Lazy scripts and styles have a hash of their content in the name (production builds only) and are cached for good; `main`, `polyfills` and `consent` keep their names and are checked at every visit. A deploy builds into a copy of the folder that is being served (see Deploys), and `dev/buildOutput.cjs` keeps them and the hashed media of earlier builds for a week after they were replaced (`public/.hashed.json` names the current ones), for tabs that are still open. An older tab reloads itself when it opens another page and the server says that its file is gone (`reloadForNewVersion` in `client/main.js`, at most once a minute), but not when the connection failed. A missing one is a 404 that no cache keeps, never the HTML of the site
   - Measure before adding `content-visibility`: on `/plugins` and the home page it made scrolling slower and loading not faster
 - **Glass** (`client/lib/glass.js`): sets `data-glass` on `<html>`. Empty: flat, in the efficiency mode and for people who ask for more contrast. `light`: clear cards and controls, and what floats is opaque, with data saver or where scrolling was slow. `frost`: what floats blurs so much that only colors come through, for people who ask for less transparency. `blur`: clear glass on `floating` surfaces. High-end devices (8 cores, 8 GB) also get `data-glass-cards`: cards blur the page behind their edges and are clear in the middle (`::before` of `glass-card`, with `--card-filter` and a mask). Controls never blur. It measures frames: when scrolling is slow, or a third of the frames are skipped (`skippedShare`; a screen that always draws 30 a second is not slow), cards lose their blur first, then everything falls back to `light`, and then to the efficiency mode.
   - A card is a layer of its own (`isolation`): put floating buttons outside of cards (`actions` of `PluginStatus`), and lists that hang out of a card need a `z-index` on the card. A card that scrolls, or that is in a card, sets `--card-edge: none`. Don't use `::before` of a card.

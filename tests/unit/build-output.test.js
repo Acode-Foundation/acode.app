@@ -70,3 +70,58 @@ it('empties a folder without a manifest and accepts one that is missing', () => 
   cleanOutput(output);
   expect(files()).toEqual([]);
 });
+
+describe('a build beside the folder that is served', () => {
+  const { prepare, serve, BUILDS, KEEP } = require('../../dev/publicBuilds.cjs');
+  let live;
+  const served = () => fs.readdirSync(live).sort();
+
+  beforeEach(() => {
+    live = path.join(directory, 'public');
+  });
+
+  it('leaves the served folder complete while it builds, keeps the files of open tabs and switches in one step', async () => {
+    const start = Date.now();
+    // As a server has it before its first deploy of this kind: a folder.
+    const first = await build('one', start);
+    const before = served();
+
+    output = prepare(directory, 'two');
+    expect(files()).toEqual(before);
+    const second = await build('two', start + DAY);
+    expect(second.kept).toEqual([MANIFEST, ...first.hashed].sort());
+    expect(served()).toEqual(before);
+
+    serve(directory, output);
+    expect(fs.lstatSync(live).isSymbolicLink()).toBe(true);
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'two'));
+    expect(served()).toEqual([MANIFEST, ...first.hashed, ...second.hashed, 'main.min.js'].sort());
+    expect(fs.readdirSync(path.join(directory, BUILDS)).sort()).toEqual(['before-two', 'two']);
+
+    // From now on a link replaces a link, and files that were replaced a week ago go as before.
+    output = prepare(directory, 'three');
+    const third = await build('three', start + 9 * DAY);
+    serve(directory, output);
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'three'));
+    expect(served()).toEqual([MANIFEST, ...second.hashed, ...third.hashed, 'main.min.js'].sort());
+    expect(fs.existsSync(`${live}.next`)).toBe(false);
+  });
+
+  it('keeps the latest builds only', async () => {
+    for (const name of ['one', 'two', 'three', 'four', 'five']) {
+      output = prepare(directory, name);
+      await build(name, Date.now());
+      serve(directory, output);
+    }
+    expect(fs.readdirSync(path.join(directory, BUILDS)).sort()).toEqual(['five', 'four', 'three']);
+    expect(KEEP).toBe(3);
+    expect(served()).toContain('main.min.js');
+  });
+
+  it('refuses a folder without a build, and a name that was used', () => {
+    output = prepare(directory, 'empty');
+    expect(() => serve(directory, output)).toThrow('No build');
+    expect(fs.existsSync(live)).toBe(false);
+    expect(() => prepare(directory, 'empty')).toThrow('already exists');
+  });
+});
