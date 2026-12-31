@@ -46,7 +46,11 @@ it('gives zeros without any sales', () => {
   expect(daily).toHaveLength(365);
   expect(daily.at(-1).day).toBe('2026-12-31');
   expect(monthly).toHaveLength(12);
-  expect(stores).toEqual({ google: { syncedAt: null, estimated: [], hasThisMonth: false }, apple: { syncedAt: null, since: null } });
+  expect(stores).toEqual({
+    loading: false,
+    google: { syncedAt: null, estimated: [], hasThisMonth: false, hasOlderMonths: false },
+    apple: { syncedAt: null, since: null },
+  });
 });
 
 it('splits every product by store into fees, the share of developers and profit', () => {
@@ -259,6 +263,24 @@ it('counts refunded sales in every store alike', () => {
   // The refund did not find the sponsor.
   db.exec("UPDATE sponsor SET status = 0 WHERE order_id = 'web'");
   expect(current()).toEqual(now);
+});
+
+it('says whether a month of the last two years is missing on Google Play', () => {
+  const hasOlderMonths = () => revenue.overview().stores.google.hasOlderMonths;
+  for (let count = 1; count <= 24; count++) covered(new Date(Date.UTC(2026, 11 - count, 1)).toISOString().slice(0, 7));
+  expect(hasOlderMonths()).toBe(true);
+  db.exec("DELETE FROM store_sales_period WHERE period = '2025-07'");
+  expect(hasOlderMonths()).toBe(false);
+});
+
+it('says that sales are being loaded, but not for a run whose process stopped', () => {
+  const isLoading = () => revenue.overview().stores.loading;
+  insert('active_run', { name: 'earnings', detail: '2026:10', seen_at: NOW });
+  expect(isLoading()).toBe(false);
+  insert('active_run', { name: 'store-sales', seen_at: NOW - 60_000 });
+  expect(isLoading()).toBe(true);
+  db.prepare('UPDATE active_run SET seen_at = ?').run(NOW - 300_000);
+  expect(isLoading()).toBe(false);
 });
 
 it('counts a refunded sale of the website on its own day, and the refund on its day', () => {

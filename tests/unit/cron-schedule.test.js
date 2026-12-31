@@ -1,4 +1,4 @@
-import { fork } from 'node:child_process';
+import { fork, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -123,6 +123,88 @@ describe('schedule', () => {
   });
 });
 
+describe('runMissed', () => {
+  const TIME = '20 */3 * * *';
+  // The time zone of the server decides which hours are planned, but not the distance between them.
+  const claimed = (db) => rows(db).map((row) => Date.parse(row.scheduled_at));
+  beforeEach(() => vi.useFakeTimers({ now: new Date('2026-12-31T19:57:00Z') }));
+
+  it('runs the last planned time in one worker soon after the start, and not again after another one', async () => {
+    const task = vi.fn(async () => {});
+    const [a, b, c] = [worker(), worker(), worker()];
+    for (const { runMissed } of [a, b]) runMissed('sales', TIME, task);
+    // A worker that crashes at once claims nothing.
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(task).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(task).toHaveBeenCalledOnce();
+    const [slot] = claimed(a.db);
+    expect(slot).toBeLessThanOrEqual(Date.now());
+    expect(Date.now() - slot).toBeLessThan(3 * 3600 * 1000);
+
+    c.runMissed('sales', TIME, task);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(task).toHaveBeenCalledOnce();
+
+    // The next planned one is a run of its own.
+    jobs = [c.schedule('sales', TIME, task)];
+    await vi.advanceTimersByTimeAsync(3 * 3600 * 1000);
+    expect(task).toHaveBeenCalledTimes(2);
+    expect(claimed(a.db)[1] - slot).toBe(3 * 3600 * 1000);
+  });
+
+  it('leaves a time alone that was run as planned, or failed', async () => {
+    const { db, runMissed, schedule } = worker();
+    const task = vi.fn().mockRejectedValue(new Error('No network'));
+    jobs = [schedule('sales', TIME, task)];
+    await vi.advanceTimersByTimeAsync(3 * 3600 * 1000);
+    expect(task).toHaveBeenCalledOnce();
+    runMissed('sales', TIME, task);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(task).toHaveBeenCalledOnce();
+    expect(rows(db)).toHaveLength(1);
+  });
+
+  it('repeats an interrupted run once, in one worker, but not while its process is still there', async () => {
+    const [a, b] = [worker(), worker()];
+    const task = vi.fn(async () => {});
+    const start = async () => {
+      for (const { runMissed } of [a, b]) runMissed('sales', TIME, task);
+      await vi.advanceTimersByTimeAsync(31_000);
+    };
+    await start();
+    const [{ scheduled_at: slot }] = rows(a.db);
+    const interrupt = (pid) => a.db.prepare('UPDATE cron_run SET finished_at = NULL, pid = ?').run(pid);
+    const { pid: gone } = spawnSync(process.execPath, ['--version']);
+    a.db.exec("DELETE FROM cron_run WHERE job <> 'sales'");
+    task.mockClear();
+
+    interrupt(process.ppid);
+    await start();
+    expect(task).not.toHaveBeenCalled();
+
+    interrupt(gone);
+    // The planned run itself never takes one over.
+    expect(await a.runOnce('sales', new Date(slot), task)).toBe(false);
+    await start();
+    expect(task).toHaveBeenCalledOnce();
+    expect(rows(a.db)).toEqual([{ job: 'sales', scheduled_at: slot, finished: 1, error: null }]);
+
+    // It may be what stops the process, so the second time is the last.
+    a.db.prepare("UPDATE cron_run SET finished_at = NULL, pid = ?, error = 'Interrupted before'").run(gone);
+    await start();
+    expect(task).toHaveBeenCalledOnce();
+  });
+
+  it('finds the last time of rare jobs, and logs a failure instead of ending the process', async () => {
+    const { db, runMissed } = worker();
+    runMissed('rare', '0 0 16 * *', vi.fn().mockRejectedValue(new Error('No network')));
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(claimed(db)).toEqual([new Date(2026, 11, 16).getTime()]);
+    expect(rows(db)[0].error).toBe('No network');
+  });
+});
+
 describe('runOnce', () => {
   it('keeps jobs and times apart', async () => {
     const { db, runOnce } = worker();
@@ -175,11 +257,15 @@ describe('runOnce', () => {
 describe('jobs', () => {
   it('schedules every job through the claim', () => {
     const schedule = vi.fn();
+    const runMissed = vi.fn();
     const job = async () => {};
     const stubs = Object.fromEntries(
-      ['updateOrders', 'updateEarnings', 'cleanDb', 'updateSponsors', 'updateRazorpayOrders'].map((name) => [`crons/${name}.js`, job]),
+      ['updateOrders', 'updateEarnings', 'cleanDb', 'updateSponsors', 'updateRazorpayOrders', 'updateStoreSales'].map((name) => [
+        `crons/${name}.js`,
+        job,
+      ]),
     );
-    const { db, load } = loadWithDb(file, { ...stubs, 'crons/schedule.js': { schedule } });
+    const { db, load } = loadWithDb(file, { ...stubs, 'crons/schedule.js': { runMissed, schedule } });
     open.push(db);
     load('crons/index.js');
     expect(schedule.mock.calls.map(([name, time]) => [name, time])).toEqual([
@@ -189,6 +275,37 @@ describe('jobs', () => {
       ['store-sales', '20 */3 * * *'],
       ['razorpay-sync', '*/15 * * * *'],
     ]);
+    // Another time would claim a run of its own.
+    expect(runMissed.mock.calls).toEqual([schedule.mock.calls[3]]);
+  });
+
+  it('loads store sales in one process at a time, marked as active, also after a failure or an interrupted run', async () => {
+    let finish;
+    const syncStoreSales = vi.fn(() => new Promise((resolve, reject) => (finish = { resolve, reject })));
+    const [a, b] = [worker(), worker()].map(({ load }) => load);
+    const stub = (load) => vi.spyOn(load('lib/storeSales.js'), 'syncStoreSales').mockImplementation(syncStoreSales);
+    stub(a);
+    stub(b);
+    const [first, second] = [a('crons/updateStoreSales.js'), b('crons/updateStoreSales.js')];
+    const isActive = () => b('entities/activeRun.js').isActive('store-sales');
+
+    // One that hangs, and one whose process stopped a moment ago.
+    for (let count = 0; count < 2; count++) a('entities/activeRun.js').start('store-sales').abandon();
+    open[0].exec('UPDATE active_run SET seen_at = seen_at - 301000 WHERE id = 1');
+    open[0].prepare('UPDATE active_run SET pid = ? WHERE id = 2').run(spawnSync(process.execPath, ['--version']).pid);
+    const run = first();
+    expect(isActive()).toBe(true);
+    await second();
+    expect(syncStoreSales).toHaveBeenCalledOnce();
+    finish.reject(new Error('No network'));
+    await expect(run).rejects.toThrow('No network');
+    expect(isActive()).toBe(false);
+    expect(open[0].prepare('SELECT COUNT(*) FROM active_run').pluck().get()).toBe(0);
+
+    const next = second();
+    finish.resolve();
+    await next;
+    expect(syncStoreSales).toHaveBeenCalledTimes(2);
   });
 });
 

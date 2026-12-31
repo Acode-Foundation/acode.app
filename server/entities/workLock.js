@@ -1,6 +1,7 @@
 const os = require('node:os');
 const Entity = require('./entity');
 const db = require('../lib/db');
+const isRunning = require('../lib/isRunning');
 
 // One row per lock held right now, by any process that uses this database. See lib/processLock.js.
 const table = `CREATE TABLE IF NOT EXISTS work_lock (
@@ -60,15 +61,6 @@ class WorkLock extends Entity {
     if (seenAt <= Date.now() - this.STALE_MS) return true;
     // A process of this machine that is gone can't come back, so there is no need to wait.
     return host === HOST && !isRunning(pid);
-  }
-}
-
-function isRunning(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code !== 'ESRCH';
   }
 }
 

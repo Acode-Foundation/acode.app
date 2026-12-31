@@ -1,5 +1,6 @@
 const Entity = require('./entity');
 const db = require('../lib/db');
+const isRunning = require('../lib/isRunning');
 const log = require('../lib/log')('db');
 
 // Long runs that other processes have to know about: cluster workers, and scripts started by hand.
@@ -14,6 +15,7 @@ const table = `CREATE TABLE IF NOT EXISTS active_run (
 class ActiveRun extends Entity {
   /** The monthly earnings run. Its detail is `year:month`, with months from 0 to 11. */
   EARNINGS = 'earnings';
+  STORE_SALES = 'store-sales';
   HEARTBEAT_MS = 30 * 1000;
   /** A process that stopped without finishing no longer counts after this time. */
   STALE_MS = 5 * 60 * 1000;
@@ -75,6 +77,13 @@ class ActiveRun extends Entity {
   /** Forgets an interrupted run, unless it turned out to be only stalled and went on. */
   remove({ id, seen_at: seenAt }) {
     db.prepare('DELETE FROM active_run WHERE id = ? AND seen_at = ?').run(id, seenAt);
+  }
+
+  /** Forgets runs whose process stopped, also a moment ago. Not for runs that `interrupted` has to find. */
+  removeStopped(name) {
+    for (const run of db.prepare('SELECT * FROM active_run WHERE name = ?').all(name)) {
+      if (run.seen_at <= Date.now() - this.STALE_MS || !isRunning(run.pid)) this.remove(run);
+    }
   }
 
   /** Whether any process is doing this run now. To act on it safely, call it inside an immediate transaction. */

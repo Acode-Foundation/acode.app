@@ -284,4 +284,4 @@ async function syncStoreSales(services = {}) {
   if (problems.length) throw new Error(problems.join(' '));
 }
 
-module.exports = { APPLE, GOOGLE, monthOf, readEarnings, readSales, syncStoreSales };
+module.exports = { APPLE, GOOGLE, addMonths, monthOf, readEarnings, readSales, syncStoreSales };

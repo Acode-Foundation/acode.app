@@ -193,18 +193,25 @@ const shareOf = (value, revenue) => (revenue > 0 ? `${Math.round((value / revenu
 const isOld = (syncedAt) => Date.now() - Date.parse(syncedAt) > 86_400_000;
 
 /** What is missing in the numbers. */
-function warnings({ google, apple }, unknownOrders) {
+function warnings({ loading, google, apple }, unknownOrders) {
   const texts = [];
-  if (!google.syncedAt) texts.push('Pro on Google Play is missing: its sales are loaded every three hours, and that did not work yet.');
-  else {
-    if (isOld(google.syncedAt)) {
-      texts.push(`Sales on Google Play could not be updated since ${fromNow(new Date(google.syncedAt))}. The reason is in the Logs tab.`);
-    }
-    if (!google.hasThisMonth)
-      texts.push('Pro on Google Play is missing for this month, because its sales are not loaded yet. Problems are in the Logs tab.');
+  const isComplete = google.syncedAt && google.hasThisMonth && google.hasOlderMonths && apple.syncedAt;
+  if (loading && !isComplete) {
+    texts.push('Sales in the stores are being loaded, so Pro is not complete yet. Refresh this tab in a few minutes.');
+  } else if (!google.syncedAt) {
+    const stores = apple.syncedAt ? 'on Google Play' : 'on Google Play and in the App Store';
+    texts.push(`Pro ${stores} is missing until its sales are loaded, which is tried every three hours. Problems are in the Logs tab.`);
+  } else {
+    const months = [!google.hasThisMonth && 'this month', !google.hasOlderMonths && 'some older months'].filter(Boolean).join(' and ');
+    if (months) texts.push(`Pro on Google Play is missing for ${months}, because its sales are not loaded yet. Problems are in the Logs tab.`);
+    // Loading them can work and find nothing.
+    if (!apple.syncedAt)
+      texts.push('Pro in the App Store is missing: Apple has not reported a sale yet, or loading failed, which is in the Logs tab.');
   }
-  if (!apple.syncedAt) texts.push('Pro in the App Store is missing, because Apple has not reported a sale yet. Problems are in the Logs tab.');
-  else if (isOld(apple.syncedAt)) {
+  if (google.syncedAt && isOld(google.syncedAt)) {
+    texts.push(`Sales on Google Play could not be updated since ${fromNow(new Date(google.syncedAt))}. The reason is in the Logs tab.`);
+  }
+  if (apple.syncedAt && isOld(apple.syncedAt)) {
     texts.push(`Pro in the App Store could not be updated since ${fromNow(new Date(apple.syncedAt))}. The reason is in the Logs tab.`);
   }
   if (unknownOrders) {

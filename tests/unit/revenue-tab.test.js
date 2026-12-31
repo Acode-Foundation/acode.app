@@ -93,7 +93,11 @@ beforeEach(async () => {
     periods: Object.fromEntries([1, 7, 30, 365].map((days) => [days, { current: summary(days), previous: summary(days / 2) }])),
     daily: Array.from({ length: 365 }, (_, index) => ({ day: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10), ...bar })),
     monthly: Array.from({ length: 12 }, (_, index) => ({ month: `2026-${String(index + 1).padStart(2, '0')}`, ...bar })),
-    stores: { google: { syncedAt: recent, estimated: [], hasThisMonth: true }, apple: { syncedAt: recent, since: '2026-12' } },
+    stores: {
+      loading: false,
+      google: { syncedAt: recent, estimated: [], hasThisMonth: true, hasOlderMonths: true },
+      apple: { syncedAt: recent, since: '2026-12' },
+    },
   };
   answer.periods[365].current.unknownOrders = 2;
   vi.stubGlobal(
@@ -141,20 +145,50 @@ it('shows 30 days at first, and other periods without another request', () => {
 
 it('says which store is missing or could not be updated', async () => {
   answer.stores = {
-    google: { syncedAt: new Date(Date.now() - 50 * HOUR).toISOString(), estimated: [], hasThisMonth: true },
+    google: { syncedAt: new Date(Date.now() - 50 * HOUR).toISOString(), estimated: [], hasThisMonth: true, hasOlderMonths: true },
     apple: { syncedAt: null, since: null },
   };
   await mount();
   expect(notices()).toEqual([
+    expect.stringContaining('Pro in the App Store is missing: Apple has not reported a sale yet'),
     expect.stringContaining('Sales on Google Play could not be updated since 2 days ago'),
-    expect.stringContaining('App Store is missing'),
   ]);
+});
+
+it('says once that nothing is loaded yet, or that it is being loaded', async () => {
+  answer.stores = {
+    loading: false,
+    google: { syncedAt: null, estimated: [], hasThisMonth: false, hasOlderMonths: false },
+    apple: { syncedAt: null, since: null },
+  };
+  await mount();
+  expect(notices()).toEqual([expect.stringContaining('Pro on Google Play and in the App Store is missing until its sales are loaded')]);
+  answer.stores.loading = true;
+  await mount();
+  expect(notices()).toEqual([expect.stringContaining('Sales in the stores are being loaded')]);
+  // The App Store comes last.
+  Object.assign(answer.stores.google, { syncedAt: new Date().toISOString(), hasThisMonth: true, hasOlderMonths: true });
+  await mount();
+  expect(notices()).toEqual([expect.stringContaining('Sales in the stores are being loaded')]);
+  // Every other run.
+  answer.stores.apple.syncedAt = new Date().toISOString();
+  await mount();
+  expect(notices()).toEqual([]);
 });
 
 it('says that this month is missing, also if older months were just updated', async () => {
   answer.stores.google.hasThisMonth = false;
   await mount();
   expect(notices()).toEqual([expect.stringContaining('Pro on Google Play is missing for this month')]);
+  answer.stores.google.hasOlderMonths = false;
+  await mount();
+  expect(notices()).toEqual([expect.stringContaining('missing for this month and some older months')]);
+  answer.stores.google.hasThisMonth = true;
+  await mount();
+  expect(notices()).toEqual([expect.stringContaining('missing for some older months')]);
+  answer.stores.loading = true;
+  await mount();
+  expect(notices()).toEqual([expect.stringContaining('Sales in the stores are being loaded')]);
 });
 
 it('keeps the numbers when a refresh fails, and says so when there are none', async () => {
