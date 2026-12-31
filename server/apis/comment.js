@@ -224,6 +224,12 @@ router.post('/:commentId/reply', reviewLimiter, async (req, res) => {
       return;
     }
 
+    // A missing reply would be left out of the update, and the reviewer would still get an email.
+    if (typeof reply !== 'string') {
+      res.status(400).send({ error: 'Reply must be text' });
+      return;
+    }
+
     const [comment] = await Comment.get(Comment.allColumns, [Comment.ID, commentId]);
 
     if (!comment) {

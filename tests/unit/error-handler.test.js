@@ -1,6 +1,7 @@
 import path from 'node:path';
 import express from 'express';
 
+const emptyBody = require('../../server/lib/emptyBody');
 const errorHandler = require('../../server/lib/errorHandler');
 const { sendPublicAsset } = require('../../server/lib/publicAssets');
 
@@ -11,6 +12,11 @@ beforeEach(async () => {
   logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   const app = express();
   app.use(express.json({ limit: '1kb' }));
+  app.use(emptyBody);
+  app.post('/fields', (req, res) => {
+    const { id } = req.body;
+    res.send({ id: id ?? null });
+  });
   app.get('/plugin/:id', (_req, res) => res.send('Plugin'));
   app.post('/order', (_req, res) => res.send('Order'));
   app.get('/google', async () => {
@@ -77,4 +83,16 @@ describe('an error of the server', () => {
 it('leaves valid requests alone', async () => {
   expect(await send('/%C3%A9')).toEqual({ status: 200, body: 'Page' });
   expect(await post('{"id":1}')).toEqual({ status: 200, body: 'Order' });
+});
+
+it('gives a request without a body an empty one, so that handlers can read its fields', async () => {
+  expect(await send('/fields', { method: 'POST' })).toEqual({ status: 200, body: { id: null } });
+  expect(await send('/fields', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: 'id=1' })).toEqual({
+    status: 200,
+    body: { id: null },
+  });
+  expect(await send('/fields', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"id":"a"}' })).toEqual({
+    status: 200,
+    body: { id: 'a' },
+  });
 });
