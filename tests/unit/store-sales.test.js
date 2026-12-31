@@ -1,3 +1,4 @@
+import { APIException, VerificationException, VerificationStatus } from '@apple/app-store-server-library';
 import Database from 'better-sqlite3';
 import { readEarnings, readSales, syncStoreSales } from '../../server/lib/storeSales';
 import migration from '../../server/migrations/025_add_store_sales';
@@ -137,6 +138,42 @@ describe('sync', () => {
     await expect(syncStoreSales(failing)).rejects.toThrow('Google Play: No access');
     expect(db.prepare("SELECT COUNT(*) FROM store_sales_day WHERE store = 'google_play'").pluck().get()).toBe(before);
     expect(periods('app_store')).toEqual({ '2026-12': 'notifications' });
+  });
+
+  it('loads the exact months also without exchange rates, and says what failed', async () => {
+    const abroad = services({ getRates: async () => null });
+    const { downloadReport } = abroad;
+    abroad.downloadReport = async (year, month, type) =>
+      type === 'sales' && month === 12 ? [sale('2026-12-05T12:00:00Z', 2, { 'Currency of Sale': 'USD' })] : downloadReport(year, month, type);
+    await expect(syncStoreSales(abroad)).rejects.toThrow('Google Play: No exchange rate for USD');
+    const months = periods('google_play');
+    expect(months).toMatchObject({ '2023-01': 'earnings', '2026-10': 'earnings', '2026-11': 'sales' });
+    expect(months).not.toHaveProperty('2026-12');
+
+    db.exec('DELETE FROM store_sales_period');
+    const broken = services({
+      downloadReport: vi.fn(async (year, month, type) => {
+        if (type === 'sales') throw new Error('Broken report');
+        return downloadReport(year, month, type);
+      }),
+    });
+    await expect(syncStoreSales(broken)).rejects.toThrow('Google Play: Broken report');
+    expect(Object.keys(periods('google_play'))).toHaveLength(46);
+    // Each one is only asked for once.
+    expect(broken.downloadReport.mock.calls.filter(([, , type]) => type === 'sales')).toHaveLength(2);
+  });
+
+  it('says why the App Store refused, also if the error has no message', async () => {
+    const refused = (error) =>
+      syncStoreSales(
+        services({
+          askAppStore: async () => {
+            throw error;
+          },
+        }),
+      );
+    await expect(refused(new APIException(429, 4290000, 'Rate limit exceeded.'))).rejects.toThrow(/App Store: .*429 4290000 Rate limit exceeded\./);
+    await expect(refused(new VerificationException(VerificationStatus.INVALID_CERTIFICATE))).rejects.toThrow(/App Store: .*INVALID_CERTIFICATE/);
   });
 
   it('keeps the last hours of a month while the report that has them is missing', async () => {

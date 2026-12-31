@@ -1,4 +1,4 @@
-const { Environment, InAppOwnershipType, NotificationTypeV2 } = require('@apple/app-store-server-library');
+const { Environment, InAppOwnershipType, NotificationTypeV2, VerificationStatus } = require('@apple/app-store-server-library');
 const { TIER_ORDER } = require('../../shared/sponsorTiers');
 const { APPLE_FEE, GOOGLE_FEE } = require('./revenueRates');
 const log = require('./log')('store');
@@ -136,10 +136,11 @@ async function syncGooglePlay({ db, now, downloadReport, getRates }) {
   const sales = new Map();
   const loadSales = async (month) => {
     if (month > newest) return [];
-    if (!sales.has(month)) sales.set(month, await downloadReport(...month.split('-').map(Number), 'sales'));
+    if (!sales.has(month)) sales.set(month, downloadReport(...month.split('-').map(Number), 'sales'));
     return sales.get(month);
   };
   const current = monthOf(now);
+  let problem;
   for (let month = current; month >= FIRST_MONTH; month = addMonths(month, -1)) {
     if (exact.has(month)) continue;
     if (month < current) {
@@ -149,14 +150,20 @@ async function syncGooglePlay({ db, now, downloadReport, getRates }) {
         continue;
       }
     }
-    const reports = [await loadSales(month), await loadSales(addMonths(month, 1))];
-    // Not there on the first day of a month.
-    if (reports[0].missing) continue;
-    const rates = (await getRates())?.rates;
-    // The last hours of the month are in the report of the next one. If that is missing, what it had before stays.
-    const until = reports[1].missing ? `${addMonths(month, 1)}-01` : undefined;
-    save(db, GOOGLE, month, 'sales', readSales(reports.flat(), month, rates), now, until);
+    try {
+      const reports = [await loadSales(month), await loadSales(addMonths(month, 1))];
+      // Not there on the first day of a month.
+      if (reports[0].missing) continue;
+      // The last hours of the month are in the report of the next one. If that is missing, what it had before stays.
+      const until = reports[1].missing ? `${addMonths(month, 1)}-01` : undefined;
+      const rates = (await getRates())?.rates;
+      save(db, GOOGLE, month, 'sales', readSales(reports.flat(), month, rates), now, until);
+    } catch (error) {
+      // Such as without exchange rates, or with a broken sales report, which the exact months before don't need.
+      problem ||= error;
+    }
   }
+  if (problem) throw problem;
 }
 
 /**
@@ -173,7 +180,8 @@ async function syncAppStore({ db, now, askAppStore, readNotification, getRates }
       client.getNotificationHistory(token, { startDate: windowStart, endDate: now }),
     );
     for (const { signedPayload } of answer.notificationHistory || []) {
-      const notification = await readNotification(signedPayload);
+      // Apple changes its certificates, so one that signed an old notification can have expired since.
+      const notification = await readNotification(signedPayload, { online: false });
       notifications.set(notification.notificationUUID, notification);
     }
     if (!answer.hasMore) break;
@@ -239,6 +247,13 @@ function save(db, store, period, source, rows, now, until = '9999') {
   }).immediate();
 }
 
+/** The library of Apple leaves the message of its errors empty. */
+function describe(error) {
+  if (error.message) return error.message;
+  const { name, httpStatusCode, apiError, errorMessage, status, cause } = error;
+  return [name, httpStatusCode, apiError, errorMessage, VerificationStatus[status], cause?.message].filter(Boolean).join(' ');
+}
+
 /**
  * Loads what is new in both stores. One of them can fail without the other.
  * @param {object} [services] For tests
@@ -261,8 +276,9 @@ async function syncStoreSales(services = {}) {
     try {
       await sync(options);
     } catch (error) {
-      log.error('Sales of a store not loaded', { store: name, error });
-      problems.push(`${name}: ${error.message}`);
+      const reason = describe(error);
+      log.error('Sales of a store not loaded', { store: name, error: error.message ? error : reason });
+      problems.push(`${name}: ${reason}`);
     }
   }
   if (problems.length) throw new Error(problems.join(' '));

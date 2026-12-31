@@ -20,7 +20,7 @@ beforeEach(() => {
     CREATE TABLE sponsor (id INTEGER PRIMARY KEY, name TEXT, email TEXT, tier TEXT, amount INTEGER, status INTEGER, package_name TEXT,
       public INTEGER DEFAULT 1, order_id TEXT, created_at TEXT, expires_at TEXT);
     CREATE TABLE purchase_order (id INTEGER PRIMARY KEY, plugin_id TEXT, amount REAL, currency TEXT, provider TEXT, order_id TEXT, state INTEGER, created_at TEXT);
-    CREATE TABLE razorpay_order (id INTEGER PRIMARY KEY, user_id INTEGER, razorpay_payment_id TEXT, razorpay_order_id TEXT, product_type TEXT, amount_inr REAL, currency TEXT DEFAULT 'INR', status TEXT, created_at TEXT);
+    CREATE TABLE razorpay_order (id INTEGER PRIMARY KEY, user_id INTEGER, razorpay_payment_id TEXT, razorpay_order_id TEXT, product_type TEXT, amount_inr REAL, currency TEXT DEFAULT 'INR', status TEXT, created_at TEXT, updated_at TEXT);
     CREATE TABLE payment (user_id INTEGER, amount REAL, status INTEGER, created_at TEXT);
     CREATE TABLE user_earnings (user_id INTEGER, year INTEGER, month INTEGER, amount REAL, payment_id INTEGER);
     CREATE TABLE payment_method (user_id INTEGER, paypal_email TEXT, is_default INTEGER, is_deleted INTEGER);

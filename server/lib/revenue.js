@@ -12,6 +12,9 @@ const rates = require('./revenueRates');
 const DAY = 86_400_000;
 const PERIODS = [1, 7, 30, 365];
 const PAID = 0; // The same state in purchase_order and sponsor.
+const CANCELED = 1;
+/** `product_type` of orders on the website. */
+const WEBSITE_PRODUCTS = { plugin: 'plugins', acode_pro: 'pro', sponsor: 'sponsors' };
 const PRODUCTS = {
   plugins: ['play', 'website'],
   pro: ['play', 'apple', 'website'],
@@ -78,12 +81,20 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
     for (const { day, currency, revenue, orders } of all(
       // An order keeps the date of the first try, which can be weeks before the payment. The account has the right one.
       `SELECT substr(COALESCE(u.pro_purchased_at, ro.created_at), 1, 10) AS day, ro.currency, SUM(ro.amount_inr) AS revenue, COUNT(*) AS orders
-       FROM razorpay_order ro LEFT JOIN user u ON u.id = ro.user_id AND u.pro_purchase_token = ro.razorpay_payment_id
+       FROM razorpay_order ro LEFT JOIN user u ON u.id = ro.user_id AND (u.pro_purchase_token = ro.razorpay_payment_id
+         -- A deleted account has only the date left, and so have some from older versions.
+         OR (u.pro_purchase_token IS NULL AND u.pro_purchased_at >= ro.created_at))
        WHERE ro.product_type = 'acode_pro' AND ro.status = 'paid' GROUP BY day, ro.currency`,
     )) {
       add(day, 'pro', 'website', { revenue, fees: revenue * razorpayFee(currency), orders });
     }
     loadSponsors(add, reported);
+    // In the reports of the stores, a sale that was refunded later is still one, too. An order is not changed after its refund.
+    for (const { day, product, orders } of all(
+      `SELECT substr(updated_at, 1, 10) AS day, product_type AS product, COUNT(*) AS orders FROM razorpay_order WHERE status = 'refunded' GROUP BY day, product`,
+    )) {
+      add(day, WEBSITE_PRODUCTS[product], 'website', { orders, refunds: orders });
+    }
     loadEarnings(days, paid);
     return { days, periods, unknown };
   }
@@ -141,14 +152,29 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
   function loadSponsors(add, reported) {
     // Purchases of testers are free.
     const rows =
-      all(`SELECT substr(s.created_at, 1, 10) AS day, substr(s.created_at, 1, 13) AS hour, s.amount, s.tier, s.package_name AS app, ro.currency FROM sponsor s
+      all(`SELECT substr(s.created_at, 1, 10) AS day, substr(s.created_at, 1, 13) AS hour, s.amount, s.tier, s.status, s.package_name AS app, ro.currency, ro.status AS orderStatus FROM sponsor s
       LEFT JOIN razorpay_order ro ON ro.razorpay_order_id = s.order_id AND ro.product_type = 'sponsor'
-      WHERE s.status = ${PAID} AND COALESCE(s.order_id, '') NOT LIKE 'appstore:Sandbox:%'`);
+      WHERE s.status IN (${PAID}, ${CANCELED}) AND COALESCE(s.order_id, '') NOT LIKE 'appstore:Sandbox:%'`);
     for (const row of rows) {
-      const { amount: revenue } = sponsorAmount(row);
-      if (row.app === 'app.acode') add(row.day, 'sponsors', 'apple', { revenue, fees: revenue * rates.APPLE_FEE, orders: 1 });
-      else if (row.app === 'web' || !row.app) add(row.day, 'sponsors', 'website', { revenue, fees: revenue * razorpayFee(row.currency), orders: 1 });
-      else if (row.hour && !reported(row.hour)) add(row.day, 'sponsors', 'play', { revenue, fees: revenue * rates.GOOGLE_FEE, orders: 1 });
+      const refunded = Number(row.status) === CANCELED || row.orderStatus === 'refunded';
+      const revenue = refunded ? 0 : sponsorAmount(row).amount;
+      const refunds = refunded ? 1 : 0;
+      if (row.app === 'app.acode') add(row.day, 'sponsors', 'apple', { revenue, fees: revenue * rates.APPLE_FEE, orders: 1, refunds });
+      else if (row.app === 'web' || !row.app) {
+        // Refunded orders of the website are counted above.
+        if (!refunded) add(row.day, 'sponsors', 'website', { revenue, fees: revenue * razorpayFee(row.currency), orders: 1 });
+      } else if (row.hour && !reported(row.hour)) add(row.day, 'sponsors', 'play', { revenue, fees: revenue * rates.GOOGLE_FEE, orders: 1, refunds });
+    }
+    // An admin deleted the sponsor, but the payment was not refunded.
+    for (const {
+      day,
+      currency,
+      revenue,
+      orders,
+    } of all(`SELECT substr(created_at, 1, 10) AS day, currency, SUM(amount_inr) AS revenue, COUNT(*) AS orders
+      FROM razorpay_order WHERE product_type = 'sponsor' AND status = 'paid' AND razorpay_order_id NOT IN (SELECT order_id FROM sponsor)
+      GROUP BY day, currency`)) {
+      add(day, 'sponsors', 'website', { revenue, fees: revenue * razorpayFee(currency), orders });
     }
   }
 
@@ -284,9 +310,9 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
     const data = load();
     const { days, periods, unknown } = data;
     const daysAgo = (count) => isoDay(now() - count * DAY);
-    const latest = (name) => periods.filter(({ store }) => store === name).sort((a, b) => a.syncedAt.localeCompare(b.syncedAt));
-    const google = latest(GOOGLE);
-    const apple = latest(APPLE);
+    // The newest month comes last. Its time counts, because older ones can be loaded without it.
+    const google = periods.filter(({ store }) => store === GOOGLE);
+    const apple = periods.filter(({ store }) => store === APPLE);
     return {
       periods: Object.fromEntries(
         PERIODS.map((length) => [
@@ -307,7 +333,7 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
           syncedAt: google.at(-1)?.syncedAt || null,
           estimated: google.filter(({ source }) => source === 'sales').map(({ period }) => period),
         },
-        apple: { syncedAt: apple.at(-1)?.syncedAt || null, since: apple.map(({ period }) => period).sort()[0] || null },
+        apple: { syncedAt: apple.at(-1)?.syncedAt || null, since: apple[0]?.period || null },
       },
     };
   }

@@ -11,7 +11,7 @@ beforeEach(() => {
   db.exec(`
     CREATE TABLE purchase_order (order_id TEXT, provider TEXT, amount REAL, currency TEXT, state TEXT, created_at TEXT);
     CREATE TABLE user (id INTEGER PRIMARY KEY, pro_purchase_token TEXT, pro_purchased_at TEXT);
-    CREATE TABLE razorpay_order (user_id INTEGER, razorpay_payment_id TEXT, razorpay_order_id TEXT, product_type TEXT, amount_inr REAL, currency TEXT, status TEXT, created_at TEXT);
+    CREATE TABLE razorpay_order (user_id INTEGER, razorpay_payment_id TEXT, razorpay_order_id TEXT, product_type TEXT, amount_inr REAL, currency TEXT, status TEXT, created_at TEXT, updated_at TEXT);
     CREATE TABLE sponsor (order_id TEXT, tier TEXT, amount INTEGER, status INTEGER, package_name TEXT, created_at TEXT);
     CREATE TABLE user_earnings (user_id INTEGER, year INTEGER, month INTEGER, amount REAL);
     CREATE TABLE download (package_name TEXT, created_at TEXT);
@@ -94,7 +94,7 @@ it('does not count orders of Google Play again that are in its reports', () => {
 it('leaves out what was not paid, refunded, or bought by testers', () => {
   const day = '2026-12-20 10:00:00';
   insert('purchase_order', { order_id: 'a', provider: 'razorpay', amount: 100, state: '1', created_at: day });
-  insert('razorpay_order', { product_type: 'acode_pro', amount_inr: 100, status: 'refunded', created_at: day });
+  insert('razorpay_order', { product_type: 'acode_pro', amount_inr: 100, status: 'refunding', created_at: day });
   insert('sponsor', { order_id: 'b', amount: 100, status: 2, package_name: 'web', created_at: day });
   insert('sponsor', { order_id: 'appstore:Sandbox:1', amount: 100, status: 0, package_name: 'app.acode', created_at: day });
   expect(current()).toMatchObject({ revenue: 0, orders: 0 });
@@ -234,6 +234,47 @@ it('counts Pro on the website on the day of the payment, not of the first try', 
   insert('razorpay_order', { ...order, user_id: 1, razorpay_payment_id: 'pay_1' }, { ...order, user_id: 2, razorpay_payment_id: 'pay_2' });
   expect(current(1)).toMatchObject({ revenue: 500, orders: 1 });
   expect(revenue.overview().daily.find(({ day }) => day === '2026-12-01').revenue).toBe(500);
+  // Deleting the account keeps only the date.
+  db.exec('UPDATE user SET pro_purchase_token = NULL WHERE id = 1');
+  expect(current(1)).toMatchObject({ revenue: 500, orders: 1 });
+});
+
+it('counts refunded sales in every store alike', () => {
+  covered('2026-12');
+  storeDay('2026-12-20', 'pro', { revenue: 0, fee: 0, refunds: 1 });
+  const day = '2026-12-20 10:00:00';
+  // The first try can be long before the payment.
+  const order = { amount_inr: 100, currency: 'INR', status: 'refunded', created_at: '2026-06-01 10:00:00', updated_at: day };
+  insert('razorpay_order', { ...order, product_type: 'plugin' }, { ...order, product_type: 'acode_pro' });
+  insert('razorpay_order', { ...order, product_type: 'sponsor', razorpay_order_id: 'web' });
+  insert('purchase_order', { order_id: 'x', provider: 'razorpay', amount: 0, state: '1', created_at: day });
+  const sponsor = { amount: 100, status: 1, created_at: day };
+  insert('sponsor', { ...sponsor, order_id: 'web', package_name: 'web' }, { ...sponsor, order_id: 'appstore:1', package_name: 'app.acode' });
+  // In the report already.
+  insert('sponsor', { ...sponsor, order_id: 'GPA.1', package_name: 'com.foxdebug.acodefree' });
+  const now = current();
+  expect(now).toMatchObject({ revenue: 0, profit: 0, orders: 5, refunds: 5 });
+  expect(source(now, 'plugins', 'website').orders).toBe(1);
+  expect(source(now, 'sponsors', 'apple').orders).toBe(1);
+  // The refund did not find the sponsor.
+  db.exec("UPDATE sponsor SET status = 0 WHERE order_id = 'web'");
+  expect(current()).toEqual(now);
+});
+
+it('still counts the payment of a sponsor that an admin deleted', () => {
+  const order = { product_type: 'sponsor', amount_inr: 5000, currency: 'INR', created_at: '2026-12-20 10:00:00' };
+  insert('razorpay_order', { ...order, razorpay_order_id: 'a', status: 'paid' }, { ...order, razorpay_order_id: 'b', status: 'created' });
+  insert('sponsor', { order_id: 'a', amount: 5000, status: 0, package_name: 'web', created_at: '2026-12-20 10:00:00' });
+  const before = current();
+  expect(before).toMatchObject({ revenue: 5000, orders: 1 });
+  db.exec('DELETE FROM sponsor');
+  expect(current()).toEqual(before);
+});
+
+it('takes the time of the last update from the newest month', () => {
+  covered('2026-12', 'sales');
+  insert('store_sales_period', { store: 'google_play', period: '2026-11', source: 'earnings', synced_at: '2026-12-31T11:00:00.000Z' });
+  expect(revenue.overview().stores.google.syncedAt).toBe('2026-12-31T09:20:00.000Z');
 });
 
 it('compares each period with the one right before it', () => {

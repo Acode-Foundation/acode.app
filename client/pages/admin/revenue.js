@@ -60,7 +60,7 @@ export default function Revenue({ signal }) {
   const refresh = createRefreshButton({ label: 'Refresh revenue', onRefresh: load, signal });
   root.refreshButton = refresh.button;
   root.help = [
-    'Revenue is what customers paid, after refunds. Profit is what is left after the fees of the stores and Razorpay and the shares of plugin developers. Running costs, such as servers, are not included. Days are in UTC, and today counts as one of them.',
+    'Revenue is what customers paid, after refunds. Profit is what is left after the fees of the stores and Razorpay and the shares of plugin developers. Running costs, such as servers, are not included. Days are in UTC, and today counts as one of them. Sales include those that were refunded later.',
     'Sales on Google Play come from its reports, also those that the app never told the server about. The amounts of a month are exact once Google publishes its earnings report, a few days after the month. Until then prices are converted with the exchange rate of today and the fee is an estimate of 16.8%, so the numbers can still change by a few percent.',
     'Pro in the App Store is counted from the notifications of Apple, including tax. Its fee is assumed to be 15%, and Razorpay’s 2.4%, or 3.5% for payments from abroad. Sponsorships in the App Store count with the price of their tier.',
     'Developers get 70% of a plugin sale on the website, 85% of what Google pays out, and a small amount per download. Finished months use what they were credited.',

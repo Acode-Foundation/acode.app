@@ -8,6 +8,21 @@ const DOCKED = '(max-width: 700px), (pointer: coarse)';
 const LINE = 28;
 const LEGEND_ROW = 40;
 const readouts = new WeakMap();
+/** Chart.js forgets the point when the axis or the names are touched, and then it no longer follows new numbers. */
+const KEEP_POINT = {
+  id: 'keepPoint',
+  beforeEvent(chart, args) {
+    const { event, inChartArea, replay } = args;
+    if (inChartArea || event.type === 'mouseout') return true;
+    if (!replay) return false;
+    // An axis that got wider can cover the place that was tapped.
+    const { left, right, top, bottom } = chart.chartArea;
+    event.x = Math.min(Math.max(event.x, left), right);
+    event.y = Math.min(Math.max(event.y, top), bottom);
+    args.inChartArea = true;
+    return true;
+  },
+};
 /** Marks the touch on a canvas as one that chooses no point. */
 const passes = new WeakMap();
 /** The canvas on which a point is chosen. */
@@ -84,6 +99,12 @@ export function dock(canvas, config, shown) {
   const readout = readouts.get(canvas) || createReadout(canvas);
   readout.legend.style.setProperty('--columns', columns);
   options.layout = { ...options.layout, padding: { top: LINE, bottom: rows * LEGEND_ROW } };
+  // The point that was tapped is another one in a chart of another width, such as after turning the phone.
+  options.onResize = (_chart, { width }) => {
+    if (readout.width && readout.width !== width && chosen === canvas) canvas.dispatchEvent(new MouseEvent('mouseout'));
+    readout.width = width;
+  };
+  config.plugins = [...(config.plugins || []), KEEP_POINT];
   options.plugins.legend = { display: false };
   options.plugins.tooltip = {
     ...tooltip,

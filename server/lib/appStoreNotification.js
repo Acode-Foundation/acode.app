@@ -11,17 +11,20 @@ module.exports = { logAppStoreEvent, readAppStoreNotification };
 /**
  * Checks that Apple signed a notification for this app.
  * @param {unknown} signedPayload
+ * @param {object} [options]
+ * @param {boolean} [options.online] Without it, the certificates only had to be valid when it was signed. Only for old
+ * notifications that Apple itself has just sent
  * @returns {Promise<object>} the notification with its `environment`, and its `transaction` if it has one, or
  * a `transactionError` if that can't be read
  * @throws {StoreNotificationError}
  */
-async function readAppStoreNotification(signedPayload) {
+async function readAppStoreNotification(signedPayload, { online = true } = {}) {
   if (typeof signedPayload !== 'string' || !signedPayload || signedPayload.length > MAX_LENGTH) {
     throw new StoreNotificationError(401, 'Not signed by the App Store.');
   }
   const environment = tokenEnvironment(signedPayload);
-  const notification = await verifyNotification(signedPayload, environment);
-  return { ...notification, environment, ...(await readTransaction(notification.data?.signedTransactionInfo, environment)) };
+  const notification = await verifyNotification(signedPayload, environment, online);
+  return { ...notification, environment, ...(await readTransaction(notification.data?.signedTransactionInfo, environment, online)) };
 }
 
 /** Never the transaction id, as for Google Play. `ONE_TIME_CHARGE` is a purchase. */
@@ -34,9 +37,9 @@ function logAppStoreEvent({ notificationType, subtype, data, signedDate, environ
   log.info('App Store event', { event: notificationType, subtype, product, environment, time: storeEventTime(signedDate) });
 }
 
-async function verifyNotification(signedPayload, environment) {
+async function verifyNotification(signedPayload, environment, online) {
   try {
-    return await verifier(environment).verifyAndDecodeNotification(signedPayload);
+    return await verifier(environment, online).verifyAndDecodeNotification(signedPayload);
   } catch (error) {
     const status = error instanceof VerificationException ? error.status : undefined;
     if (status === VerificationStatus.INVALID_APP_IDENTIFIER || status === VerificationStatus.INVALID_ENVIRONMENT) {
@@ -65,10 +68,10 @@ async function isSigned(signedPayload, environment) {
 }
 
 /** The notification is already known to be genuine here, so it must not get lost if only its transaction can't be read. */
-async function readTransaction(signedTransaction, environment) {
+async function readTransaction(signedTransaction, environment, online) {
   if (!signedTransaction) return {};
   try {
-    return { transaction: await verifier(environment).verifyAndDecodeTransaction(signedTransaction) };
+    return { transaction: await verifier(environment, online).verifyAndDecodeTransaction(signedTransaction) };
   } catch (transactionError) {
     return { transactionError };
   }

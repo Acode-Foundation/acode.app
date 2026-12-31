@@ -231,7 +231,10 @@ export default function Sponsors({ signal }) {
   async function sponsorClickHandler(e) {
     const { action, sponsorId } = e.target.dataset;
     if (action === 'delete') {
-      const confirmation = await confirm('WARNING', 'Are you sure you want to delete this sponsor?');
+      const confirmation = await confirm(
+        'WARNING',
+        'Delete this sponsor? The payment is not refunded, and is no longer counted in the statistics of this tab.',
+      );
       if (confirmation) {
         try {
           const res = await fetch(`/api/sponsors/${sponsorId}`, { method: 'DELETE' });

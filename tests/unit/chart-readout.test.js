@@ -83,3 +83,36 @@ it('gives up the point of a finger that scrolled the page, but not of a tap', ()
   lift();
   expect(left).toHaveBeenCalledOnce();
 });
+
+it('keeps the chosen point beside the plot, but gives it up in a chart of another width', () => {
+  const chart = config([1, 2]);
+  const own = { id: 'own' };
+  chart.plugins = [own];
+  dock(canvas, chart, { range: 'All', first: 0, last: 1, sum });
+  expect(chart.plugins[0]).toBe(own);
+  const chartArea = { left: 40, right: 300, top: 28, bottom: 200 };
+  const keeps = (args) => chart.plugins[1].beforeEvent({ chartArea }, args);
+  const event = { type: 'click', x: 35, y: 50 };
+  expect(keeps({ event, inChartArea: false, replay: false })).toBe(false);
+  expect(keeps({ event, inChartArea: true })).toBe(true);
+  expect(keeps({ event: { type: 'mouseout' }, inChartArea: false })).toBe(true);
+  // The axis got wider since the tap.
+  const again = { event, inChartArea: false, replay: true };
+  expect(keeps(again)).toBe(true);
+  expect(again).toMatchObject({ inChartArea: true, event: { x: 40, y: 50 } });
+
+  const left = vi.fn();
+  canvas.addEventListener('mouseout', left);
+  const resize = (width) => chart.options.onResize(null, { width });
+  resize(300);
+  resize(500);
+  expect(left).not.toHaveBeenCalled();
+  chart.options.plugins.tooltip.external({
+    tooltip: { title: [], body: [], footer: [], dataPoints: [] },
+    chart: { getActiveElements: () => [{}] },
+  });
+  resize(500);
+  expect(left).not.toHaveBeenCalled();
+  resize(300);
+  expect(left).toHaveBeenCalledOnce();
+});

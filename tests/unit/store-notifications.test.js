@@ -13,6 +13,7 @@ const GPA = 'GPA.1234-5678-9012-34567';
 const REFUND_TIME = Date.UTC(2026, 11, 20);
 
 const realFetch = globalThis.fetch;
+const { readFileSync } = fs;
 const keys = await generateKeyPair('RS256');
 const strangerKeys = await generateKeyPair('RS256');
 const apple = await createAppStoreSigner();
@@ -38,7 +39,6 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', (url, options) => (String(url).startsWith('https://www.googleapis.com/') ? googleKeys() : realFetch(url, options)));
 
   apple.ocsp.answer = 'good';
-  const { readFileSync } = fs;
   vi.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) =>
     String(file).endsWith('AppleRootCA-G3.cer') ? apple.root : readFileSync(file, ...args),
   );
@@ -361,7 +361,10 @@ describe('App Store', () => {
   const PURCHASE = '2000000123456789';
   const APP = { bundleId: 'app.acode', appAppleId: 6815644799 };
 
-  function payload(notificationType, { environment = 'Production', signer = apple, transactionSigner = signer, app, transaction } = {}) {
+  function payload(
+    notificationType,
+    { environment = 'Production', signer = apple, transactionSigner = signer, app, transaction, signedDate = REFUND_TIME } = {},
+  ) {
     const signedTransactionInfo = transactionSigner.sign({
       productId: 'acode_pro_new',
       transactionId: PURCHASE,
@@ -371,7 +374,7 @@ describe('App Store', () => {
       ...transaction,
     });
     const data = { ...APP, environment, ...app, ...(notificationType !== 'TEST' && { signedTransactionInfo }) };
-    return signer.sign({ notificationType, notificationUUID: '1', version: '2.0', signedDate: REFUND_TIME, data });
+    return signer.sign({ notificationType, notificationUUID: '1', version: '2.0', signedDate, data });
   }
   async function send(signedPayload) {
     const response = await post('app-store', { signedPayload });
@@ -457,6 +460,22 @@ describe('App Store', () => {
     expect(console.log).not.toHaveBeenCalled();
     apple.ocsp.answer = 'good';
     expect(await send(payload('REFUND'))).toBe(204);
+  });
+
+  it('reads an old notification from the history after the certificate that signed it expired', async () => {
+    const expired = await createAppStoreSigner({ leafUntil: '251231000000Z' });
+    fs.readFileSync.mockImplementation((file, ...args) => (String(file).endsWith('AppleRootCA-G3.cer') ? expired.root : readFileSync(file, ...args)));
+    const { readAppStoreNotification } = loadWithDb(':memory:').load('lib/appStoreNotification.js');
+    // The certificate was valid then.
+    const signedDate = Date.UTC(2025, 10, 1);
+    const old = (signer) => payload('ONE_TIME_CHARGE', { signer, signedDate, transaction: { signedDate } });
+    await expect(readAppStoreNotification(old(expired))).rejects.toThrow('Not signed by the App Store.');
+    expect(await readAppStoreNotification(old(expired), { online: false })).toMatchObject({
+      notificationType: 'ONE_TIME_CHARGE',
+      transaction: { productId: 'acode_pro_new' },
+    });
+    await expect(readAppStoreNotification(old(stranger), { online: false })).rejects.toThrow('Not signed by the App Store.');
+    await expired.close();
   });
 
   it('refuses a certificate that Apple has revoked', async () => {
