@@ -24,10 +24,17 @@ const sendEmail = require('../lib/sendEmail');
 const escapeHtml = require('../lib/escapeHtml');
 const notifyByEmail = require('../lib/notifyByEmail');
 const { convertPrice } = require('../lib/exchangeRates');
-const { purchaseErrorReason } = require('../lib/googlePurchase');
+const { purchaseErrorReason, isRefusedByGooglePlay } = require('../lib/googlePurchase');
 const saveGooglePurchase = require('../lib/saveGooglePurchase');
 const { isModeKeywordSafe, validateModeRegex } = require('../lib/modeRegex');
-const { pluginUploadLimiter, pluginAdminLimiter, pluginScanReadLimiter, pluginTransferLimiter } = require('../lib/rateLimits');
+const {
+  pluginUploadLimiter,
+  pluginAdminLimiter,
+  pluginScanReadLimiter,
+  pluginTransferLimiter,
+  purchaseLookupLimiter,
+  accountPurchaseLookupLimiter,
+} = require('../lib/rateLimits');
 const { LICENSES, normalizeLicense } = require('../lib/pluginLicense');
 const { pluginSearchWhere, pluginSearchRank, isPluginStatusFilter } = require('../lib/pluginSearch');
 const db = require('../lib/db');
@@ -56,6 +63,8 @@ const { createProcessLock } = require('../lib/processLock');
 const log = require('../lib/log')('plugin');
 
 const androidpublisher = google.androidpublisher('v3');
+/** A lookup keeps its place in `purchaseLookupLimiter` until it ends, so one that gets no answer must be given up. */
+const PURCHASE_LOOKUP_OPTIONS = { timeout: 15000, retryConfig: { noResponseRetries: 0 } };
 
 const router = Router();
 const MIN_PRICE = 10;
@@ -203,7 +212,21 @@ router.get('/download/:id', async (req, res) => {
         );
         // Someone can have bought it twice, such as on the website and in the app. One that is left is enough.
         for (const userOrder of userOrders) {
-          const purchaseValid = await verifyPurchase(userOrder, row);
+          // Each of these asks Google Play too. Razorpay has no quota that others need.
+          const finishLookup = userOrder.provider === Order.PROVIDER_GOOGLE_PLAY ? await accountPurchaseLookupLimiter(req, res) : () => {};
+          if (!finishLookup) return;
+          // Nobody waits for the file if the app left while this waited for a place.
+          if (req.socket.destroyed) {
+            finishLookup(false);
+            return;
+          }
+          let purchaseValid = false;
+          try {
+            purchaseValid = await verifyPurchase(userOrder, row);
+          } finally {
+            // Refused only if Google says that it is no longer active: after an error the download is allowed.
+            finishLookup(!purchaseValid);
+          }
           if (purchaseValid) {
             res.sendFile(path.resolve(__dirname, '../../data/plugins', `${id}.zip`));
             await recordDownload(id, device, clientIp, packageName || 'web');
@@ -243,14 +266,27 @@ router.get('/download/:id', async (req, res) => {
         return;
       }
 
+      // Only here, so that downloads of free plugins and what is refused without asking Google don't count.
+      const finishLookup = await purchaseLookupLimiter(req, res);
+      if (!finishLookup) return;
+      // Nobody waits for the file if the app left while this waited for a place. An order is still saved, see below.
+      if (req.socket.destroyed) {
+        finishLookup(false);
+        return;
+      }
+      let refused = false;
       try {
-        const purchase = await androidpublisher.purchases.products.get({
-          packageName,
-          productId: row.sku,
-          token,
-        });
+        const purchase = await androidpublisher.purchases.products.get(
+          {
+            packageName,
+            productId: row.sku,
+            token,
+          },
+          PURCHASE_LOOKUP_OPTIONS,
+        );
         const { purchaseState } = purchase.data;
         if (![Order.STATE_PURCHASED, Order.STATE_PENDING].includes(Number(purchaseState))) {
+          refused = true;
           throw new Error('Purchase is not active');
         }
 
@@ -273,9 +309,13 @@ router.get('/download/:id', async (req, res) => {
           throw new Error('Purchase is not active');
         }
       } catch (error) {
+        // Not an error of Google or of this server, and not a pending purchase, which Google knows.
+        if (isRefusedByGooglePlay(error)) refused = true;
         const message = `Error while validating purchase: ${error.errors?.map((e) => e.message).join(', ') || error.message}`;
         res.status(403).send({ error: message });
         return;
+      } finally {
+        finishLookup(refused);
       }
     }
 
@@ -704,16 +744,27 @@ router.post('/order', async (req, res) => {
       return;
     }
 
+    // Only here, so that what is answered without asking Google doesn't count. It goes on if the app has left, because the
+    // app doesn't wait for the answer and the purchase must be saved.
+    const finishLookup = await purchaseLookupLimiter(req, res);
+    if (!finishLookup) return;
+    let refused = false;
     try {
-      const purchase = await androidpublisher.purchases.products.get({
-        packageName,
-        productId: plugin.sku,
-        token,
-      });
+      const purchase = await androidpublisher.purchases.products.get(
+        {
+          packageName,
+          productId: plugin.sku,
+          token,
+        },
+        PURCHASE_LOOKUP_OPTIONS,
+      );
 
       const { price } = plugin;
       const state = Number(purchase.data.purchaseState);
-      if (![Order.STATE_PURCHASED, Order.STATE_PENDING].includes(state)) throw new Error('Purchase is not active.');
+      if (![Order.STATE_PURCHASED, Order.STATE_PENDING].includes(state)) {
+        refused = true;
+        throw new Error('Purchase is not active.');
+      }
 
       const orderInsert = [
         [Order.PLUGIN_ID, id],
@@ -734,8 +785,12 @@ router.post('/order', async (req, res) => {
       }
       res.send({ success: 'Order saved.' });
     } catch (error) {
+      // Not an error of Google or of this server.
+      if (isRefusedByGooglePlay(error)) refused = true;
       const message = `Error while validating purchase: ${error.errors?.map((e) => e.message).join(', ') || error.message}`;
       res.status(403).send({ error: message });
+    } finally {
+      finishLookup(refused);
     }
   } catch (error) {
     res.status(500).send({ error: error.message });
@@ -2986,11 +3041,14 @@ async function verifyPurchase(order, plugin) {
     }
 
     if (order.provider === Order.PROVIDER_GOOGLE_PLAY) {
-      const purchase = await androidpublisher.purchases.products.get({
-        packageName: order.package,
-        productId: plugin.sku,
-        token: order.token,
-      });
+      const purchase = await androidpublisher.purchases.products.get(
+        {
+          packageName: order.package,
+          productId: plugin.sku,
+          token: order.token,
+        },
+        PURCHASE_LOOKUP_OPTIONS,
+      );
       return Number(purchase.data.purchaseState) === 0;
     }
 
