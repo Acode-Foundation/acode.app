@@ -281,6 +281,28 @@ describe('purchase lookups at Google Play', () => {
     expect((await lookup()).finish).toBeTypeOf('function');
   });
 
+  it('lets no more than 60 lookups of an address wait for a place', async () => {
+    const running = await Promise.all(Array.from({ length: 10 }, () => lookup()));
+    const waiting = Array.from({ length: 60 }, () => lookup());
+    // The next ones are answered at once, while the others still wait.
+    for (let i = 0; i < 5; i++) {
+      const { finish, res } = await lookup();
+      expect(finish).toBeNull();
+      expect(res.status).toHaveBeenCalledExactlyOnceWith(429);
+      expect(res.set).toHaveBeenCalledWith('Retry-After', '1');
+    }
+    for (const { finish } of running) finish(false);
+    let places = 0;
+    for (let i = 0; i < waiting.length; i++) {
+      const { finish } = await waiting[i];
+      if (!finish) continue;
+      places++;
+      finish(false);
+    }
+    // 10 were running, so the limit of all lookups lets 50 of those that waited through.
+    expect(places).toBe(50);
+  });
+
   it('gives the place back when the limit of all lookups refuses', async () => {
     for (let i = 0; i < 60; i++) (await lookup()).finish(false);
     // More than the 10 places: none of them may be kept.

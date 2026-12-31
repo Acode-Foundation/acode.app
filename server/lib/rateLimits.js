@@ -60,10 +60,11 @@ function limiter(limit, windowMinutes, options = {}) {
  * could use up the limit, the next one waits for it, so nobody gets more tries by sending all at once.
  * @param {number} limit
  * @param {number} windowMinutes from the first failure
+ * @param {number} [maxWaiting] how many may wait per client; more are refused for a second, so that the memory has a limit
  * @returns {(key: string) => Promise<{ retryAfter: number, done?: undefined } | { done: (failed: boolean) => void }>} Without
  * `done` the client is blocked for `retryAfter` seconds. Else call `done` exactly once.
  */
-function failureCounter(limit, windowMinutes) {
+function failureCounter(limit, windowMinutes, maxWaiting = Infinity) {
   const windowMs = windowMinutes * 60 * 1000;
   /** @type {Map<string, { failures: number, resetAt: number, running: number, waiting: Array<() => void> }>} */
   const clients = new Map();
@@ -89,6 +90,7 @@ function failureCounter(limit, windowMinutes) {
   return async (key) => {
     const client = find(key);
     while (!isBlocked(client) && client.failures + client.running >= limit) {
+      if (client.waiting.length >= maxWaiting) return { retryAfter: 1 };
       await new Promise((resolve) => client.waiting.push(resolve));
     }
     // At least a second: the window can end between the two looks at the clock, and 0 must not be taken for a free place.
@@ -163,7 +165,8 @@ function createPurchaseLookupLimiter(limit, refusedLimit, windowMinutes, keyOf =
   // The key is found once per lookup, because it can need the session.
   const keys = new WeakMap();
   const all = limiter(limit, windowMinutes, { keyGenerator: (req) => keys.get(req) });
-  const enter = failureCounter(refusedLimit, windowMinutes);
+  // As many may wait as the other limit lets through, which comes after the wait and so can't bound it.
+  const enter = failureCounter(refusedLimit, windowMinutes, limit);
 
   return async (req, res) => {
     const key = await keyOf(req);
