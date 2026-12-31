@@ -47,6 +47,7 @@ onDockChange(() => {
  * - `lowest` gives the lowest value of a part, if values can be negative
  * - `source` names the data of a canvas that gets others later, such as another time range, or the zoomed part stays
  * - `range` is what is shown, from a chart that groups its points itself
+ * One that can't be zoomed names what it shows with `shown: { range, sum? }` instead.
  * @param {HTMLCanvasElement} canvas
  * @param {(view?: { from: number, to: number }) => object} createConfig Gets the part that is shown
  * @param {string} label
@@ -83,14 +84,18 @@ export function drawChart(canvas, createConfig, label) {
 
 function zoomed(canvas, createConfig, label) {
   let zoom = canvas.parentElement && getZoom(canvas);
-  const { zoom: settings, ...config } = createConfig(zoom?.view());
-  if (!settings?.size || !canvas.parentElement) return config;
+  const { zoom: settings, shown, ...config } = createConfig(zoom?.view());
+  if (!canvas.parentElement) return config;
+  latest.set(canvas, [createConfig, label]);
+  if (!settings?.size) {
+    dock(canvas, config, { range: '', ...shown, first: 0, last: config.data.labels.length - 1 });
+    return config;
+  }
   zoom ||= setupZoom(canvas, {
     label,
     getChart: () => Chart.getChart(canvas),
     redraw: () => drawChart(canvas, ...latest.get(canvas)),
   });
-  latest.set(canvas, [createConfig, label]);
   zoom.update(settings);
   const { labels } = config.data;
   const { days, sum } = settings;
@@ -316,9 +321,12 @@ export function providerStatusChartConfig(rows) {
       labels: providerLabels.map((p) => providerNameMap[p] || p),
       datasets,
     },
+    shown: { range: 'Last 30 days', sum: formatExactNumber },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      // All bars of a provider at once.
+      interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: {
           position: 'bottom',

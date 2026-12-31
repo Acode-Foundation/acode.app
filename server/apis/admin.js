@@ -436,16 +436,20 @@ router.get('/payment-method/:id', async (req, res) => {
 router.patch('/payment', async (req, res) => {
   const { id, status } = req.body;
   const statusInt = Payment.statusInt(status);
-  const [before] = await Payment.get([Payment.ID, id]);
-  if (!before) {
+  // One statement, so that of two requests at the same time only the one that changed the status sends the email.
+  const [changed] = await Entity.execSql(
+    'UPDATE payment SET status = ? WHERE id = ? AND status <> ? RETURNING id',
+    [statusInt, id, statusInt],
+    Payment,
+  );
+  const [row] = await Payment.get([Payment.ID, id]);
+  if (!row) {
     res.status(404).send({ error: 'Payout not found' });
     return;
   }
-  await Payment.update([Payment.STATUS, statusInt], [Payment.ID, id]);
-  const [row] = await Payment.get([Payment.ID, id]);
   res.send(row);
 
-  if (statusInt !== Payment.STATUS_PAID || before.status === 'paid') return;
+  if (statusInt !== Payment.STATUS_PAID || !changed) return;
   const [user] = await User.get([User.ID, row.user_id]);
   // A payout can cover several months.
   const [from, to] = [row.date_from, row.date_to].map((date) => moment(date).format('MM-YYYY'));

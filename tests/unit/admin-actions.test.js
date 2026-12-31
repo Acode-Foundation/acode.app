@@ -12,6 +12,7 @@ let sendEmail;
 let server;
 let db;
 
+const STATUSES = ['none', 'paid', 'initiated'];
 const table = (rows, extra = {}) => ({
   ID: 'id',
   STATUS: 'status',
@@ -24,10 +25,12 @@ const table = (rows, extra = {}) => ({
 beforeEach(async () => {
   db = new Database(':memory:');
   db.exec(`CREATE TABLE purchase_order (order_id TEXT, provider TEXT, state TEXT, created_at TEXT);
-    CREATE TABLE razorpay_order (razorpay_order_id TEXT, status TEXT, created_at TEXT, updated_at TEXT);`);
+    CREATE TABLE razorpay_order (razorpay_order_id TEXT, status TEXT, created_at TEXT, updated_at TEXT);
+    CREATE TABLE payment (id INTEGER PRIMARY KEY, status INTEGER);
+    INSERT INTO payment VALUES (5, 2);`);
   emails = vi.fn();
   sendEmail = vi.fn(async () => {});
-  const payout = { id: 5, user_id: 7, status: 'initiated', date_from: '2026-09-01', date_to: '2026-11-30' };
+  const payout = { id: 5, user_id: 7, date_from: '2026-09-01', date_to: '2026-11-30' };
   entities = {
     User: table(
       [
@@ -37,12 +40,14 @@ beforeEach(async () => {
       ],
       { getUsersByFilter: vi.fn(async () => [1, 2, 3].map((id) => ({ name: `User ${id}`, email: `${id}@example.com` }))) },
     ),
-    Payment: table([payout], {
+    Payment: table([], {
       STATUS_PAID: 1,
-      statusInt: (status) => ['none', 'paid', 'initiated'].indexOf(status),
-      update: vi.fn(async ([, status]) => {
-        payout.status = ['none', 'paid', 'initiated'][status];
-      }),
+      statusInt: (status) => STATUSES.indexOf(status),
+      get: async ([, id]) =>
+        db
+          .prepare('SELECT status FROM payment WHERE id = ?')
+          .all(id)
+          .map(({ status }) => ({ ...payout, status: STATUSES[status] })),
     }),
   };
   const source = fs.readFileSync('server/apis/admin.js', 'utf8');
@@ -59,8 +64,8 @@ beforeEach(async () => {
     '../lib/sendEmail': sendEmail,
     '../lib/notifyByEmail': emails,
     './plugin': { escapeHtml: (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') },
-    // Only the orders by provider are read from a database.
-    '../entities/entity': { execSql: async (sql, values) => (sql.includes("'-29 days'") ? db.prepare(sql).all(...values) : []) },
+    // Only the orders by provider and the payouts are in a database.
+    '../entities/entity': { execSql: async (sql, values) => (/'-29 days'|UPDATE payment/.test(sql) ? db.prepare(sql).all(...values) : []) },
     '../entities/purchaseOrder': { STATE_PURCHASED: 0, STATE_CANCELED: 1 },
     '../entities/razorpayOrder': { STATUS_PAID: 'paid', STATUS_FAILED: 'failed', STATUS_CANCELLED: 'cancelled', STATUS_REFUNDED: 'refunded' },
     '../lib/adminDashboardContract': { createDashboardAnalytics: (analytics) => analytics },
@@ -94,6 +99,11 @@ it('emails the months of a payout, and only once', async () => {
   expect(emails).toHaveBeenCalledExactlyOnceWith('ann@example.com', 'Ann', 'Payment Sent', 'Your payment for 09-2026 to 11-2026 has been sent.');
   await send('PATCH', '/payment', { id: 5, status: 'paid' });
   expect(emails).toHaveBeenCalledOnce();
+  // Two admins at the same time.
+  await send('PATCH', '/payment', { id: 5, status: 'initiated' });
+  const answers = await Promise.all([1, 2].map(() => send('PATCH', '/payment', { id: 5, status: 'paid' })));
+  expect(answers.map(({ body }) => body.status)).toEqual(['paid', 'paid']);
+  expect(emails).toHaveBeenCalledTimes(2);
   expect((await send('PATCH', '/payment', { id: 6, status: 'paid' })).status).toBe(404);
 });
 

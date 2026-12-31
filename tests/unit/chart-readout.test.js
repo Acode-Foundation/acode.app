@@ -69,3 +69,17 @@ it('leaves the tooltip and the legend in the chart on wide screens', () => {
   expect(box.querySelector('.chart-readout, .chart-readout-legend')).toBeNull();
   expect(chart.options.plugins.legend).toEqual({ position: 'bottom' });
 });
+
+it('gives up the point of a finger that scrolled the page, but not of a tap', () => {
+  dock(canvas, config([1, 2]), { range: 'All', first: 0, last: 1, sum });
+  dock(canvas, config([1, 2]), { range: 'All', first: 0, last: 1, sum });
+  const left = vi.fn();
+  canvas.addEventListener('mouseout', left);
+  const lift = () => canvas.dispatchEvent(Object.assign(new Event('touchend', { bubbles: true }), { touches: [] }));
+  lift();
+  expect(left).not.toHaveBeenCalled();
+  canvas.dispatchEvent(new Event('pointercancel', { bubbles: true }));
+  lift();
+  lift();
+  expect(left).toHaveBeenCalledOnce();
+});

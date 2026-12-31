@@ -139,6 +139,39 @@ describe('sync', () => {
     expect(periods('app_store')).toEqual({ '2026-12': 'notifications' });
   });
 
+  it('keeps the last hours of a month while the report that has them is missing', async () => {
+    const now = Date.parse('2027-01-02T12:00:00Z');
+    let january = [sale('2027-01-01T03:00:00Z', 70)];
+    let december = [sale('2026-12-05T12:00:00Z', 100)];
+    const run = () =>
+      syncStoreSales(
+        services({
+          now,
+          downloadReport: async (year, month, type) => {
+            if (type === 'earnings') return year === 2026 && month === 12 ? missing : [earning('Charge', 10)];
+            return year === 2027 ? january : december;
+          },
+        }),
+      );
+    const days = () => db.prepare("SELECT day, revenue FROM store_sales_day WHERE period = '2026-12' ORDER BY day").all();
+    await run();
+    expect(days()).toEqual([
+      { day: '2026-12-05', revenue: 100 },
+      { day: '2027-01-01', revenue: 70 },
+    ]);
+    january = missing;
+    december = [sale('2026-12-05T12:00:00Z', 120)];
+    await run();
+    expect(days()).toEqual([
+      { day: '2026-12-05', revenue: 120 },
+      { day: '2027-01-01', revenue: 70 },
+    ]);
+    // An empty report is an answer, and a missing one isn't.
+    january = [];
+    await run();
+    expect(days()).toEqual([{ day: '2026-12-05', revenue: 120 }]);
+  });
+
   it('counts purchases of Pro in the App Store and their refunds once, and nothing else', async () => {
     const list = [
       notification('a', 'ONE_TIME_CHARGE', '2026-11-10T00:00:00Z'),

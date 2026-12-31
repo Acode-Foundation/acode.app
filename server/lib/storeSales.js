@@ -153,7 +153,9 @@ async function syncGooglePlay({ db, now, downloadReport, getRates }) {
     // Not there on the first day of a month.
     if (reports[0].missing) continue;
     const rates = (await getRates())?.rates;
-    save(db, GOOGLE, month, 'sales', readSales(reports.flat(), month, rates), now);
+    // The last hours of the month are in the report of the next one. If that is missing, what it had before stays.
+    const until = reports[1].missing ? `${addMonths(month, 1)}-01` : undefined;
+    save(db, GOOGLE, month, 'sales', readSales(reports.flat(), month, rates), now, until);
   }
 }
 
@@ -221,11 +223,12 @@ async function syncAppStore({ db, now, askAppStore, readNotification, getRates }
   }
 }
 
-function save(db, store, period, source, rows, now) {
-  const insert = db.prepare(`INSERT INTO store_sales_day (store, period, day, product, orders, refunds, revenue, fee)
+/** @param {string} [until] Replaces only the days before this one */
+function save(db, store, period, source, rows, now, until = '9999') {
+  const insert = db.prepare(`INSERT OR REPLACE INTO store_sales_day (store, period, day, product, orders, refunds, revenue, fee)
     VALUES (@store, @period, @day, @product, @orders, @refunds, @revenue, @fee)`);
   db.transaction(() => {
-    db.prepare('DELETE FROM store_sales_day WHERE store = ? AND period = ?').run(store, period);
+    db.prepare('DELETE FROM store_sales_day WHERE store = ? AND period = ? AND day < ?').run(store, period, until);
     for (const row of rows) insert.run({ ...row, store, period });
     db.prepare('INSERT OR REPLACE INTO store_sales_period (store, period, source, synced_at) VALUES (?, ?, ?, ?)').run(
       store,

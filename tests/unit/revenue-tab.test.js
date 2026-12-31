@@ -169,3 +169,27 @@ it('compares only with a gain, and writes losses in dollars', () => {
   expect(describeTrend({ count: -100, previous: 200 })).toEqual({ direction: 'down', text: '▼ 150%' });
   expect(formatCompactUsd(-1200)).toBe('-$1.2K');
 });
+
+it('moves the numbers of a chart that can not be zoomed out of the canvas on phones, too', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {} }));
+  const { drawChart, providerStatusChartConfig } = load('components/ui/charts');
+  const canvas = document.createElement('canvas');
+  const box = document.createElement('div');
+  box.append(canvas);
+  document.body.append(box);
+  const rows = [
+    { provider: 'google_play', status: 'Successful', count: 3 },
+    { provider: 'razorpay', status: 'Successful', count: 2 },
+    { provider: 'razorpay', status: 'Failed', count: 1 },
+  ];
+  drawChart(canvas, () => providerStatusChartConfig(rows), 'Orders by provider');
+  const { options, shown } = Chart.getChart(canvas).config;
+  expect(shown).toBeUndefined();
+  expect(options.plugins.legend.display).toBe(false);
+  expect(options.plugins.tooltip.enabled).toBe(false);
+  expect(box.querySelector('.chart-readout').textContent).toBe('6Last 30 days');
+  expect([...box.querySelectorAll('.chart-readout-series')].map((item) => item.textContent)).toEqual(['Successful5', 'Failed1']);
+  // A single status keeps its name.
+  drawChart(canvas, () => providerStatusChartConfig(rows.slice(0, 2)), 'Orders by provider');
+  expect([...box.querySelectorAll('.chart-readout-series')].map((item) => item.textContent)).toEqual(['Successful5']);
+});

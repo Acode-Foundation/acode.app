@@ -1,4 +1,4 @@
-const { APPLE, GOOGLE } = require('./storeSales');
+const { APPLE, GOOGLE, monthOf } = require('./storeSales');
 const rates = require('./revenueRates');
 
 /**
@@ -25,6 +25,14 @@ const AMOUNTS = ['revenue', 'fees', 'developers', 'orders', 'refunds'];
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
 const round = (amount) => Math.round(amount * 100) / 100 || 0;
 const daysInMonth = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+/**
+ * The month in which Google counts a sale: in the first hours of a month in UTC it is still the last one.
+ * @param {string} hour 'YYYY-MM-DD HH'
+ */
+function googleMonth(hour) {
+  const time = hour.slice(8, 10) === '01' ? Date.parse(`${hour.slice(0, 10)}T${hour.slice(11) || '12'}:00:00Z`) : Number.NaN;
+  return Number.isNaN(time) ? hour.slice(0, 7) : monthOf(time);
+}
 const razorpayFee = (currency) => ((currency || 'INR').toUpperCase() === 'INR' ? rates.RAZORPAY_FEE : rates.RAZORPAY_FOREIGN_FEE);
 
 /**
@@ -52,7 +60,7 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
 
     const periods = all('SELECT store, period, source, synced_at AS syncedAt FROM store_sales_period ORDER BY period');
     const google = periods.filter(({ store }) => store === GOOGLE);
-    const covered = new Set(google.map(({ period }) => period));
+    const reported = googleReports(google);
     // What developers got for a finished month, with their share of the downloads, which are deleted after a while.
     const paid = new Map(
       all('SELECT year, month, SUM(amount) AS amount FROM user_earnings GROUP BY year, month').map(({ year, month, amount }) => [
@@ -63,12 +71,10 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
 
     for (const row of all('SELECT * FROM store_sales_day')) {
       const { product, revenue, fee, orders, refunds } = row;
-      // In the first hours of a month in UTC it is still the last one for Google. Until its own report is there, these are read below.
-      if (row.store === GOOGLE && ['plugin', 'sponsor'].includes(product) && !covered.has(row.day.slice(0, 7))) continue;
       const developers = product === 'plugin' ? (revenue - fee) * rates.DEVELOPER_GOOGLE : 0;
       add(row.day, LEDGER_PRODUCTS[product], LEDGER_STORES[row.store], { revenue, fees: fee, developers, orders, refunds });
     }
-    const unknown = loadPluginOrders(add, covered, paid);
+    const unknown = loadPluginOrders(add, reported, paid);
     for (const { day, currency, revenue, orders } of all(
       // An order keeps the date of the first try, which can be weeks before the payment. The account has the right one.
       `SELECT substr(COALESCE(u.pro_purchased_at, ro.created_at), 1, 10) AS day, ro.currency, SUM(ro.amount_inr) AS revenue, COUNT(*) AS orders
@@ -77,21 +83,41 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
     )) {
       add(day, 'pro', 'website', { revenue, fees: revenue * razorpayFee(currency), orders });
     }
-    loadSponsors(add, covered);
+    loadSponsors(add, reported);
     loadEarnings(days, paid);
     return { days, periods, unknown };
   }
 
+  /**
+   * Whether the reports of Google have the sales of an hour, or the orders of the app are needed. The last hours of a month
+   * in Pacific time are in the sales report of the next one, which comes later, but in its own earnings report.
+   * @param {{ period: string, source: string }[]} periods
+   * @returns {(hour: string) => boolean}
+   */
+  function googleReports(periods) {
+    const sources = new Map(periods.map(({ period, source }) => [period, source]));
+    const late = new Set(
+      all('SELECT DISTINCT period FROM store_sales_day WHERE store = ? AND substr(day, 1, 7) > period', GOOGLE).map(({ period }) => period),
+    );
+    return (hour) => {
+      const month = googleMonth(hour);
+      if (!sources.has(month)) return false;
+      const file = hour.slice(0, 7);
+      return file === month || sources.get(month) === 'earnings' || sources.has(file) || late.has(month);
+    };
+  }
+
   /** @returns {{ day: string, count: number }[]} Orders in another currency whose amount in INR is not known */
-  function loadPluginOrders(add, covered, paid) {
+  function loadPluginOrders(add, reported, paid) {
     const unknown = [];
     const orders =
-      all(`SELECT substr(po.created_at, 1, 10) AS day, po.provider = 'razorpay' AS website, UPPER(COALESCE(po.currency, 'INR')) AS currency,
+      all(`SELECT substr(po.created_at, 1, 13) AS hour, po.provider = 'razorpay' AS website, UPPER(COALESCE(po.currency, 'INR')) AS currency,
         COUNT(*) AS orders, SUM(CASE WHEN UPPER(COALESCE(po.currency, 'INR')) = 'INR' OR COALESCE(po.provider, '') <> 'razorpay' THEN po.amount ELSE ro.amount_inr END) AS amount,
         SUM(po.provider = 'razorpay' AND UPPER(COALESCE(po.currency, 'INR')) <> 'INR' AND ro.amount_inr IS NULL) AS unknown
       FROM purchase_order po LEFT JOIN razorpay_order ro ON ro.razorpay_order_id = po.order_id AND ro.product_type = 'plugin'
-      WHERE CAST(po.state AS INTEGER) = ${PAID} GROUP BY day, website, UPPER(COALESCE(po.currency, 'INR'))`);
-    for (const { day, website, currency, orders: count, amount, unknown: missing } of orders) {
+      WHERE CAST(po.state AS INTEGER) = ${PAID} GROUP BY hour, website, UPPER(COALESCE(po.currency, 'INR'))`);
+    for (const { hour, website, currency, orders: count, amount, unknown: missing } of orders) {
+      const day = hour?.slice(0, 10);
       const total = amount || 0;
       if (website) {
         if (missing) unknown.push({ day, count: missing });
@@ -103,26 +129,26 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
         });
         continue;
       }
-      const month = day.slice(0, 7);
-      if (covered.has(month)) continue;
+      if (!hour || reported(hour)) continue;
       // The earnings run replaces the price of an order with what Google paid out.
-      const revenue = paid.has(month) ? total / (1 - rates.GOOGLE_FEE) : total;
+      const revenue = paid.has(day.slice(0, 7)) ? total / (1 - rates.GOOGLE_FEE) : total;
       const fees = revenue * rates.GOOGLE_FEE;
       add(day, 'plugins', 'play', { revenue, fees, developers: (revenue - fees) * rates.DEVELOPER_GOOGLE, orders: count });
     }
     return unknown;
   }
 
-  function loadSponsors(add, covered) {
+  function loadSponsors(add, reported) {
     // Purchases of testers are free.
-    const rows = all(`SELECT substr(s.created_at, 1, 10) AS day, s.amount, s.tier, s.package_name AS app, ro.currency FROM sponsor s
+    const rows =
+      all(`SELECT substr(s.created_at, 1, 10) AS day, substr(s.created_at, 1, 13) AS hour, s.amount, s.tier, s.package_name AS app, ro.currency FROM sponsor s
       LEFT JOIN razorpay_order ro ON ro.razorpay_order_id = s.order_id AND ro.product_type = 'sponsor'
       WHERE s.status = ${PAID} AND COALESCE(s.order_id, '') NOT LIKE 'appstore:Sandbox:%'`);
     for (const row of rows) {
       const { amount: revenue } = sponsorAmount(row);
       if (row.app === 'app.acode') add(row.day, 'sponsors', 'apple', { revenue, fees: revenue * rates.APPLE_FEE, orders: 1 });
       else if (row.app === 'web' || !row.app) add(row.day, 'sponsors', 'website', { revenue, fees: revenue * razorpayFee(row.currency), orders: 1 });
-      else if (!covered.has(row.day.slice(0, 7))) add(row.day, 'sponsors', 'play', { revenue, fees: revenue * rates.GOOGLE_FEE, orders: 1 });
+      else if (row.hour && !reported(row.hour)) add(row.day, 'sponsors', 'play', { revenue, fees: revenue * rates.GOOGLE_FEE, orders: 1 });
     }
   }
 

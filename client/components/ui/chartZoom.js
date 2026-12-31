@@ -1,3 +1,4 @@
+import { ignorePassingTouches } from './chartReadout';
 import { clampView, lastPoints, panView, zoomView } from './zoom';
 
 /**
@@ -35,7 +36,7 @@ function createZoom(canvas, { getChart, redraw, label }) {
   let frame = 0;
   let pinch = null;
   let drag = null;
-  let passing = false;
+  const pass = ignorePassingTouches(canvas);
 
   const range = element('span', 'chart-range');
   const reset = element('button', 'chart-reset');
@@ -88,9 +89,6 @@ function createZoom(canvas, { getChart, redraw, label }) {
     // Not passive: the browser would zoom the whole page.
     box.addEventListener('touchstart', onTouch, { passive: false });
     box.addEventListener('touchmove', onTouch, { passive: false });
-    box.addEventListener('pointercancel', () => {
-      passing = true;
-    });
     for (const type of ['touchend', 'touchcancel']) box.addEventListener(type, onTouchEnd);
     hint.hidden = touch || wasUsed();
     // It is always there on touch screens, so one chart of the page is enough.
@@ -152,7 +150,7 @@ function createZoom(canvas, { getChart, redraw, label }) {
     const [a, b] = event.touches;
     const distance = Math.max(Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), 10);
     const middle = (a.clientX + b.clientX) / 2;
-    passing = true;
+    pass();
     if (!pinch) {
       pinch = { distance, view: view(), anchor: anchorOf(middle) };
       return;
@@ -163,12 +161,8 @@ function createZoom(canvas, { getChart, redraw, label }) {
     show(panView(zoomed, size, (pinch.anchor - anchorOf(middle)) * (zoomed.to - zoomed.from)));
   }
 
-  /** A finger that scrolled the page over the chart, or a pinch, didn't choose a point. */
-  function onTouchEnd({ touches }) {
+  function onTouchEnd() {
     pinch = null;
-    if (!passing || touches?.length) return;
-    passing = false;
-    canvas.dispatchEvent(new MouseEvent('mouseout'));
   }
 
   function onDown(event) {
@@ -191,7 +185,7 @@ function createZoom(canvas, { getChart, redraw, label }) {
       if (Math.abs(distance) < 6) return;
       drag.moved = true;
       // A finger that moves the chart doesn't choose a point either.
-      if (event.pointerType !== 'mouse') passing = true;
+      if (event.pointerType !== 'mouse') pass();
       box.setPointerCapture?.(event.pointerId);
       box.classList.add('is-moving');
     }

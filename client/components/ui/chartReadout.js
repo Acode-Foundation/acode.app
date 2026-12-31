@@ -8,6 +8,8 @@ const DOCKED = '(max-width: 700px), (pointer: coarse)';
 const LINE = 28;
 const LEGEND_ROW = 40;
 const readouts = new WeakMap();
+/** Marks the touch on a canvas as one that chooses no point. */
+const passes = new WeakMap();
 /** The canvas on which a point is chosen. */
 let chosen = null;
 
@@ -31,6 +33,31 @@ export function onDockChange(listener) {
 }
 
 /**
+ * A finger that scrolled the page over a chart, moved it or pinched it didn't choose a point, so it is given up when the
+ * finger is lifted. The browser cancels the pointer of one that scrolls.
+ * @param {HTMLCanvasElement} canvas
+ * @returns {() => void} Says that the present touch is such a one
+ */
+export function ignorePassingTouches(canvas) {
+  if (passes.has(canvas)) return passes.get(canvas);
+  let passing = false;
+  const pass = () => {
+    passing = true;
+  };
+  const box = canvas.parentElement;
+  box.addEventListener('pointercancel', pass);
+  for (const type of ['touchend', 'touchcancel']) {
+    box.addEventListener(type, ({ touches }) => {
+      if (!passing || touches?.length) return;
+      passing = false;
+      canvas.dispatchEvent(new MouseEvent('mouseout'));
+    });
+  }
+  passes.set(canvas, pass);
+  return pass;
+}
+
+/**
  * Moves the tooltip and the legend of a configuration out of the canvas.
  * @param {HTMLCanvasElement} canvas
  * @param {object} config Of Chart.js, is changed
@@ -48,9 +75,10 @@ export function dock(canvas, config, shown) {
     remove(canvas);
     return;
   }
+  ignorePassingTouches(canvas);
   const { options, data } = config;
   const { tooltip, legend } = options.plugins;
-  const hasLegend = legend?.display !== false && data.datasets.length > 1;
+  const hasLegend = legend?.display !== false && data.datasets.length > 0;
   const columns = data.datasets.length === 3 ? 3 : 2;
   const rows = hasLegend ? Math.ceil(data.datasets.length / columns) : 0;
   const readout = readouts.get(canvas) || createReadout(canvas);

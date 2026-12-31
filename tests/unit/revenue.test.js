@@ -186,7 +186,28 @@ it('counts a sale once in the first hours of a month, when it is still the last 
     state: '0',
     created_at: '2026-12-01 02:00:00',
   });
+  insert('sponsor', { order_id: 'GPA.2', amount: 100, status: 0, package_name: 'com.foxdebug.acodefree', created_at: '2026-12-01T07:59:00.000Z' });
   expect(current(365)).toMatchObject({ orders: 2, revenue: 150 });
+  // From 8:00 on it is a new month for Google, too, whose report isn't there yet.
+  insert('purchase_order', {
+    order_id: 'GPA.3',
+    provider: 'google_play',
+    amount: 30,
+    currency: 'INR',
+    state: '0',
+    created_at: '2026-12-01 08:00:00',
+  });
+  expect(current(365)).toMatchObject({ orders: 3, revenue: 180 });
+  // Until a report has the first hours, the orders of the app are counted.
+  db.exec("UPDATE store_sales_period SET source = 'sales'");
+  expect(current(365)).toMatchObject({ orders: 3, revenue: 180 });
+  db.exec('DELETE FROM store_sales_day');
+  expect(current(365)).toMatchObject({ orders: 3, revenue: 230 });
+  db.exec("UPDATE store_sales_period SET source = 'earnings'");
+  expect(current(365)).toMatchObject({ orders: 1, revenue: 30 });
+  // The other way round, the report of the new month doesn't have the first hours.
+  db.exec("UPDATE store_sales_period SET period = '2026-12', source = 'sales'");
+  expect(current(365)).toMatchObject({ orders: 2, revenue: 200 });
 });
 
 it('uses the higher fee for sponsors from abroad', () => {
