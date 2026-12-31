@@ -647,10 +647,11 @@ describe('ad-free routes and account flows', () => {
     '/oauth/google',
     '/add-payment-method',
     '/add-payment-method/paypal',
+    '/link-pro',
   ];
   const sponsorPaths = ['/sponsors', '/sponsors/', '/SPONSORS', '/become-sponsor', '/become-sponsor/'];
   const adminPaths = ['/admin', '/admin/', '/ADMIN', '/admin/promotions'];
-  const companyPaths = ['/policy', '/terms', '/refund', '/about', '/contact'];
+  const companyPaths = ['/policy', '/terms', '/refund', '/delete-account', '/about', '/contact'];
   const faqPaths = ['/faqs', '/faqs/', '/FAQS', '/faqs/question-id'];
 
   it('disables ads on ad-free documents while retaining them on other public pages', () => {

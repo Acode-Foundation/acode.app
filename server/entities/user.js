@@ -3,11 +3,15 @@ const path = require('node:path');
 const { config } = require('dotenv');
 const db = require('../lib/db');
 const { revokeAppleToken, logAppleError } = require('../lib/appleOAuth');
+const { removeSponsorImage } = require('../lib/sponsorImage');
 const { encryptPassword } = require('../password');
+const log = require('../lib/log')('sponsor');
 const Entity = require('./entity');
-// Loaded for their tables: account deletion revokes the user's API keys and deletes synced settings.
+// Loaded for their tables: account deletion revokes the user's API keys and deletes synced settings and receipts.
 require('./apiKey');
 require('./userSettings');
+require('./proLinkRequest');
+require('./purchaseOrder');
 
 config({ path: path.resolve(__dirname, '../../.env'), quiet: true });
 
@@ -123,6 +127,29 @@ class User extends Entity {
     return guest.id;
   }
 
+  /**
+   * Removes Pro that was paid for on the website, after a refund. It stays if Pro from a store is linked to the account.
+   * @param {string} paymentId
+   */
+  removeWebsitePro(paymentId) {
+    db.prepare(
+      `UPDATE user
+       SET acode_pro = EXISTS (SELECT 1 FROM pro_link_request WHERE user_id = user.id AND status = 'approved'),
+           pro_purchase_token = NULL,
+           pro_purchased_at = NULL
+       WHERE pro_purchase_token = ?`,
+    ).run(paymentId);
+  }
+
+  /**
+   * Lets plugins that a deleted account bought on Google Play be linked to another one. The order itself stays, because the
+   * developer earned from it.
+   * @param {number} userId
+   */
+  releasePlugins(userId) {
+    db.prepare("UPDATE purchase_order SET user_id = NULL WHERE user_id = ? AND COALESCE(provider, 'google_play') = 'google_play'").run(userId);
+  }
+
   async delete(where) {
     const [column, id, comparison = '='] = Array.isArray(where) ? where : [];
     const isExactIdCondition = column === this.ID && id != null && !Array.isArray(id) && comparison === '=' && where.length <= 3;
@@ -148,11 +175,15 @@ class User extends Entity {
     const email = `deleted-user-${row.id}-${crypto.randomUUID()}@acode.invalid`;
     const password = encryptPassword(crypto.randomBytes(32).toString('hex'));
     const anonymize = db.transaction(() => {
+      const logos = db.prepare("SELECT image FROM sponsor WHERE user_id = ? AND image != ''").pluck().all(row.id);
       db.prepare('DELETE FROM login WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM app_auth_code WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM api_key WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM user_settings_history WHERE user_id = ?').run(row.id);
       db.prepare('DELETE FROM user_settings WHERE user_id = ?').run(row.id);
+      // With this, a store purchase of Pro can be linked to another account.
+      db.prepare('DELETE FROM pro_link_request WHERE user_id = ?').run(row.id);
+      this.releasePlugins(row.id);
       db.prepare('DELETE FROM otp WHERE email = ? OR email LIKE ? OR email LIKE ?').run(
         row.email,
         `account-delete:${row.id}:%`,
@@ -208,9 +239,13 @@ class User extends Entity {
              primary_auth = NULL
          WHERE id = ?`,
       ).run(email, this.ROLE_DELETED, password, row.id);
+      return logos;
     });
 
-    anonymize();
+    // Only once the account is gone, so that a failed deletion keeps the logos. Anyone with the address of one could open it.
+    for (const logo of anonymize()) {
+      await removeSponsorImage(logo).catch((error) => log.warn('Logo of a deleted account not deleted', { error }));
+    }
     return [];
   }
 

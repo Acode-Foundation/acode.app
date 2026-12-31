@@ -40,6 +40,10 @@
       "title": "Refund Policy - Acode Code Editor",
       "description": "Read the refund policy for Acode Pro and plugin purchases."
     },
+    "/delete-account": {
+      "title": "Delete Your Account - Acode Code Editor",
+      "description": "How to delete your Acode account, what is deleted with it, and what is kept."
+    },
     "/contact": {
       "title": "Contact Us - Acode Code Editor",
       "description": "Contact the Acode team for support, feedback, and business inquiries."

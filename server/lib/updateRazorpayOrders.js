@@ -175,17 +175,7 @@ async function cancelPurchase(productType, paymentId) {
     ],
     [Order.TOKEN, paymentId],
   );
-  await User.update(
-    [
-      [User.ACODE_PRO, 0],
-      [User.PRO_PURCHASE_TOKEN, null],
-      [User.PRO_PURCHASED_AT, null],
-    ],
-    [
-      [User.PRO_PURCHASE_TOKEN, paymentId],
-      [User.ACODE_PRO, 1],
-    ],
-  );
+  User.removeWebsitePro(paymentId);
 }
 
 async function updateRazorpayOrders() {

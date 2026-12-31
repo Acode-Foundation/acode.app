@@ -77,17 +77,7 @@ async function cancelPurchase(productType, paymentId) {
     ],
     [Order.TOKEN, paymentId],
   );
-  await User.update(
-    [
-      [User.ACODE_PRO, 0],
-      [User.PRO_PURCHASE_TOKEN, null],
-      [User.PRO_PURCHASED_AT, null],
-    ],
-    [
-      [User.PRO_PURCHASE_TOKEN, paymentId],
-      [User.ACODE_PRO, 1],
-    ],
-  );
+  User.removeWebsitePro(paymentId);
 }
 
 /** The webhook or the order check marks it as refunded and sends the email, once Razorpay has refunded the payment. */
@@ -1695,14 +1685,7 @@ router.post('/refund-pro', async (req, res) => {
 
     // Reset pro status first so user can't use Pro while refund is processing.
     // If the Razorpay refund call fails, we restore Pro status.
-    await User.update(
-      [
-        [User.ACODE_PRO, 0],
-        [User.PRO_PURCHASE_TOKEN, null],
-        [User.PRO_PURCHASED_AT, null],
-      ],
-      [User.ID, user.id],
-    );
+    User.removeWebsitePro(purchaseToken);
 
     try {
       await getRazorpay().payments.refund(purchaseToken, {

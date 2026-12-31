@@ -4,17 +4,20 @@ const { comparePassword, encryptPassword } = require('../../server/password');
 const migration = require('../../server/migrations/016_add_apple_auth');
 const { logAppleError } = require('../../server/lib/appleOAuth');
 let revokeAppleToken;
+let removeSponsorImage;
 
 function loadUser(db) {
   const entityPath = require.resolve('../../server/entities/entity');
   const userPath = require.resolve('../../server/entities/user');
   delete require.cache[entityPath];
   delete require.cache[userPath];
+  delete require.cache[require.resolve('../../server/entities/purchaseOrder')];
 
   const originalLoad = Module._load;
   Module._load = function load(request, parent, isMain) {
     if (request === '../lib/db' && parent?.filename.startsWith(`${process.cwd()}/server/entities/`)) return db;
     if (request === '../lib/appleOAuth' && parent?.filename === userPath) return { revokeAppleToken, logAppleError };
+    if (request === '../lib/sponsorImage' && parent?.filename === userPath) return { removeSponsorImage };
     return originalLoad.call(this, request, parent, isMain);
   };
 
@@ -48,6 +51,10 @@ function createDatabase() {
       user_id INTEGER NOT NULL REFERENCES user(id), revision INTEGER NOT NULL, dictionary INTEGER NOT NULL, content BLOB NOT NULL,
       PRIMARY KEY (user_id, revision)
     );
+    CREATE TABLE IF NOT EXISTS pro_link_request (
+      id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES user(id), store TEXT, order_id TEXT, purchase_id TEXT,
+      purchased_at TEXT, receipt BLOB
+    );
     CREATE TABLE payment_method (
       id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES user(id), paypal_email TEXT, bank_name TEXT,
       bank_ifsc_code TEXT, bank_swift_code TEXT, bank_account_number TEXT, bank_account_holder TEXT,
@@ -61,7 +68,6 @@ function createDatabase() {
       id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES user(id), name TEXT, email TEXT, website TEXT,
       image TEXT, tagline TEXT, public INTEGER, token TEXT
     );
-    CREATE TABLE purchase_order (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES user(id), plugin_id TEXT REFERENCES plugin(id));
     CREATE TABLE razorpay_order (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES user(id));
     CREATE TABLE payment (
       id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES user(id),
@@ -86,13 +92,16 @@ function createDatabase() {
       VALUES (1, 2, 'CI', 'hashed-key', 'acode_abcd', '[]', '[]', '2026-01-01', '2027-01-01');
     INSERT INTO user_settings VALUES (2, 200, 1, x'00'), (65421, 200, 1, x'00');
     INSERT INTO user_settings_history VALUES (2, 100, 1, x'00');
+    INSERT INTO pro_link_request (user_id, store, order_id, purchase_id, purchased_at, receipt)
+      VALUES (2, 'app_store', 'MK5L2XWXYZ', '42', '2026-01-02', x'00');
     INSERT INTO payment_method VALUES
       (1, 2, 'paypal@example.com', 'Bank', 'IFSC', 'SWIFT', '1234', 'Normal User', 'Savings', 'wallet', 'btc', 1, 0,
        'US', '021000021', 'Bank street', 'Home street');
     INSERT INTO plugin VALUES ('plugin.one', 2, 'Plugin One', 10, 0);
     INSERT INTO comment VALUES (1, 2, 'plugin.one', 'Keep me');
     INSERT INTO sponsor VALUES (1, 2, 'Sponsor', 'sponsor@example.com', 'https://sponsor.example.com', 'identity.png', 'Tagline', 1, 'token');
-    INSERT INTO purchase_order VALUES (1, 2, 'plugin.one');
+    INSERT INTO purchase_order (id, user_id, plugin_id, package, amount, token, provider)
+      VALUES (1, 2, 'plugin.one', 'web', 10, 'pay_1', 'razorpay'), (2, 2, 'plugin.one', 'com.foxdebug.acode', 10, 'play', 'google_play');
     INSERT INTO razorpay_order VALUES (1, 2);
     INSERT INTO payment VALUES (1, 2, 1, 1);
     INSERT INTO user_earnings VALUES (1, 2, 1);
@@ -108,6 +117,7 @@ describe('User.delete anonymization', () => {
 
   beforeEach(() => {
     revokeAppleToken = vi.fn(async () => {});
+    removeSponsorImage = vi.fn(async () => {});
     ({ db, User } = createDatabase());
   });
 
@@ -179,6 +189,7 @@ describe('User.delete anonymization', () => {
     expect(db.prepare("SELECT COUNT(*) count FROM otp WHERE email = 'normal@example.com'").get().count).toBe(0);
     expect(db.prepare('SELECT user_id FROM user_settings').pluck().all()).toEqual([65421]);
     expect(db.prepare('SELECT COUNT(*) count FROM user_settings_history').get().count).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) count FROM pro_link_request').get().count).toBe(0);
     expect(db.prepare("SELECT COUNT(*) count FROM otp WHERE email LIKE 'account-delete:2:%'").get().count).toBe(0);
     expect(db.prepare("SELECT COUNT(*) count FROM otp WHERE email LIKE 'api-key:2:%'").get().count).toBe(0);
     expect(db.prepare('SELECT COUNT(*) count FROM api_key WHERE user_id = 2').get().count).toBe(0);
@@ -188,9 +199,14 @@ describe('User.delete anonymization', () => {
       expect(await User.getUsersByFilter(filter)).toEqual([]);
       expect(await User.countUsersByFilter(filter)).toBe(0);
     }
-    for (const table of ['plugin', 'comment', 'sponsor', 'purchase_order', 'razorpay_order', 'payment', 'user_earnings']) {
+    for (const table of ['plugin', 'comment', 'sponsor', 'razorpay_order', 'payment', 'user_earnings']) {
       expect(db.prepare(`SELECT COUNT(*) count FROM ${table}`).get().count).toBe(1);
     }
+    // A purchase from Google Play can be linked to another account.
+    expect(db.prepare('SELECT id, user_id FROM purchase_order').all()).toEqual([
+      { id: 1, user_id: 2 },
+      { id: 2, user_id: null },
+    ]);
     expect(db.prepare("SELECT u.name FROM plugin p JOIN user u ON u.id = p.user_id WHERE p.id = 'plugin.one'").get().name).toBe('Deleted User');
     await User.update([User.NAME, 'Restored'], [User.ID, 2]);
     expect(db.prepare('SELECT name FROM user WHERE id = 2').get().name).toBe('Restored');
@@ -200,6 +216,26 @@ describe('User.delete anonymization', () => {
 
     await User.insert([User.NAME, 'Replacement User'], [User.EMAIL, 'normal@example.com'], [User.PASSWORD, encryptPassword('replacement-password')]);
     expect(db.prepare("SELECT COUNT(*) count FROM user WHERE email = 'normal@example.com'").get().count).toBe(1);
+  });
+
+  it('deletes the logos of its sponsorships, and only those', async () => {
+    db.exec(`INSERT INTO sponsor (id, user_id, name, email, image) VALUES
+      (2, 2, 'Second', 'sponsor@example.com', 'second.webp'), (3, 2, 'No logo', 'sponsor@example.com', ''),
+      (4, 2, 'No logo', 'sponsor@example.com', NULL), (5, 65421, 'Someone else', 'reported@example.com', 'other.png'),
+      (6, NULL, 'Bought in the app', 'normal@example.com', 'app.png')`);
+    await User.delete([User.ID, 2]);
+    expect(removeSponsorImage.mock.calls).toEqual([['identity.png'], ['second.webp']]);
+    expect(db.prepare("SELECT image FROM sponsor WHERE image != '' ORDER BY id").pluck().all()).toEqual(['other.png', 'app.png']);
+  });
+
+  it('still erases the account when a logo cannot be deleted, and goes on with the next one', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    db.exec("INSERT INTO sponsor (id, user_id, name, email, image) VALUES (2, 2, 'Second', 'sponsor@example.com', 'second.webp')");
+    removeSponsorImage.mockRejectedValueOnce(new Error('EACCES'));
+    await expect(User.delete([User.ID, 2])).resolves.toEqual([]);
+    expect(removeSponsorImage).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Logo of a deleted account not deleted'));
+    expect(db.prepare('SELECT role FROM user WHERE id = 2').get().role).toBe('deleted');
   });
 
   it('rejects broad deletion conditions without changing matching users', async () => {
@@ -293,6 +329,7 @@ describe('User.delete anonymization', () => {
     expect(db.prepare('SELECT name, role FROM user WHERE id = 2').get()).toEqual({ name: 'Normal User', role: 'user' });
     expect(db.prepare('SELECT COUNT(*) count FROM login WHERE user_id = 2').get().count).toBe(1);
     expect(db.prepare('SELECT paypal_email FROM payment_method WHERE id = 1').get().paypal_email).toBe('paypal@example.com');
+    expect(removeSponsorImage).not.toHaveBeenCalled();
     db.exec('DROP TRIGGER reject_sponsor_scrub');
     await expect(User.delete([User.ID, 2])).resolves.toEqual([]);
     expect(revokeAppleToken).toHaveBeenCalledTimes(2);

@@ -400,3 +400,36 @@ describe.each([
     expect(sendEmail).toHaveBeenCalledOnce();
   });
 });
+
+describe('Pro from the website next to Pro from a store', () => {
+  const link = (status) =>
+    db.exec(`INSERT INTO pro_link_request (user_id, store, order_id, purchase_id, purchased_at, status)
+      VALUES (7, 'google_play', 'GPA.1', 'GPA.1', '2026-01-02', '${status}')`);
+  const user = () => db.prepare('SELECT acode_pro, pro_purchase_token, pro_purchased_at FROM user WHERE id = 7').get();
+
+  it.each([
+    ['the webhook', () => event('refund.processed')],
+    ['the order check', () => updateRazorpayOrders()],
+    ['the page', () => post('refund-pro')],
+  ])('stays without the website payment after a refund by %s', async (_name, refund) => {
+    paidOrder('acode_pro');
+    // The app linked it before the payment arrived.
+    link('approved');
+    db.exec('UPDATE user SET acode_pro = 1');
+    await send('payment.captured', 'acode_pro');
+    expect(user()).toMatchObject({ acode_pro: 1, pro_purchase_token: PAYMENT });
+    refundAtRazorpay();
+    await refund();
+    await settle();
+    expect(user()).toEqual({ acode_pro: 1, pro_purchase_token: null, pro_purchased_at: null });
+  });
+
+  it('is lost if the request for the store purchase still waits', async () => {
+    paidOrder('acode_pro');
+    link('pending');
+    await send('payment.captured', 'acode_pro');
+    refundAtRazorpay();
+    await event('refund.processed');
+    expect(user().acode_pro).toBe(0);
+  });
+});

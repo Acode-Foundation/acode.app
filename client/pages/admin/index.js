@@ -30,6 +30,7 @@ import listInsights from './listInsights';
 import Logs from './logs';
 import Modes from './modes';
 import Plugins from './plugins';
+import ProLinks from './proLinks';
 import ProStats from './proStats';
 import pullToRefresh from './pullToRefresh';
 import AppSettings from './settings';
@@ -90,6 +91,11 @@ export default async function Admin({ queries = {} }) {
       ...ADMIN_TABS.subscriptions,
       description: 'From opening the Pro page to buying',
       content: () => <ProStats signal={signal} />,
+    },
+    {
+      ...ADMIN_TABS.proLinks,
+      description: 'Store purchases to add to an account',
+      content: () => <ProLinks signal={signal} onCount={(count) => attention.count('proLinks', count)} />,
     },
     {
       ...ADMIN_TABS.sponsors,

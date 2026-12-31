@@ -19,6 +19,7 @@ export default async function Pro({ redirect }) {
           <h1>Acode Pro</h1>
           <p>Purchase or restore Acode Pro in the app under Settings.</p>
         </div>
+        <a href='/link-pro'>Link your purchase to your Acode account</a>
       </section>
     );
   const statusRef = Ref();
@@ -65,6 +66,11 @@ export default async function Pro({ redirect }) {
           <Note title='100% of proceeds' text='Go to the maintainers' />
           <Note title='2-hour refunds' text='No questions asked' />
         </div>
+        {!isPro && (
+          <p className='pro-link'>
+            Bought Pro in the App Store or Google Play? <a href='/link-pro'>Link it to your account</a>
+          </p>
+        )}
       </div>
     </section>
   );
@@ -150,7 +156,10 @@ export default async function Pro({ redirect }) {
   }
 
   async function handleRefund() {
-    const confirmed = await confirm('Refund Acode Pro', 'Are you sure you want to refund? You will lose all Pro features.');
+    const confirmed = await confirm(
+      'Refund Acode Pro',
+      'Are you sure you want to refund? You will lose Pro, unless your account has another purchase of it.',
+    );
     if (!confirmed) return;
 
     showLoading();

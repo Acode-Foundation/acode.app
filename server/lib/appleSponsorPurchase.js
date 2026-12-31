@@ -7,7 +7,7 @@ const { bundleId, purchaseExpiry, invalidPurchase } = require('./sponsorPurchase
 const roots = [fs.readFileSync(path.join(__dirname, '../certificates/AppleRootCA-G3.cer'))];
 const verifiers = new Map();
 
-module.exports = { verifyAppleSponsorPurchase, refreshAppleSponsorPurchase, verifier, tokenEnvironment };
+module.exports = { verifyAppleSponsorPurchase, refreshAppleSponsorPurchase, askAppStore, verifier, tokenEnvironment };
 
 async function verifyAppleSponsorPurchase(token, tier) {
   const purchase = await verifyTransaction(token, tier);
@@ -24,6 +24,25 @@ async function refreshAppleSponsorPurchase(orderId, tier) {
   const match = typeof orderId === 'string' && /^appstore:(Production|Sandbox):([0-9]+)$/.exec(orderId);
   if (!match) throw invalidPurchase();
   const [, environment, transactionId] = match;
+  const { signedTransactionInfo } = await askAppStore(environment, (client) => client.getTransactionInfo(transactionId));
+  const purchase = await verifyTransaction(signedTransactionInfo, tier, environment);
+  if (purchase.transactionId !== transactionId) throw invalidPurchase();
+  return {
+    orderId,
+    purchaseState: purchase.revocationDate == null ? 0 : 1,
+    reason: purchase.revocationDate == null ? null : 'APPLE_REFUND_OR_REVOCATION',
+    purchaseTimeMillis: String(purchase.purchaseDate),
+  };
+}
+
+/**
+ * Asks the App Store Server API, for up to 30 seconds. What it answers is signed and still has to be verified.
+ * @template T
+ * @param {string} environment
+ * @param {(client: AppStoreServerAPIClient) => Promise<T>} request
+ * @returns {Promise<T>}
+ */
+async function askAppStore(environment, request) {
   const { APPLE_STORE_PRIVATE_KEY, APPLE_STORE_KEY_ID, APPLE_STORE_ISSUER_ID } = process.env;
   if (!APPLE_STORE_PRIVATE_KEY || !APPLE_STORE_KEY_ID || !APPLE_STORE_ISSUER_ID) {
     throw Object.assign(new Error('App Store Server API is not configured'), { code: 'APPLE_STORE_CONFIG_MISSING' });
@@ -35,20 +54,11 @@ async function refreshAppleSponsorPurchase(orderId, tier) {
   // Use the SDK's transport hook so abort also interrupts reading the response body.
   client.makeFetchRequest = (pathname, query, method, body, headers) =>
     fetch(`${baseUrl}${pathname}?${query}`, { method, body, headers, signal: controller.signal });
-  let signedTransactionInfo;
   try {
-    ({ signedTransactionInfo } = await client.getTransactionInfo(transactionId));
+    return await request(client);
   } finally {
     clearTimeout(timer);
   }
-  const purchase = await verifyTransaction(signedTransactionInfo, tier, environment);
-  if (purchase.transactionId !== transactionId) throw invalidPurchase();
-  return {
-    orderId,
-    purchaseState: purchase.revocationDate == null ? 0 : 1,
-    reason: purchase.revocationDate == null ? null : 'APPLE_REFUND_OR_REVOCATION',
-    purchaseTimeMillis: String(purchase.purchaseDate),
-  };
 }
 
 async function verifyTransaction(token, tier, environment) {
@@ -82,7 +92,7 @@ function tokenEnvironment(token) {
   return Environment.PRODUCTION;
 }
 
-/** Without `online`, a certificate that Apple has revoked is accepted, so nothing may be trusted because of that. */
+/** Without `online`, a certificate that Apple has revoked is accepted, so nothing may be trusted because of that alone. */
 function verifier(environment, online = true) {
   const key = `${environment} ${online}`;
   if (!verifiers.has(key)) verifiers.set(key, new SignedDataVerifier(roots, online, environment, bundleId, 6815644799));

@@ -8,6 +8,7 @@ const RazorpayOrder = require('../entities/razorpayOrder');
 const Order = require('../entities/purchaseOrder');
 const PluginTransferRequest = require('../entities/pluginTransferRequest');
 const PluginTransferRefusal = require('../entities/pluginTransferRefusal');
+const ProLinkRequest = require('../entities/proLinkRequest');
 const { createNotifier } = require('../lib/cronNotifier');
 const { DOWNLOAD_RETENTION_DAYS } = require('../lib/developerDashboard');
 const downloadHistory = require('../lib/downloadHistory');
@@ -65,6 +66,7 @@ async function cleanDb() {
   await cleanDownload();
   await cleanRazorpayOrders();
   await expireTransferRequests();
+  ProLinkRequest.deleteOldReceipts();
   log.info('Daily clean-up finished');
 }
 

@@ -18,6 +18,7 @@ export const TITLES = {
   privacyPolicy: ['Privacy Policy'],
   termsOfService: ['Terms of Service'],
   refundPolicy: ['Refund Policy'],
+  deleteAccount: ['Delete your account'],
   earnings: ['Earnings', 'What your plugins earned, and what was paid out.'],
   orders: ['My orders', 'Your purchase history and pending orders.'],
   apiKeys: ['API keys', 'Let scripts and automation use your account with only the permissions you grant.'],
@@ -25,6 +26,7 @@ export const TITLES = {
   aboutUs: ['About us', 'The code editor built for mobile developers.'],
   addPaymentMethod: ['Add payment method'],
   updatePluginEditor: ['Update editor support', 'Choose which editors your plugin works with.'],
+  linkPro: ['Link Acode Pro', 'Add Pro from the App Store or Google Play to your Acode account.'],
   login: ['Sign in to Acode', 'Manage your plugins, purchases, and earnings.'],
 };
 
@@ -60,6 +62,7 @@ const LAYOUTS = [
   [/^\/policy\/?$/, () => policy('privacyPolicy')],
   [/^\/terms\/?$/, () => policy('termsOfService')],
   [/^\/refund\/?$/, () => policy('refundPolicy')],
+  [/^\/delete-account\/?$/, () => policy('deleteAccount')],
   [/^\/about\/?$/, () => narrow(head('aboutUs'), ...texts([177, 293], [149, 206], [600, 1000]))],
   [
     /^\/contact\/?$/,
@@ -104,6 +107,7 @@ const LAYOUTS = [
       return page;
     },
   ],
+  [/^\/link-pro\/?$/, () => form(560, [48, 24], [623, 671], 3, TITLES.linkPro)],
   [/^\/transfer-plugin(\/|$)/, () => form(560, [48, 24], [932, 1008], 6)],
   [/^\/(profile|user)\/?$/, ownProfile],
   // Most visitors see no tabs on the profile of someone else.
@@ -186,7 +190,7 @@ function pro() {
   return page(
     'pro',
     group('', center(line('180px', 41)), at(20, block(106)), at(24, block(274))),
-    group('', block(258), at(20, block(134)), at(20, block(39))),
+    group('', block(258), at(20, block(134)), at(20, block(39)), at(20, center(line('min(320px, 100%)', 32)))),
   );
 }
 

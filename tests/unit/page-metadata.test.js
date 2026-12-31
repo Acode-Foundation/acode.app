@@ -116,6 +116,7 @@ describe('route metadata', () => {
     ['/register', 'noindex, follow'],
     ['/change-password', 'noindex, follow'],
     ['/sponsors', 'index, follow'],
+    ['/delete-account', 'index, follow'],
     ['/plugin/example.plugin', 'index, follow'],
   ])('resolves %s with the explicit robots policy %s', (pathname, robots) => {
     expect(resolveRouteMetadata(pathname, origin).robots).toBe(robots);

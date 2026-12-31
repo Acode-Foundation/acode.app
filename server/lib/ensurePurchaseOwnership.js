@@ -48,15 +48,15 @@ async function ensurePurchaseOwnership(orderId, paymentId) {
       log.warn('Acode Pro bought at an earlier price', { paid: orderInrPrice, price: expectedPrice, user: userId });
     }
 
-    const [existingUser] = await User.get(User.safeColumns, [User.ID, userId]);
-    if (existingUser && existingUser.acode_pro !== 1 && existingUser.acode_pro !== true) {
-      const [activated] = await Entity.execSql(
-        `UPDATE user SET acode_pro = 1, pro_purchase_token = ?, pro_purchased_at = ?
-         WHERE id = ? AND acode_pro IS NOT 1 RETURNING id`,
-        [paymentId ?? null, new Date().toISOString(), userId],
-        User,
-      );
-      if (!activated) return;
+    // Also if the account has Pro from a store: without its payment, this purchase couldn't be refunded, and a refund in the
+    // store would take Pro away. The first payment stays.
+    const [activated] = await Entity.execSql(
+      `UPDATE user SET acode_pro = 1, pro_purchase_token = ?, pro_purchased_at = ?
+       WHERE id = ? AND pro_purchase_token IS NULL AND (acode_pro IS NOT 1 OR ? IS NOT NULL) RETURNING id`,
+      [paymentId ?? null, new Date().toISOString(), userId, paymentId ?? null],
+      User,
+    );
+    if (activated) {
       log.info('Acode Pro activated', { user: userId });
       if (paymentId) notifyPurchase(paymentId).catch((err) => log.error('Acode Pro purchase email not sent', { error: err, user: userId }));
     }

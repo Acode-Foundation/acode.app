@@ -137,6 +137,10 @@ module.exports = {
   pluginTransferLimiter: limiter(10, 15),
   // Scan history reads several plugin_scan rows (with full reports for admins).
   pluginScanReadLimiter: limiter(300, 15),
+  // Each request decodes a receipt, and each one that is accepted emails the admins.
+  proLinkLimiter: [limiter(20, 15, { keyGenerator: sessionKey }), limiter(5, 24 * 60, { skipFailedRequests: true, keyGenerator: sessionKey })],
+  // Each purchase is looked up in its store.
+  purchaseLinkLimiter: limiter(30, 15, { keyGenerator: sessionKey }),
   // Only the stores send these, from few addresses. They send again later what was refused.
   storeNotificationLimiter: limiter(600, 1, {
     keyGenerator: (req) => ipKeyGenerator(req.ip),

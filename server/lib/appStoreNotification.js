@@ -6,11 +6,13 @@ const log = require('./log')('store');
 
 const MAX_LENGTH = 100_000;
 
-module.exports = { readAppStoreNotification };
+module.exports = { logAppStoreEvent, readAppStoreNotification };
 
 /**
- * Checks that Apple signed a notification for this app, and logs it.
+ * Checks that Apple signed a notification for this app.
  * @param {unknown} signedPayload
+ * @returns {Promise<object>} the notification with its `environment`, and its `transaction` if it has one, or
+ * a `transactionError` if that can't be read
  * @throws {StoreNotificationError}
  */
 async function readAppStoreNotification(signedPayload) {
@@ -19,9 +21,16 @@ async function readAppStoreNotification(signedPayload) {
   }
   const environment = tokenEnvironment(signedPayload);
   const notification = await verifyNotification(signedPayload, environment);
-  const { notificationType, subtype, data, signedDate } = notification;
-  // Never the transaction id, as for Google Play. `ONE_TIME_CHARGE` is a purchase.
-  const product = await readProduct(data?.signedTransactionInfo, environment);
+  return { ...notification, environment, ...(await readTransaction(notification.data?.signedTransactionInfo, environment)) };
+}
+
+/** Never the transaction id, as for Google Play. `ONE_TIME_CHARGE` is a purchase. */
+function logAppStoreEvent({ notificationType, subtype, data, signedDate, environment, transaction }) {
+  let product = data?.signedTransactionInfo && 'unreadable transaction';
+  if (transaction) {
+    const isShared = transaction.inAppOwnershipType === InAppOwnershipType.FAMILY_SHARED;
+    product = isShared ? `${transaction.productId} (family sharing)` : transaction.productId;
+  }
   log.info('App Store event', { event: notificationType, subtype, product, environment, time: storeEventTime(signedDate) });
 }
 
@@ -56,12 +65,11 @@ async function isSigned(signedPayload, environment) {
 }
 
 /** The notification is already known to be genuine here, so it must not get lost if only its transaction can't be read. */
-async function readProduct(signedTransaction, environment) {
-  if (!signedTransaction) return '';
+async function readTransaction(signedTransaction, environment) {
+  if (!signedTransaction) return {};
   try {
-    const { productId, inAppOwnershipType } = await verifier(environment).verifyAndDecodeTransaction(signedTransaction);
-    return inAppOwnershipType === InAppOwnershipType.FAMILY_SHARED ? `${productId} (family sharing)` : productId;
-  } catch {
-    return 'unreadable transaction';
+    return { transaction: await verifier(environment).verifyAndDecodeTransaction(signedTransaction) };
+  } catch (transactionError) {
+    return { transactionError };
   }
 }

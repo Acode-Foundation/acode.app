@@ -23,6 +23,7 @@ export const ADMIN_TABS = {
   payments: { id: 'payments', group: 'Revenue', icon: 'payment', label: 'Payments' },
   holds: { id: 'holds', group: 'Revenue', icon: 'warning', label: 'Earnings holds' },
   subscriptions: { id: 'subscriptions', group: 'Revenue', icon: 'star', label: 'Subscriptions' },
+  proLinks: { id: 'proLinks', group: 'Revenue', icon: 'link', label: 'Pro requests' },
   sponsors: { id: 'sponsors', group: 'Revenue', icon: 'favorite', label: 'Sponsors' },
   promotions: { id: 'promotions', group: 'Revenue', icon: 'bullhorn', label: 'Promotions' },
   plugins: { id: 'plugins', group: 'Plugins', icon: 'extension', label: 'Plugins' },
