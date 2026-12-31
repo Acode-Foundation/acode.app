@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
-import { createShutdown } from '../../server/lib/shutdown';
+import { createShutdown, HAND_OVER_MS, WAIT_MS } from '../../server/lib/shutdown';
 
 const serverCopy = require('./fixtures/serverCopy.cjs');
 const TIMEOUT = 60_000;
@@ -107,6 +107,19 @@ describe('createShutdown', () => {
     expect(second).toMatch(/Connection: close/i);
   });
 
+  it('stays a moment as a cluster worker, for connections that are on their way to it', async () => {
+    start({ handOverMs: 200 });
+    shutdown.watch(server);
+    const before = Date.now();
+    signals.SIGINT();
+    await vi.waitFor(() => expect(server.listening).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Nothing is open, but the primary process may have sent a connection that this worker has yet to send back.
+    expect(exit).not.toHaveBeenCalled();
+    expect(await exited).toBe(0);
+    expect(Date.now() - before).toBeGreaterThanOrEqual(190);
+  });
+
   it('waits for what else must end', async () => {
     start();
     let finish;
@@ -153,6 +166,14 @@ describe('createShutdown', () => {
     signals.SIGTERM();
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
   });
+});
+
+it('has pm2 wait for a worker longer than it needs, and leave the programs that it started alone', () => {
+  const [app] = require('../../ecosystem.config.cjs').apps;
+  expect(app.kill_timeout).toBeGreaterThan(WAIT_MS + HAND_OVER_MS);
+  expect(app.wait_ready).toBe(true);
+  // Or the scan of an upload ends with the signal, while the worker still waits for it.
+  expect(app.treekill).toBe(false);
 });
 
 describe('a real worker', () => {

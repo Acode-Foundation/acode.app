@@ -72,9 +72,20 @@ it('empties a folder without a manifest and accepts one that is missing', () => 
 });
 
 describe('a build beside the folder that is served', () => {
-  const { prepare, serve, BUILDS, KEEP } = require('../../dev/publicBuilds.cjs');
+  const { prepare, serve, BUILDS, KEEP, SERVED } = require('../../dev/publicBuilds.cjs');
   let live;
   const served = () => fs.readdirSync(live).sort();
+  /** The builds that are kept, without the list of them. */
+  const builds = () =>
+    fs
+      .readdirSync(path.join(directory, BUILDS))
+      .filter((name) => name !== SERVED)
+      .sort();
+  const deploy = async (name) => {
+    output = prepare(directory, name);
+    await build(name, Date.now());
+    serve(directory, output);
+  };
 
   beforeEach(() => {
     live = path.join(directory, 'public');
@@ -96,7 +107,7 @@ describe('a build beside the folder that is served', () => {
     expect(fs.lstatSync(live).isSymbolicLink()).toBe(true);
     expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'two'));
     expect(served()).toEqual([MANIFEST, ...first.hashed, ...second.hashed, 'main.min.js'].sort());
-    expect(fs.readdirSync(path.join(directory, BUILDS)).sort()).toEqual(['before-two', 'two']);
+    expect(builds()).toEqual(['before-two', 'two']);
 
     // From now on a link replaces a link, and files that were replaced a week ago go as before.
     output = prepare(directory, 'three');
@@ -108,14 +119,39 @@ describe('a build beside the folder that is served', () => {
   });
 
   it('keeps the latest builds only', async () => {
-    for (const name of ['one', 'two', 'three', 'four', 'five']) {
-      output = prepare(directory, name);
-      await build(name, Date.now());
-      serve(directory, output);
-    }
-    expect(fs.readdirSync(path.join(directory, BUILDS)).sort()).toEqual(['five', 'four', 'three']);
+    for (const name of ['one', 'two', 'three', 'four', 'five']) await deploy(name);
+    expect(builds()).toEqual(['five', 'four', 'three']);
     expect(KEEP).toBe(3);
     expect(served()).toContain('main.min.js');
+  });
+
+  it('removes the builds of deploys that failed, and never one that was served for them', async () => {
+    await deploy('one');
+    await deploy('two');
+    // Two deploys that stopped after their build, and one that was ended in the middle of it.
+    for (const name of ['failed-1', 'failed-2']) {
+      output = prepare(directory, name);
+      await build(name, Date.now());
+    }
+    fs.mkdirSync(path.join(directory, BUILDS, 'half'));
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'two'));
+
+    await deploy('three');
+    expect(builds()).toEqual(['one', 'three', 'two']);
+    expect(JSON.parse(fs.readFileSync(path.join(directory, BUILDS, SERVED), 'utf8'))).toEqual(['one', 'two', 'three']);
+  });
+
+  it('goes back to an earlier build, and keeps the one that is served when the list is lost', async () => {
+    await deploy('one');
+    await deploy('two');
+    serve(directory, path.join(directory, BUILDS, 'one'));
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'one'));
+    expect(builds()).toEqual(['one', 'two']);
+
+    fs.rmSync(path.join(directory, BUILDS, SERVED));
+    await deploy('three');
+    expect(builds()).toEqual(['one', 'three']);
+    expect(() => serve(directory, path.join(directory, 'elsewhere'))).toThrow('is not in public-builds');
   });
 
   it('refuses a folder without a build, and a name that was used', () => {

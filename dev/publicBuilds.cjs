@@ -3,8 +3,10 @@ const path = require('node:path');
 
 /** Beside `public`. A deploy builds here, so that the folder that is being served is never half built. */
 const BUILDS = 'public-builds';
-/** The one that is served, and those before it in case someone has to go back. */
+/** The one that is served, and those that were served before it, in case someone has to go back. */
 const KEEP = 3;
+/** In `public-builds`: the names of the builds that were served, oldest first. A deploy that failed left one that is not in it. */
+const SERVED = 'served.json';
 
 /**
  * Makes the folder for the next build, with the files of the build that is served: `cleanOutput` (buildOutput.cjs) then keeps
@@ -25,32 +27,48 @@ function prepare(root, name) {
 
 /**
  * Serves a build: `public` becomes a link to it. A link replaces another one in a single step, so no request finds the
- * folder missing or half of the files.
+ * folder missing or half of the files. Then it removes every build but the latest that were served, also those of deploys
+ * that failed before this step.
  * @param {string} root of the project
  * @param {string} target a folder from `prepare`
  */
 function serve(root, target) {
+  const folder = path.join(root, BUILDS);
+  const name = path.basename(target);
+  if (path.dirname(target) !== folder) throw new Error(`${target} is not in ${BUILDS}`);
   if (!fs.existsSync(path.join(target, 'main.min.js'))) throw new Error(`No build in ${target}`);
   const live = path.join(root, 'public');
   const link = `${live}.next`;
-  fs.rmSync(link, { force: true });
-  fs.symlinkSync(path.relative(root, target), link);
+  const served = readServed(folder);
+  fs.rmSync(link, { recursive: true, force: true });
+  fs.symlinkSync(path.join(BUILDS, name), link);
   const now = fs.lstatSync(live, { throwIfNoEntry: false });
-  // Only the first time: a link can't replace a folder, so the folder is moved away, and is missing for an instant.
-  if (now && !now.isSymbolicLink()) fs.renameSync(live, path.join(root, BUILDS, `before-${path.basename(target)}`));
+  if (now?.isSymbolicLink()) {
+    // Also if the list was lost: the build that is served until now is never removed here.
+    const previous = path.basename(fs.readlinkSync(live));
+    if (!served.includes(previous)) served.push(previous);
+  } else if (now) {
+    // Only the first time: a link can't replace a folder, so the folder is moved away, and is missing for an instant.
+    const before = `before-${name}`;
+    fs.renameSync(live, path.join(folder, before));
+    served.push(before);
+  }
   fs.renameSync(link, live);
-  prune(root, target);
+  const kept = [...served.filter((build) => build !== name), name].slice(-KEEP);
+  fs.writeFileSync(path.join(folder, SERVED), JSON.stringify(kept));
+  for (const build of fs.readdirSync(folder)) {
+    if (build !== SERVED && !kept.includes(build)) fs.rmSync(path.join(folder, build), { recursive: true, force: true, maxRetries: 3 });
+  }
 }
 
-/** Removes all but the latest builds. Workers of the version before have ended by the time a third one is built. */
-function prune(root, current) {
-  const folder = path.join(root, BUILDS);
-  const builds = fs
-    .readdirSync(folder)
-    .map((name) => path.join(folder, name))
-    .filter((build) => build !== current)
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
-  for (const build of builds.slice(KEEP - 1)) fs.rmSync(build, { recursive: true, force: true, maxRetries: 3 });
+function readServed(folder) {
+  try {
+    const names = JSON.parse(fs.readFileSync(path.join(folder, SERVED), 'utf8'));
+    return names.filter((name) => typeof name === 'string' && fs.existsSync(path.join(folder, name)));
+  } catch {
+    // The first build.
+    return [];
+  }
 }
 
 if (require.main === module) {
@@ -64,4 +82,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { prepare, serve, BUILDS, KEEP };
+module.exports = { prepare, serve, BUILDS, KEEP, SERVED };

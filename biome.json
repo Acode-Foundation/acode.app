@@ -11,6 +11,8 @@
       "!**/*.scss",
       "!**/*.md",
       "!**/public/**/*",
+      "!!**/public-builds",
+      "!**/public.next",
       "!**/*.d.ts",
       "!**/.vscode/**/*",
       "!**/jsconfig.json",

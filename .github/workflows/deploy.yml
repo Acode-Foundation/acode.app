@@ -33,6 +33,10 @@ jobs:
               sudo apt-get install -y git
             fi
             cd ~/sites/acode.app
+            # The lock of scripts/deploy.sh, taken here already: a deploy that someone runs by hand must have ended
+            # before the checkout changes, or it would serve its build with the server code of this commit.
+            exec 9<"$PWD"
+            flock -w 900 9 || { echo "Another deploy is still running" >&2; exit 1; }
             git restore .
             git pull --ff-only
-            bash scripts/deploy.sh
+            bash scripts/deploy.sh --locked

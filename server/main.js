@@ -578,6 +578,8 @@ async function start() {
   } catch (error) {
     log.error('Promotions unavailable, PROMOTION_TRACKING_ORIGIN must be set', { error });
   }
+  // Before the migrations, which must not change a table in the middle of that run.
+  if (CHECK) await waitForEarningsRun();
   await migrationRunner.run();
   if (CHECK) return check();
   // Settle plugin updates interrupted by a previous shutdown before serving requests. Other cluster workers may be
@@ -605,7 +607,6 @@ async function start() {
  * at its start is loaded here first. The migrations have run by now, as they would in the first new worker.
  */
 async function check() {
-  await waitForEarningsRun();
   // Loads the jobs without starting any.
   await stopCrons();
   require('./crons');
