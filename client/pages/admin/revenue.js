@@ -196,8 +196,12 @@ const isOld = (syncedAt) => Date.now() - Date.parse(syncedAt) > 86_400_000;
 function warnings({ google, apple }, unknownOrders) {
   const texts = [];
   if (!google.syncedAt) texts.push('Pro on Google Play is missing: its sales are loaded every three hours, and that did not work yet.');
-  else if (isOld(google.syncedAt)) {
-    texts.push(`Sales on Google Play could not be updated since ${fromNow(new Date(google.syncedAt))}. The reason is in the Logs tab.`);
+  else {
+    if (isOld(google.syncedAt)) {
+      texts.push(`Sales on Google Play could not be updated since ${fromNow(new Date(google.syncedAt))}. The reason is in the Logs tab.`);
+    }
+    if (!google.hasThisMonth)
+      texts.push('Pro on Google Play is missing for this month, because its sales are not loaded yet. Problems are in the Logs tab.');
   }
   if (!apple.syncedAt) texts.push('Pro in the App Store is missing, because Apple has not reported a sale yet. Problems are in the Logs tab.');
   else if (isOld(apple.syncedAt)) {

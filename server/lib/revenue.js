@@ -80,7 +80,7 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
     const unknown = loadPluginOrders(add, reported, paid);
     for (const { day, currency, revenue, orders } of all(
       // An order keeps the date of the first try, which can be weeks before the payment. The account has the right one.
-      `SELECT substr(COALESCE(u.pro_purchased_at, ro.created_at), 1, 10) AS day, ro.currency, SUM(ro.amount_inr) AS revenue, COUNT(*) AS orders
+      `SELECT substr(COALESCE(u.pro_purchased_at, ro.paid_at, ro.created_at), 1, 10) AS day, ro.currency, SUM(ro.amount_inr) AS revenue, COUNT(*) AS orders
        FROM razorpay_order ro LEFT JOIN user u ON u.id = ro.user_id AND (u.pro_purchase_token = ro.razorpay_payment_id
          -- A deleted account has only the date left, and so have some from older versions.
          OR (u.pro_purchase_token IS NULL AND u.pro_purchased_at >= ro.created_at))
@@ -89,11 +89,16 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
       add(day, 'pro', 'website', { revenue, fees: revenue * razorpayFee(currency), orders });
     }
     loadSponsors(add, reported);
-    // In the reports of the stores, a sale that was refunded later is still one, too. An order is not changed after its refund.
-    for (const { day, product, orders } of all(
-      `SELECT substr(updated_at, 1, 10) AS day, product_type AS product, COUNT(*) AS orders FROM razorpay_order WHERE status = 'refunded' GROUP BY day, product`,
+    // As in the reports of the stores, a refunded sale still counts on its own day, and its refund on the day of the refund,
+    // after which an order is not changed. Older orders have no `paid_at`, and cancelled purchases are deleted after a while.
+    for (const { sold, refunded, product, orders } of all(
+      `SELECT substr(COALESCE(ro.paid_at, po.created_at, ro.created_at), 1, 10) AS sold, substr(ro.updated_at, 1, 10) AS refunded,
+         ro.product_type AS product, COUNT(*) AS orders
+       FROM razorpay_order ro LEFT JOIN purchase_order po ON po.order_id = ro.razorpay_order_id
+       WHERE ro.status = 'refunded' GROUP BY sold, refunded, product`,
     )) {
-      add(day, WEBSITE_PRODUCTS[product], 'website', { orders, refunds: orders });
+      add(sold, WEBSITE_PRODUCTS[product], 'website', { orders });
+      add(refunded, WEBSITE_PRODUCTS[product], 'website', { refunds: orders });
     }
     loadEarnings(days, paid);
     return { days, periods, unknown };
@@ -310,7 +315,7 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
     const data = load();
     const { days, periods, unknown } = data;
     const daysAgo = (count) => isoDay(now() - count * DAY);
-    // The newest month comes last. Its time counts, because older ones can be loaded without it.
+    // The newest month comes last. Its time counts, not the one of an older month that was loaded later.
     const google = periods.filter(({ store }) => store === GOOGLE);
     const apple = periods.filter(({ store }) => store === APPLE);
     return {
@@ -331,6 +336,8 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
       stores: {
         google: {
           syncedAt: google.at(-1)?.syncedAt || null,
+          // Older months can be loaded without it.
+          hasThisMonth: google.some(({ period }) => period === monthOf(now())),
           estimated: google.filter(({ source }) => source === 'sales').map(({ period }) => period),
         },
         apple: { syncedAt: apple.at(-1)?.syncedAt || null, since: apple[0]?.period || null },

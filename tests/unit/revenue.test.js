@@ -11,7 +11,7 @@ beforeEach(() => {
   db.exec(`
     CREATE TABLE purchase_order (order_id TEXT, provider TEXT, amount REAL, currency TEXT, state TEXT, created_at TEXT);
     CREATE TABLE user (id INTEGER PRIMARY KEY, pro_purchase_token TEXT, pro_purchased_at TEXT);
-    CREATE TABLE razorpay_order (user_id INTEGER, razorpay_payment_id TEXT, razorpay_order_id TEXT, product_type TEXT, amount_inr REAL, currency TEXT, status TEXT, created_at TEXT, updated_at TEXT);
+    CREATE TABLE razorpay_order (user_id INTEGER, razorpay_payment_id TEXT, razorpay_order_id TEXT, product_type TEXT, amount_inr REAL, currency TEXT, status TEXT, created_at TEXT, updated_at TEXT, paid_at TEXT);
     CREATE TABLE sponsor (order_id TEXT, tier TEXT, amount INTEGER, status INTEGER, package_name TEXT, created_at TEXT);
     CREATE TABLE user_earnings (user_id INTEGER, year INTEGER, month INTEGER, amount REAL);
     CREATE TABLE download (package_name TEXT, created_at TEXT);
@@ -46,7 +46,7 @@ it('gives zeros without any sales', () => {
   expect(daily).toHaveLength(365);
   expect(daily.at(-1).day).toBe('2026-12-31');
   expect(monthly).toHaveLength(12);
-  expect(stores).toEqual({ google: { syncedAt: null, estimated: [] }, apple: { syncedAt: null, since: null } });
+  expect(stores).toEqual({ google: { syncedAt: null, estimated: [], hasThisMonth: false }, apple: { syncedAt: null, since: null } });
 });
 
 it('splits every product by store into fees, the share of developers and profit', () => {
@@ -244,7 +244,7 @@ it('counts refunded sales in every store alike', () => {
   storeDay('2026-12-20', 'pro', { revenue: 0, fee: 0, refunds: 1 });
   const day = '2026-12-20 10:00:00';
   // The first try can be long before the payment.
-  const order = { amount_inr: 100, currency: 'INR', status: 'refunded', created_at: '2026-06-01 10:00:00', updated_at: day };
+  const order = { amount_inr: 100, currency: 'INR', status: 'refunded', created_at: '2026-06-01 10:00:00', paid_at: day, updated_at: day };
   insert('razorpay_order', { ...order, product_type: 'plugin' }, { ...order, product_type: 'acode_pro' });
   insert('razorpay_order', { ...order, product_type: 'sponsor', razorpay_order_id: 'web' });
   insert('purchase_order', { order_id: 'x', provider: 'razorpay', amount: 0, state: '1', created_at: day });
@@ -261,6 +261,18 @@ it('counts refunded sales in every store alike', () => {
   expect(current()).toEqual(now);
 });
 
+it('counts a refunded sale of the website on its own day, and the refund on its day', () => {
+  const order = { amount_inr: 100, status: 'refunded', updated_at: '2026-12-31 00:30:00' };
+  insert('razorpay_order', { ...order, product_type: 'acode_pro', created_at: '2026-06-01 10:00:00', paid_at: '2026-12-30 23:50:00' });
+  // Orders from before the date was kept.
+  insert('razorpay_order', { ...order, product_type: 'plugin', razorpay_order_id: 'old', created_at: '2026-06-01 10:00:00' });
+  insert('purchase_order', { order_id: 'old', provider: 'razorpay', amount: 0, state: '1', created_at: '2026-12-30 23:50:00' });
+  insert('razorpay_order', { ...order, product_type: 'sponsor', created_at: '2026-12-30 23:50:00' });
+  const { current: today, previous: yesterday } = revenue.overview().periods[1];
+  expect(today).toMatchObject({ orders: 0, refunds: 3 });
+  expect(yesterday).toMatchObject({ orders: 3, refunds: 0 });
+});
+
 it('still counts the payment of a sponsor that an admin deleted', () => {
   const order = { product_type: 'sponsor', amount_inr: 5000, currency: 'INR', created_at: '2026-12-20 10:00:00' };
   insert('razorpay_order', { ...order, razorpay_order_id: 'a', status: 'paid' }, { ...order, razorpay_order_id: 'b', status: 'created' });
@@ -274,7 +286,10 @@ it('still counts the payment of a sponsor that an admin deleted', () => {
 it('takes the time of the last update from the newest month', () => {
   covered('2026-12', 'sales');
   insert('store_sales_period', { store: 'google_play', period: '2026-11', source: 'earnings', synced_at: '2026-12-31T11:00:00.000Z' });
-  expect(revenue.overview().stores.google.syncedAt).toBe('2026-12-31T09:20:00.000Z');
+  const google = () => revenue.overview().stores.google;
+  expect(google()).toMatchObject({ syncedAt: '2026-12-31T09:20:00.000Z', hasThisMonth: true });
+  db.exec("DELETE FROM store_sales_period WHERE period = '2026-12'");
+  expect(google()).toMatchObject({ syncedAt: '2026-12-31T11:00:00.000Z', hasThisMonth: false });
 });
 
 it('compares each period with the one right before it', () => {
