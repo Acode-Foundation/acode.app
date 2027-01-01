@@ -151,9 +151,9 @@ Log (admin Logs tab): never use `console` in `server/`, except in command line t
 - `GET /api/admin/logs?level=&area=&text=&from=&to=&before=&after=` reads it. The live topic `logs` only tells that there is something new. Requests of the tab aren't counted as traffic (`OWN_PATH`).
 Migrations run in every cluster worker at start. `migrationRunner` checks each version again inside its transaction, so only one worker applies it.
 
-The main database is in WAL mode (`server/lib/db.js`), like the traffic and log databases, so readers in all workers go on while one writes. `synchronous` is set to FULL there, because it holds payments and earnings: better-sqlite3 lowers it to NORMAL for a database in WAL mode, and then a commit is no longer synced to disk. Anything else that writes to the file, such as a script, must set it too.
+The main database is in WAL mode (`server/lib/db.js`), like the traffic and log databases, so readers in all workers go on while one writes. `synchronous` is set to FULL there, because it holds payments and earnings: better-sqlite3 lowers it to NORMAL for a database in WAL mode, and then a commit is no longer synced to disk. Anything else that writes to the file must set it too, because NORMAL is what it gets otherwise: a script, and a `sqlite3` session by hand, which starts with `PRAGMA synchronous = FULL;`.
 - Its latest rows are in `db.sqlite3-wal`, so never copy `db.sqlite3` alone, also not with `scp`: `sqlite3 data/db.sqlite3 ".backup copy.sqlite3"` makes a complete copy while the server runs.
-- A transaction that reads and then writes fails with `SQLITE_BUSY` if another worker wrote in between, and waiting doesn't help. Use `.immediate()` for those, as most do.
+- A transaction that reads and then writes fails with `SQLITE_BUSY` if another worker wrote in between, and waiting doesn't help. Use `.immediate()` for those, as all but the ones that start with a write do.
 - A worker that can't switch the mode at its start, because another process writes at that moment, logs a warning and works as before. To go back, stop all workers and run `PRAGMA journal_mode = DELETE`.
 
 `plugin_transfer` is an append-only history of ownership transfers, written in the same transaction as the `plugin.user_id` change. Never update or delete its rows.
