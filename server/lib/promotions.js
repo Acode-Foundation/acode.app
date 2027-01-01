@@ -250,7 +250,18 @@ function analytics(id, db = require('./db'), now = new Date()) {
     .prepare(`SELECT COALESCE(SUM(impressions),0) AS impressions, MIN(CASE WHEN impressions>0 THEN day END) AS since
       FROM promotion_view_day WHERE promotion_id=?`)
     .get(id);
-  return { total: { impressions, clicks }, ...summarize(rows, days, ['clicks', 'impressions'], { impressions: since }) };
+  const summary = summarize(rows, days, ['clicks', 'impressions'], { impressions: since });
+  // A click rate only counts the clicks since impressions are counted, as the rate of all does, so each group has those too.
+  const rated = rows.filter((row) => since && row.day >= since);
+  const withRated = (groups, field) =>
+    groups.map((group) => ({ ...group, ratedClicks: rated.reduce((total, row) => total + (row[field] === group.name ? row.clicks : 0), 0) }));
+  return {
+    total: { impressions, clicks },
+    ...summary,
+    devices: withRated(summary.devices, 'device'),
+    operatingSystems: withRated(summary.operatingSystems, 'os'),
+    origins: withRated(summary.origins, 'origin'),
+  };
 }
 /** Requests for the promotion list, which all active promotions share. */
 function requestAnalytics(db = require('./db'), now = new Date()) {

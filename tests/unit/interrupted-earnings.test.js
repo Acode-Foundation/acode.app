@@ -195,7 +195,8 @@ describe('a run that fails before it reaches a developer', () => {
 
   it('includes the Google sign-in of the scheduled job', async () => {
     setAuth.mockRejectedValue(new Error('Invalid key'));
-    await load('crons/updateEarnings.js')();
+    // It fails, so that its run is saved as failed.
+    await expect(load('crons/updateEarnings.js')()).rejects.toThrow('Invalid key');
     expect(holds()).toHaveLength(3);
     expect(sendEmail).toHaveBeenCalledOnce();
     expect(sendEmail.mock.calls[0][3]).toMatch(/Invalid key.*3 developers/);
@@ -213,7 +214,7 @@ describe('a run that fails before it reaches a developer', () => {
   ])('only logs a refused email that the scheduled job %s', async (result, signIn) => {
     setAuth.mockImplementation(signIn);
     sendEmail.mockRejectedValue(new Error('Refused'));
-    await load('crons/updateEarnings.js')();
+    await load('crons/updateEarnings.js')().catch(() => {});
     const refused = `Email not sent  subject="Monthly cron job ${result}" error="unknown error"`;
     await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(expect.stringContaining(refused)));
   });

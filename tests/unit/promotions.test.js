@@ -95,7 +95,7 @@ it('separates origin and OS, aggregates atomically and fills zero days', () => {
   expect(analytics.daily).toHaveLength(30);
   expect(analytics.daily.at(-1).clicks).toBe(2);
   expect(analytics.daily[0].clicks).toBe(0);
-  expect(analytics.operatingSystems).toEqual([{ name: 'iOS', impressions: 0, clicks: 2 }]);
+  expect(analytics.operatingSystems).toEqual([{ name: 'iOS', impressions: 0, clicks: 2, ratedClicks: 0 }]);
   expect(store.clickContext(request({}, 'garbage'))).toEqual({ origin: 'unknown', os: 'Unknown', device: 'Unknown' });
 });
 it('compares impressions with clicks, leaving days before the first impression unknown', () => {
@@ -110,7 +110,9 @@ it('compares impressions with clicks, leaving days before the first impression u
   expect(analytics.recent).toEqual({ impressions: 2, clicks: 1 });
   expect(analytics.daily.at(-2)).toEqual({ day: '2026-10-22', impressions: null, clicks: 1 });
   expect(analytics.daily.at(-1)).toEqual({ day: '2026-10-23', impressions: 2, clicks: 0 });
-  expect(analytics.origins[0]).toEqual({ name: 'https://localhost', impressions: 1, clicks: 1 });
+  // The click of yesterday is from before impressions were counted, so it is not in the clicks for the rate.
+  expect(analytics.origins[0]).toEqual({ name: 'https://localhost', impressions: 1, clicks: 1, ratedClicks: 0 });
+  expect(analytics.devices.concat(analytics.operatingSystems).every((group) => group.ratedClicks === 0)).toBe(true);
   expect(analytics.origins).toHaveLength(2);
   expect(store.analytics(b.id, db, today).recent).toEqual({ impressions: 0, clicks: 0 });
   // Old counts leave the 30-day window but stay in the totals.

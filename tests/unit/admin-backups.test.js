@@ -199,6 +199,11 @@ describe('summary for the admin tab', () => {
     results.addFailure('The backup is behind', NOW - DAY);
     results.addFailure('Litestream could not restore the database: it took longer than 10 minutes', NOW - HOUR);
     db.prepare("INSERT INTO cron_alert (label, failures) VALUES ('Backup check', 2), ('Store sales', 7)").run();
+    // Older than the 90 days that results are kept, which only a new result deletes: not counted or listed.
+    db.prepare('INSERT INTO backup_check (checked_at, ok, bytes, seconds) VALUES (?, 1, 1, 1), (?, 0, NULL, NULL)').run(
+      NOW - 91 * DAY,
+      NOW - 200 * DAY,
+    );
     const summary = await insights().summary();
     expect(summary.last).toEqual({
       at: NOW - HOUR,

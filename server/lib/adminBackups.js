@@ -12,6 +12,8 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const DAYS = 30;
 const LISTED = 30;
+/** As the results are kept (`KEEP_DAYS` of the entity). Older ones are only deleted when a new one is saved. */
+const KEPT = 90 * DAY;
 const JOB = 'backup-check';
 /** The label of its notifier, which counts the failures in a row. */
 const ALERT = 'Backup check';
@@ -45,9 +47,18 @@ function createBackupInsights(
   function history() {
     if (!has('backup_check')) return { last: null, lastSuccess: null, restored: null, totals: { checks: 0, failed: 0, since: null }, checks: [] };
     const columns = 'checked_at AS at, ok, bytes, seconds, error';
-    const checks = db.prepare(`SELECT ${columns} FROM backup_check ORDER BY checked_at DESC, id DESC LIMIT ?`).all(LISTED).map(check);
-    const good = db.prepare(`SELECT ${columns} FROM backup_check WHERE ok = 1 ORDER BY checked_at DESC, id DESC LIMIT 1`).get();
-    const totals = db.prepare('SELECT COUNT(*) AS checks, COALESCE(SUM(ok = 0), 0) AS failed, MIN(checked_at) AS since FROM backup_check').get();
+    // Without new checks, such as with `BACKUP_CHECK` off, old rows stay. They are not of the 90 days that the tab names.
+    const from = now() - KEPT;
+    const checks = db
+      .prepare(`SELECT ${columns} FROM backup_check WHERE checked_at >= ? ORDER BY checked_at DESC, id DESC LIMIT ?`)
+      .all(from, LISTED)
+      .map(check);
+    const good = db
+      .prepare(`SELECT ${columns} FROM backup_check WHERE ok = 1 AND checked_at >= ? ORDER BY checked_at DESC, id DESC LIMIT 1`)
+      .get(from);
+    const totals = db
+      .prepare('SELECT COUNT(*) AS checks, COALESCE(SUM(ok = 0), 0) AS failed, MIN(checked_at) AS since FROM backup_check WHERE checked_at >= ?')
+      .get(from);
     return {
       last: checks[0] ?? null,
       lastSuccess: good?.at ?? null,

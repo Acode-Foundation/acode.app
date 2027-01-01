@@ -149,9 +149,12 @@ export function clickRate(data) {
   return impressions && clicks <= impressions ? clicks / impressions : null;
 }
 
-/** The click rate of one day or of one source, under the same rules. */
-function rateOf({ impressions, clicks }) {
-  return impressions && (clicks || 0) <= impressions ? (clicks || 0) / impressions : null;
+/**
+ * The click rate of one day or of one source, under the same rules. A source has its clicks since impressions are counted
+ * as `ratedClicks`, or its rate would include clicks that the rate of all leaves out.
+ */
+function rateOf({ impressions, clicks, ratedClicks = clicks }) {
+  return impressions && (ratedClicks || 0) <= impressions ? (ratedClicks || 0) / impressions : null;
 }
 
 function formatRate(rate) {

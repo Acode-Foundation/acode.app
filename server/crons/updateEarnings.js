@@ -14,6 +14,8 @@ module.exports = async (started) => {
     notifyByEmail('dellevenjack+notification@gmail.com', 'Ajit Kumar', 'Monthly cron job completed', 'Cron job completed successfully');
   } catch (error) {
     notifyByEmail('me@ajitkumar.dev', 'Ajit Kumar', 'Monthly cron job failed', `Cron job failed, ${error.message}`);
+    // Passed on, so that the run is saved as failed and the admin panel doesn't call it good.
+    throw error;
   }
 };
 module.exports.begin = updateEarnings.begin;
