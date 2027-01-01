@@ -1,3 +1,4 @@
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -69,4 +70,132 @@ it('empties a folder without a manifest and accepts one that is missing', () => 
   for (const name of ['main.min.js', '12.chunk.js', '12.css']) fs.writeFileSync(path.join(output, name), 'old');
   cleanOutput(output);
   expect(files()).toEqual([]);
+});
+
+describe('a build beside the folder that is served', () => {
+  const { prepare, serve, BUILDS, KEEP, SERVED } = require('../../dev/publicBuilds.cjs');
+  let live;
+  const served = () => fs.readdirSync(live).sort();
+  /** The builds that are kept, without the list of them. */
+  const builds = () =>
+    fs
+      .readdirSync(path.join(directory, BUILDS))
+      .filter((name) => name !== SERVED)
+      .sort();
+  const deploy = async (name) => {
+    output = prepare(directory, name);
+    await build(name, Date.now());
+    serve(directory, output);
+  };
+
+  beforeEach(() => {
+    live = path.join(directory, 'public');
+  });
+
+  it('leaves the served folder complete while it builds, keeps the files of open tabs and switches in one step', async () => {
+    const start = Date.now();
+    // As a server has it before its first deploy of this kind: a folder.
+    const first = await build('one', start);
+    const before = served();
+
+    output = prepare(directory, 'two');
+    expect(files()).toEqual(before);
+    const second = await build('two', start + DAY);
+    expect(second.kept).toEqual([MANIFEST, ...first.hashed].sort());
+    expect(served()).toEqual(before);
+
+    serve(directory, output);
+    expect(fs.lstatSync(live).isSymbolicLink()).toBe(true);
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'two'));
+    expect(served()).toEqual([MANIFEST, ...first.hashed, ...second.hashed, 'main.min.js'].sort());
+    expect(builds()).toEqual(['before-two', 'two']);
+
+    // From now on a link replaces a link, and files that were replaced a week ago go as before.
+    output = prepare(directory, 'three');
+    const third = await build('three', start + 9 * DAY);
+    serve(directory, output);
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'three'));
+    expect(served()).toEqual([MANIFEST, ...second.hashed, ...third.hashed, 'main.min.js'].sort());
+    expect(fs.existsSync(`${live}.next`)).toBe(false);
+  });
+
+  it('keeps the latest builds only', async () => {
+    for (const name of ['one', 'two', 'three', 'four', 'five']) await deploy(name);
+    expect(builds()).toEqual(['five', 'four', 'three']);
+    expect(KEEP).toBe(3);
+    expect(served()).toContain('main.min.js');
+  });
+
+  it('removes the builds of deploys that failed, and never one that was served for them', async () => {
+    await deploy('one');
+    await deploy('two');
+    // Two deploys that stopped after their build, and one that was ended in the middle of it.
+    for (const name of ['failed-1', 'failed-2']) {
+      output = prepare(directory, name);
+      await build(name, Date.now());
+    }
+    fs.mkdirSync(path.join(directory, BUILDS, 'half'));
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'two'));
+
+    await deploy('three');
+    expect(builds()).toEqual(['one', 'three', 'two']);
+    expect(JSON.parse(fs.readFileSync(path.join(directory, BUILDS, SERVED), 'utf8'))).toEqual(['one', 'two', 'three']);
+  });
+
+  it('goes back to an earlier build, and keeps the one that is served when the list is lost', async () => {
+    await deploy('one');
+    await deploy('two');
+    serve(directory, path.join(directory, BUILDS, 'one'));
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'one'));
+    expect(builds()).toEqual(['one', 'two']);
+
+    fs.rmSync(path.join(directory, BUILDS, SERVED));
+    await deploy('three');
+    expect(builds()).toEqual(['one', 'three']);
+    expect(() => serve(directory, path.join(directory, 'elsewhere'))).toThrow('is not in public-builds');
+  });
+
+  it('goes on when tidying up after the switch fails, and the deploy script never removes the build that is served', async () => {
+    await deploy('one');
+    output = prepare(directory, 'two');
+    await build('two', Date.now());
+    // As a full disk: the list of served builds can't be written.
+    const write = fs.writeFileSync;
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...rest) => {
+      if (path.basename(String(file)) === SERVED) throw new Error('ENOSPC: no space left on device');
+      return write(file, ...rest);
+    });
+    try {
+      expect(() => serve(directory, output)).not.toThrow();
+      expect(stderr.mock.calls.flat().join('')).toContain('Earlier builds not removed: ENOSPC');
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'two'));
+    expect(fs.existsSync(path.join(live, 'main.min.js'))).toBe(true);
+
+    // What scripts/deploy.sh does when it ends: it removes the build of a deploy that failed, but not this one.
+    const script = fs.readFileSync(path.resolve(__dirname, '../../scripts/deploy.sh'), 'utf8');
+    const discard = script.slice(script.indexOf('discard() {'), script.indexOf('trap discard EXIT'));
+    const run = (folder) =>
+      spawnSync('bash', ['-c', `set -euo pipefail; build="$1"; ${discard} discard`, 'bash', folder], { cwd: directory, encoding: 'utf8' });
+    expect(run(path.join(directory, BUILDS, 'two')).status).toBe(0);
+    expect(fs.existsSync(path.join(live, 'main.min.js'))).toBe(true);
+    const failed = prepare(directory, 'failed');
+    expect(run(failed).status).toBe(0);
+    expect(fs.existsSync(failed)).toBe(false);
+    expect(run('').status).toBe(0);
+
+    // The next deploy tidies up, and keeps what was served.
+    await deploy('three');
+    expect(builds()).toEqual(['one', 'three', 'two']);
+  });
+
+  it('refuses a folder without a build, and a name that was used', () => {
+    output = prepare(directory, 'empty');
+    expect(() => serve(directory, output)).toThrow('No build');
+    expect(fs.existsSync(live)).toBe(false);
+    expect(() => prepare(directory, 'empty')).toThrow('already exists');
+  });
 });

@@ -2,6 +2,8 @@ node_modules
 .env
 *.p8
 public
+public.next
+public-builds
 !client/res/fonts/public/
 data
 .DS_Store

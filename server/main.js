@@ -46,6 +46,8 @@ const { sendPluginIcon } = require('./lib/pluginIcons');
 const { sendPublicAsset, isHashed, homePosterSrcset } = require('./lib/publicAssets');
 const emptyBody = require('./lib/emptyBody');
 const errorHandler = require('./lib/errorHandler');
+const { createShutdown } = require('./lib/shutdown');
+const { stopAll: stopCrons } = require('./crons/schedule');
 const {
   createMetadataContext,
   createPluginDescription,
@@ -58,6 +60,9 @@ const {
 const app = express();
 
 const PORT = process.env.PORT || 3000;
+/** `node server/main --check`: starts as a worker does, without serving or running jobs. A deploy asks this first. */
+const CHECK = process.argv.includes('--check');
+const shutdown = createShutdown();
 
 const ALLOWED_ORIGINS = new Set(['https://localhost', 'https://acode.app', 'acode://localhost']);
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -115,6 +120,7 @@ async function main() {
 
   // First, so that it also counts redirects and refused requests.
   app.use(traffic.middleware);
+  app.use(shutdown.middleware);
 
   app.use((_req, res, next) => {
     if (_req.method === 'OPTIONS' && /^\/api\/plugin-stats(?:\/|$)/i.test(_req.path)) {
@@ -571,7 +577,10 @@ async function start() {
   } catch (error) {
     log.error('Promotions unavailable, PROMOTION_TRACKING_ORIGIN must be set', { error });
   }
+  // Before the migrations, which must not change a table in the middle of that run.
+  if (CHECK) await waitForEarningsRun();
   await migrationRunner.run();
+  if (CHECK) return check();
   // Settle plugin updates interrupted by a previous shutdown before serving requests. Other cluster workers may be
   // publishing meanwhile; their plugins are left alone.
   const pluginApi = require('./apis/plugin');
@@ -583,9 +592,42 @@ async function start() {
   const adminLive = createAdminLive({ topics: TOPICS, authenticate: getWebLoggedInUser });
   const server = http.createServer({ shouldUpgradeCallback: adminLive.shouldUpgrade }, app);
   server.on('upgrade', adminLive.handleUpgrade);
+  // A deploy replaces the workers one by one, and each ends what it has begun (scripts/deploy.sh).
+  shutdown.watch(server, [adminLive.close, stopCrons]);
   server.listen(PORT, () => {
     log.info('Worker started', { pid: process.pid, port: PORT, node: process.version });
+    // pm2 ends the worker of the version before only now (`wait_ready` in ecosystem.config.cjs).
+    process.send?.('ready');
   });
+}
+
+/**
+ * The gate of a deploy: pm2 replaces the running workers even if the new ones can't start, so everything a worker loads
+ * at its start is loaded here first. The migrations have run by now, as they would in the first new worker.
+ */
+async function check() {
+  // Loads the jobs without starting any.
+  await stopCrons();
+  require('./crons');
+  await main();
+  log.info('Start checked', { node: process.version });
+  process.exit(0);
+}
+
+/**
+ * A deploy would end the monthly earnings run, which takes minutes and is not repeated. So it waits for one that is
+ * going, and also for one that is about to start: a worker that is not replaced yet would claim it and be stopped.
+ */
+async function waitForEarningsRun() {
+  const updateEarnings = require('./lib/updateEarnings');
+  const wait = require('./lib/earningsRunWait').waitForEarningsRun;
+  const free = await wait({
+    isRunning: () => updateEarnings.isRunning(),
+    onWait: () => log.info('Waiting for the monthly earnings run before the start is checked'),
+  });
+  if (free) return;
+  log.error('Start not checked, the monthly earnings run is still going');
+  process.exit(1);
 }
 
 /**

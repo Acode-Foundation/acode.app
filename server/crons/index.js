@@ -6,6 +6,7 @@ const cleanDb = require('./cleanDb');
 const updateSponsors = require('./updateSponsors');
 const updateRazorpayOrders = require('./updateRazorpayOrders');
 const updateStoreSales = require('./updateStoreSales');
+const { EARNINGS_TIME } = require('../lib/earningsRunWait');
 const log = require('../lib/log')('cron');
 
 // Loaded by every cluster worker. Add jobs with `schedule`, which runs each of them in only one worker.
@@ -20,7 +21,8 @@ schedule('daily', '0 1 * * *', async () => {
 });
 
 // Marked as active together with the claim, so that a run that stops at any point is found and its developers are held.
-schedule('monthly-earnings', '0 0 16 * *', updateEarnings, updateEarnings.begin);
+// A deploy stays away from this time (`EARNINGS_TIME`), so that no worker that it replaces starts the run.
+schedule('monthly-earnings', EARNINGS_TIME, updateEarnings, updateEarnings.begin);
 
 // A run counts as interrupted when it gave no sign of life for 5 minutes.
 schedule('interrupted-earnings', '7-59/15 * * * *', async () => {

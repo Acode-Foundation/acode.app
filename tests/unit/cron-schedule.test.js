@@ -254,6 +254,51 @@ describe('runOnce', () => {
   });
 });
 
+describe('stopAll', () => {
+  it('waits for the job that is running, and claims nothing afterwards', async () => {
+    const { db, runOnce, stopAll } = worker();
+    let finish;
+    const task = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const run = runOnce('daily', SLOT, task);
+    await vi.waitFor(() => expect(task).toHaveBeenCalledOnce());
+
+    const stopped = vi.fn();
+    const stopping = stopAll().then(stopped);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stopped).not.toHaveBeenCalled();
+    finish();
+    await stopping;
+    expect(await run).toBe(true);
+
+    // The other workers claim this time.
+    expect(await runOnce('daily', new Date(SLOT.getTime() + 86400000), task)).toBe(false);
+    expect(task).toHaveBeenCalledOnce();
+    expect(rows(db)).toEqual([{ job: 'daily', scheduled_at: '2026-12-16T00:00:00Z', finished: 1, error: null }]);
+  });
+
+  it('ends the timers of all jobs, and starts none afterwards', async () => {
+    vi.useFakeTimers({ now: SLOT });
+    const { schedule, runMissed, stopAll } = worker();
+    const task = vi.fn(async () => {});
+    jobs.push(schedule('often', '* * * * *', task));
+    runMissed('often', '* * * * *', task);
+    await stopAll();
+    // As `node server/main --check` loads the jobs.
+    const later = schedule('later', '* * * * *', task);
+    jobs.push(later);
+    runMissed('later', '* * * * *', task);
+    expect(later.isActive).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(task).not.toHaveBeenCalled();
+  });
+});
+
 describe('jobs', () => {
   it('schedules every job through the claim', () => {
     const schedule = vi.fn();

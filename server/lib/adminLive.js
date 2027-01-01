@@ -11,6 +11,7 @@ const MAX_CLIENTS = 50;
 const MAX_TOPICS = 5;
 /** A client this far behind skips updates instead of filling the server's memory. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
+const CLOSE_WAIT_MS = 2000;
 const ALIVE = JSON.stringify({ alive: true });
 const parseCookies = cookieParser();
 
@@ -27,6 +28,7 @@ function createAdminLive({ topics, authenticate }) {
   const feeds = new Map();
   let ticks = 0;
   let timer;
+  let closing = false;
 
   wss.on('connection', (ws, req) => {
     ws.watching = new Map();
@@ -57,7 +59,7 @@ function createAdminLive({ topics, authenticate }) {
       // Browsers send cookies with a socket from any site, so the page has to be ours.
       if (!isOwnOrigin(req)) return refuse(socket, '403 Forbidden');
       if (!(await isAdmin(req))) return refuse(socket, '401 Unauthorized');
-      if (wss.clients.size >= MAX_CLIENTS) return refuse(socket, '503 Service Unavailable');
+      if (closing || wss.clients.size >= MAX_CLIENTS) return refuse(socket, '503 Service Unavailable');
       if (socket.destroyed) return;
       socket.off('error', ignoreError);
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
@@ -163,7 +165,24 @@ function createAdminLive({ topics, authenticate }) {
     }
   }
 
-  return { shouldUpgrade, handleUpgrade, checkSessions, ping, wss };
+  /**
+   * For when the worker stops: a page connects again at once, to another worker. Sockets are not requests, so the
+   * server would wait for them forever.
+   * @returns {Promise<void>} when all are closed
+   */
+  function close() {
+    closing = true;
+    clearInterval(timer);
+    timer = undefined;
+    for (const ws of wss.clients) {
+      ws.close(1012, 'Restarting');
+      // A page that doesn't answer must not keep the worker.
+      setTimeout(() => ws.terminate(), CLOSE_WAIT_MS).unref();
+    }
+    return new Promise((resolve) => wss.close(resolve));
+  }
+
+  return { shouldUpgrade, handleUpgrade, checkSessions, ping, close, wss };
 }
 
 function isOwnOrigin({ headers }) {
