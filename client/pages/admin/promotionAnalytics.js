@@ -4,11 +4,16 @@ import { drawChart, POINT_CLIP } from 'components/ui/charts';
 import { themeColor } from 'lib/theme';
 import { drawCrosshair } from '../../lib/dashboardCharts';
 
-/** Only one is shown at a time: there are so many more impressions that clicks would be a flat line beside them. */
+/**
+ * Only one is shown at a time: there are so many more impressions that clicks would be a flat line beside them, and the
+ * click rate is a share of them, not a count.
+ */
 const METRICS = [
   { key: 'clicks', title: 'Clicks', color: '#d95926', hint: 'Times someone opened the link' },
   { key: 'impressions', title: 'Impressions', color: '#199e70', hint: 'Times this promotion was shown on screen' },
+  { key: 'rate', title: 'Click rate', color: '#8b6fe8', hint: 'Clicks per impression, of the days on which impressions were counted' },
 ];
+const RATE = METRICS[2];
 
 const REQUESTS = [{ key: 'requests', title: 'Requests', color: '#3987e5', hint: 'Times the website or an app loaded the promotion list' }];
 
@@ -52,7 +57,6 @@ export default function PromotionAnalytics(data, id) {
       }),
     );
   }
-  tiles.append(clickRateTile(data));
   section.append(tiles);
 
   const chartBox = chartSection(
@@ -66,7 +70,6 @@ export default function PromotionAnalytics(data, id) {
   section.append(groups, analyticsToggle(section, [chartBox.box.id, ...detailIds]));
   section.update = (next) => {
     for (const { key } of METRICS) updateMetric(tiles.querySelector(`[data-metric=${key}]`), key, next);
-    tiles.querySelector('.promotion-rate strong').textContent = formatClickRate(next);
     latest = next;
     show();
     return true;
@@ -146,22 +149,21 @@ export function clickRate(data) {
   return impressions && clicks <= impressions ? clicks / impressions : null;
 }
 
-function formatClickRate(data) {
-  const rate = clickRate(data);
+/** The click rate of one day or of one source, under the same rules. */
+function rateOf({ impressions, clicks }) {
+  return impressions && (clicks || 0) <= impressions ? (clicks || 0) / impressions : null;
+}
+
+function formatRate(rate) {
   return rate === null ? '—' : `${(rate * 100).toFixed(rate < 0.1 ? 2 : 1)}%`;
 }
 
-function clickRateTile(data) {
-  const tile = element('div', 'promotion-metric promotion-rate inset');
-  tile.append(element('span', 'promotion-metric-name', 'Click rate'), element('strong', '', formatClickRate(data)));
+/** Days with clicks from before impressions were counted are not in the rate, so the tile says since when it counts. */
+function rateSince(data) {
   const daily = data?.daily || [];
   const start = daily.findIndex(({ impressions }) => impressions != null);
-  // Otherwise the rate looks wrong next to the clicks from before impressions were counted.
-  if (daily.slice(0, Math.max(start, 0)).some(({ clicks }) => clicks)) {
-    const since = new Date(daily[start].day).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
-    tile.append(element('small', '', `since ${since}`));
-  }
-  return tile;
+  if (!daily.slice(0, Math.max(start, 0)).some(({ clicks }) => clicks)) return '';
+  return `since ${new Date(daily[start].day).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}`;
 }
 
 function chartSection(id, caption, label, createConfig) {
@@ -200,7 +202,7 @@ export function destroyCharts(root) {
 }
 
 function metricTile({ key, title, color, hint }, data, pressed, onChoose) {
-  const tile = element('button', 'promotion-metric inset');
+  const tile = element('button', `promotion-metric inset${key === RATE.key ? ' promotion-rate' : ''}`);
   tile.type = 'button';
   tile.title = hint;
   tile.dataset.metric = key;
@@ -215,16 +217,25 @@ function metricTile({ key, title, color, hint }, data, pressed, onChoose) {
 }
 
 function updateMetric(tile, key, data) {
+  tile.querySelector('small')?.remove();
+  if (key === RATE.key) {
+    tile.querySelector('strong').textContent = formatRate(clickRate(data));
+    const since = rateSince(data);
+    if (since) tile.append(element('small', '', since));
+    return;
+  }
   const recent = data?.recent?.[key] || 0;
   const total = data?.total?.[key] || 0;
   tile.querySelector('strong').textContent = recent.toLocaleString();
-  tile.querySelector('small')?.remove();
   if (total !== recent) tile.append(element('small', '', `${total.toLocaleString()} all time`));
 }
 
 function breakdown(title, allRows, isOrigin, metrics) {
   const [{ key: first }] = metrics;
-  const rows = allRows.filter((row) => row[first]).sort((a, b) => b[first] - a[first]);
+  // The rate of a source needs its impressions. One with more clicks than impressions has clicks of older apps: unknown.
+  const isRate = first === RATE.key;
+  const size = (row) => (isRate ? (rateOf(row) ?? -1) : row[first]);
+  const rows = allRows.filter((row) => (isRate ? row.impressions : row[first])).sort((a, b) => size(b) - size(a));
   const group = element('div');
   const table = element('table');
   const head = element('thead');
@@ -237,7 +248,7 @@ function breakdown(title, allRows, isOrigin, metrics) {
     const name = element('th', '', isOrigin ? sourceLabels.get(row.name) || row.name : row.name);
     name.scope = 'row';
     if (isOrigin) name.title = row.name;
-    line.append(name, ...metrics.map(({ key }) => element('td', '', (row[key] || 0).toLocaleString())));
+    line.append(name, ...metrics.map(({ key }) => element('td', '', key === RATE.key ? formatRate(rateOf(row)) : (row[key] || 0).toLocaleString())));
     body.append(line);
   }
   if (!rows.length) {
@@ -266,13 +277,15 @@ function analyticsToggle(section, detailIds) {
 
 export function chartConfig(daily, metrics) {
   const muted = () => themeColor('--page-muted');
+  const isRate = metrics[0]?.key === RATE.key;
   return {
     type: 'line',
     data: {
       labels: daily.map(({ day }) => new Date(day).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })),
       datasets: metrics.map(({ key, title, color }) => {
         // Null means the metric wasn't counted yet that day, so its line starts later.
-        const values = daily.map((row) => row[key] ?? null);
+        // The rate is in percent, and missing on a day without impressions.
+        const values = daily.map((row) => (key === RATE.key ? percent(rateOf(row)) : (row[key] ?? null)));
         const isLonePoint = values.filter((value) => value !== null).length === 1;
         return {
           label: title,
@@ -292,16 +305,28 @@ export function chartConfig(daily, metrics) {
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: false },
-        tooltip: { callbacks: { label: ({ dataset, raw }) => `${dataset.label}: ${raw.toLocaleString()}` } },
+        tooltip: { callbacks: { label: ({ dataset, raw }) => `${dataset.label}: ${isRate ? `${raw.toLocaleString()}%` : raw.toLocaleString()}` } },
       },
       scales: {
         x: { grid: { display: false }, ticks: { color: muted, maxTicksLimit: 6, maxRotation: 0 } },
-        y: { beginAtZero: true, grid: { color: () => themeColor('--page-line') }, ticks: { color: muted, precision: 0, maxTicksLimit: 5 } },
+        y: {
+          beginAtZero: true,
+          grid: { color: () => themeColor('--page-line') },
+          ticks: isRate
+            ? { color: muted, maxTicksLimit: 5, callback: (value) => `${value.toLocaleString()}%` }
+            : { color: muted, precision: 0, maxTicksLimit: 5 },
+        },
       },
     },
     plugins: [{ id: 'crosshair', afterDatasetsDraw: (chart) => drawCrosshair(chart) }],
-    zoom: { size: daily.length, sum: (count) => count.toLocaleString() },
+    // Rates of days can't be added up.
+    zoom: { size: daily.length, sum: isRate ? undefined : (count) => count.toLocaleString() },
   };
+}
+
+/** Two decimals are enough for a line. */
+function percent(rate) {
+  return rate === null ? null : Math.round(rate * 10000) / 100;
 }
 
 function element(tagName, className = '', text = '') {

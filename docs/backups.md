@@ -17,7 +17,8 @@ site on it back by hours too, and loses the orders and payouts since its backup.
 Litestream is a program of its own. The app only checks it, once a day (`server/lib/backupCheck.js`, cron job `backup-check`):
 it writes a row to the database, waits a minute, restores the copy from the bucket into a temporary file and looks for that
 row. So it proves each day that a restore works and that the copy is current. A failure is in the Logs tab of the admin panel
-and is emailed to the admin at once; the next success is emailed too.
+and is emailed to the admin at once; the next success is emailed too. Every result is kept for 90 days (table `backup_check`)
+and shown in the Backups tab of the admin panel, with the size of the restored copy and how long the restore took.
 
 The check runs only with `BACKUP_CHECK=true` in `.env`, on the server where Litestream runs. A check that was skipped or
 interrupted, such as by a deploy or because the server was off, is repeated half a minute after the workers have started.
@@ -65,7 +66,7 @@ Needs the database in WAL mode, which `server/lib/db.js` sets.
    ```
 
    The job runs half a minute after that reload, and then every day at 04:40, in the time of the server. Its line is in the
-   Logs tab. To test the alert, run `pm2 stop litestream` before that time on one day: the email must arrive. Start it
+   Logs tab, and its result in the Backups tab. To test the alert, run `pm2 stop litestream` before that time on one day: the email must arrive. Start it
    again afterwards.
 
 ## Restoring the database

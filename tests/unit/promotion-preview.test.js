@@ -166,6 +166,20 @@ it('shows clicks, or impressions once they are chosen, but never both in one cha
   expect(lines()).toEqual([['Impressions', [null, 30]]]);
   root.querySelector('[data-metric=clicks]').click();
   expect(pressed()).toEqual(['clicks']);
+  // The click rate is a choice of its own, in percent, and only of days on which impressions were counted.
+  root.querySelector('[data-metric=rate]').click();
+  expect(pressed()).toEqual(['rate']);
+  // A chart that is there is updated, not created again.
+  expect(chart().data.datasets.map(({ label, data }) => [label, data])).toEqual([['Click rate', [null, 16.67]]]);
+  expect(root.querySelector('.promotion-card .promotion-chart-caption').textContent).toBe('Click rate per day · UTC');
+  expect(columns()).toEqual(['Click rate', 'Click rate', 'Click rate']);
+  // The rate of each source, the highest first.
+  const sources = [...root.querySelector('.promotion-card .promotion-breakdowns table').tBodies[0].rows].map((row) => row.cells[1].textContent);
+  expect(sources).toEqual(['57.1%', '42.9%', '14.3%', '14.3%']);
+  const { options } = chart();
+  expect(options.scales.y.ticks.callback(2.5)).toBe('2.5%');
+  expect(options.plugins.tooltip.callbacks.label({ dataset: { label: 'Click rate' }, raw: 16.67 })).toBe('Click rate: 16.67%');
+  root.querySelector('[data-metric=clicks]').click();
   lifecycle.abort();
   expect(Chart.count()).toBe(0);
 });

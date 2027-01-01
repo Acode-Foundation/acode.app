@@ -60,6 +60,10 @@ beforeEach(async () => {
     '../lib/helpers': { getWebLoggedInUser: async () => ({ id: 1, isAdmin: true }) },
     '../lib/adminInsights': { createInsights: () => ({}) },
     '../lib/adminSync': { createSyncInsights: () => ({}) },
+    '../lib/adminCron': { createCronInsights: () => ({ summary: async () => ({ section: 'cron' }) }) },
+    '../lib/adminBackups': { createBackupInsights: () => ({ summary: async () => ({ section: 'backups' }) }) },
+    '../lib/adminHealth': { createHealth: () => ({ summary: async () => ({ section: 'health' }) }) },
+    '../lib/storage': { createStorage: () => ({}) },
     '../lib/settingsDocument': { LIMITS: {} },
     '../lib/sendEmail': sendEmail,
     '../lib/notifyByEmail': emails,
@@ -93,6 +97,13 @@ const send = async (method, url, body) => {
   });
   return { status: res.status, body: await res.json() };
 };
+
+it('answers for the tabs about the server, and for no unknown one', async () => {
+  for (const section of ['cron', 'backups', 'health']) {
+    expect(await send('GET', `/insights/${section}`)).toEqual({ status: 200, body: { section } });
+  }
+  expect((await send('GET', '/insights/server')).status).toBe(404);
+});
 
 it('emails the months of a payout, and only once', async () => {
   expect(await send('PATCH', '/payment', { id: 5, status: 'paid' })).toMatchObject({ status: 200, body: { status: 'paid' } });

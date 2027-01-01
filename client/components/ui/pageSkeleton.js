@@ -129,6 +129,9 @@ export default function pageSkeleton(path, detail) {
 /** The tabs of the admin panel that start with a plain text. */
 const TEXTS = ['payments', 'holds', 'plugins', 'updates', 'users', 'email', 'settings'];
 
+/** The three settings of the Settings tab, which has nothing else. */
+const SETTINGS = [303, 493];
+
 // ── Pages ─────────────────────────────────────────────────────
 
 function adminPage() {
@@ -141,9 +144,9 @@ function adminPage() {
     content: [
       line('min(100%, 300px)', 21),
       // Some tabs have a line of text, and others one that opens.
-      at(TEXTS.includes(active) ? [0, 6] : [7, 5], BOARDS[active] ? board(BOARDS[active]) : block([362, 358])),
+      at(TEXTS.includes(active) ? [0, 6] : [7, 5], BOARDS[active] ? board(BOARDS[active]) : block(active === 'settings' ? SETTINGS : [362, 358])),
       // The list of the tab, or the settings.
-      ...(['dashboard', 'revenue', 'subscriptions', 'sync'].includes(active) ? [] : [block([556, 700])]),
+      ...(['dashboard', 'revenue', 'subscriptions', 'health', 'backups', 'sync', 'settings'].includes(active) ? [] : [block([556, 700])]),
     ],
   });
 }

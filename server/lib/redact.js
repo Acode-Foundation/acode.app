@@ -64,4 +64,7 @@ function withoutQuery(word) {
   return word.includes('://') ? word.split(/[?#]/, 1)[0] : word;
 }
 
+/** What is written as `%2F` and the like, as it is meant. For cleaners that run before `redact` and look for `/` or `:`. */
+redact.decode = (value) => String(value).replace(ENCODED, (_text, code) => String.fromCharCode(Number.parseInt(code, 16)));
+
 module.exports = redact;

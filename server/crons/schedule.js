@@ -15,6 +15,8 @@ const timers = new Set();
 /** @type {Set<Promise<boolean>>} */
 const running = new Set();
 let stopped = false;
+/** Every job of this process with its time, also when none is started (`--check`). @type {Map<string, string>} */
+const jobTimes = new Map();
 
 /**
  * Runs a job in one process only. Every cluster worker calls this for the same scheduled time, and the first one
@@ -79,14 +81,15 @@ async function claim(job, slot, onClaim, repeat) {
  * @param {() => any} [onClaim] see `runOnce`
  */
 function schedule(job, cronTime, task, onClaim) {
-  let planned;
+  jobTimes.set(job, cronTime);
+  let next;
   const cron = new CronJob(cronTime, async () => {
     // Remembered from when the timer was set, so a worker that is late still claims the run it was meant for.
-    const scheduledAt = planned;
-    planned = cron.nextDate().toJSDate();
+    const scheduledAt = next;
+    next = cron.nextDate().toJSDate();
     await runOnce(job, scheduledAt, task, onClaim);
   });
-  planned = cron.nextDate().toJSDate();
+  next = cron.nextDate().toJSDate();
   // Not after `stopAll`, which is also how `node server/main --check` loads the jobs without running any.
   if (stopped) return cron;
   cron.start();
@@ -138,4 +141,20 @@ function lastPlanned(cronTime) {
   return last.toJSDate();
 }
 
-module.exports = { runMissed, runOnce, schedule, stopAll };
+/**
+ * The jobs that this process has, for the admin panel. Every worker loads the same ones.
+ * @returns {{ name: string, cronTime: string, next: number | null }[]} `next` is the time of the next run, in ms
+ */
+function listJobs() {
+  return [...jobTimes].map(([name, cronTime]) => ({ name, cronTime, next: nextRun(cronTime) }));
+}
+
+function nextRun(cronTime) {
+  try {
+    return new CronTime(cronTime).sendAt().toMillis();
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { listJobs, runMissed, runOnce, schedule, stopAll };

@@ -831,6 +831,42 @@
     }
   }
 
+  // One fact per line, its name at the left and its value at the right: for long lists of settings and sizes.
+  .facts--rows {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+
+    > div {
+      display: grid;
+      grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+      gap: 0 16px;
+      align-items: baseline;
+      padding: 8px 0;
+      border-top: 1px solid var(--page-line);
+
+      &:first-child {
+        padding-top: 0;
+        border-top: 0;
+      }
+
+      &:last-child {
+        padding-bottom: 0;
+      }
+    }
+
+    dt {
+      grid-row: 1 / span 2;
+      font-size: 0.86rem;
+    }
+
+    dd {
+      grid-column: 2;
+      margin: 0;
+      font-size: 0.88rem;
+      text-align: right;
+    }
+  }
+
   .facts--boxed {
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: 10px;
@@ -1218,6 +1254,22 @@
       height: 100%;
       border-radius: 2px;
       background: #3987e5;
+    }
+  }
+
+  // How much of something is used (Meter).
+  .meter {
+    display: block;
+    height: 8px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: rgb(var(--ink) / 0.1);
+
+    > span {
+      display: block;
+      height: 100%;
+      border-radius: 4px;
+      background: var(--tone, #3987e5);
     }
   }
 

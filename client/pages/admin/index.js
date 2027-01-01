@@ -24,8 +24,11 @@ import { since } from 'lib/relativeTime';
 import moment from 'moment';
 import { getPaymentMethodType, PAYMENT_METHOD_LABELS } from '../../../shared/paymentMethods';
 import createAttention from './attention';
+import Backups from './backups';
+import Cron from './cron';
 import Dashboard from './dashboard';
 import EarningsHolds from './earningsHolds';
+import Health from './health';
 import listInsights from './listInsights';
 import Logs from './logs';
 import Modes from './modes';
@@ -145,8 +148,23 @@ export default async function Admin({ queries = {} }) {
     },
     {
       ...ADMIN_TABS.sync,
-      description: 'Who uses settings sync, its storage and downtime',
+      description: 'Who syncs their settings, what is stored and what fails',
       content: () => <Sync signal={signal} />,
+    },
+    {
+      ...ADMIN_TABS.health,
+      description: 'Whether the server, its databases and its jobs are well',
+      content: () => <Health signal={signal} />,
+    },
+    {
+      ...ADMIN_TABS.cron,
+      description: 'Scheduled jobs, when they ran and what failed',
+      content: () => <Cron signal={signal} />,
+    },
+    {
+      ...ADMIN_TABS.backups,
+      description: 'Copies of the database, and the daily test that restores one',
+      content: () => <Backups signal={signal} />,
     },
     {
       ...ADMIN_TABS.logs,
@@ -155,7 +173,7 @@ export default async function Admin({ queries = {} }) {
     },
     {
       ...ADMIN_TABS.settings,
-      description: 'Prices, payouts and the state of the server',
+      description: 'Prices and payouts',
       content: () => <AppSettings signal={signal} />,
     },
   ];

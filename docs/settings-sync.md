@@ -60,9 +60,9 @@ Several devices can be signed in to an account at once, so two of them may chang
 
 ## Statistics for admins
 
-The Settings sync tab of the admin panel (`server/lib/adminSync.js`) shows how many Pro accounts sync, the space it takes, failed requests and server downtime. It reads only the size of the settings, never their content.
+The App sync tab of the admin panel (group People, `server/lib/adminSync.js`) shows how many Pro accounts sync, the space it takes and failed requests. Server downtime is in the Health tab. It reads only the size of the settings, never their content.
 
-Requests and failures come from the traffic history, so they have no accounts and go back a month. `routeLabel` in `server/lib/traffic.js` names every request to `/api/settings-sync`, also those that are refused or fail. Downtime is every minute that no worker has saved.
+Requests and failures come from the traffic history, so they have no accounts and go back a month. `routeLabel` in `server/lib/traffic.js` names every request to `/api/settings-sync`, also those that are refused or fail.
 
 ## Limits
 

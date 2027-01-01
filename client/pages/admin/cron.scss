@@ -1,0 +1,174 @@
+// The Cron jobs tab: a row per job with a mark for each of the last days, and short lists of runs.
+#admin .cron {
+  .cron-lists {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-gap);
+    margin-top: var(--ui-gap);
+
+    @media (min-width: 1280px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+
+      // The jobs take the whole width, and the two lists of runs share a row.
+      > :first-child {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+
+  :is(.cron-jobs, .cron-runs) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cron-job {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 20px;
+    align-items: center;
+    padding: 14px 0;
+    border-top: 1px solid var(--page-line);
+
+    &:first-child {
+      padding-top: 2px;
+      border-top: 0;
+    }
+
+    &:last-child {
+      padding-bottom: 0;
+    }
+
+    > * {
+      grid-column: 1 / -1;
+      min-width: 0;
+      margin: 0;
+    }
+  }
+
+  .cron-job-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    grid-column: 1;
+    font-size: 0.98rem;
+  }
+
+  .cron-job-about {
+    grid-column: 1;
+    color: var(--page-muted);
+    font-size: 0.84rem;
+    line-height: 1.45;
+  }
+
+  .cron-job-times {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
+    font-size: 0.84rem;
+
+    div {
+      display: flex;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    dt {
+      color: var(--page-muted);
+    }
+
+    dd {
+      margin: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    code {
+      font-size: 0.8rem;
+    }
+  }
+
+  // Beside the name and the description, over both of their rows.
+  .cron-days {
+    display: flex;
+    gap: 2px;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+
+    span {
+      flex: 1 1 6px;
+      width: 6px;
+      height: 26px;
+      border-radius: 2px;
+      background: rgb(var(--ink) / 0.12);
+
+      &[data-state='ok'] {
+        background: var(--ui-good);
+      }
+
+      &[data-state='interrupted'] {
+        background: var(--ui-warning);
+      }
+
+      &[data-state='failed'] {
+        background: var(--ui-bad);
+      }
+    }
+  }
+
+  .cron-runs li {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) auto;
+    gap: 2px 10px;
+    align-items: center;
+    padding: 9px 0;
+    border-top: 1px solid var(--page-line);
+    font-size: 0.86rem;
+
+    .ui-badge {
+      justify-self: start;
+    }
+
+    strong {
+      overflow-wrap: anywhere;
+    }
+
+    time,
+    .cron-run-note {
+      color: var(--page-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    :is(.cron-run-note, .cron-run-error) {
+      grid-column: 2 / -1;
+      font-size: 0.8rem;
+      overflow-wrap: anywhere;
+    }
+
+    .cron-run-error {
+      color: var(--ui-bad);
+    }
+  }
+
+  .cron-runs:first-of-type li:first-child {
+    padding-top: 2px;
+    border-top: 0;
+  }
+
+  // On phones the days get a row of their own, as wide as the card.
+  @media (max-width: 700px) {
+    .cron-days {
+      grid-column: 1 / -1;
+      grid-row: auto;
+
+      span {
+        height: 20px;
+      }
+    }
+
+    .cron-runs li {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+  }
+}

@@ -90,6 +90,11 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
     else describe = failedRequests.watch(req, res, next);
   }
 
+  /** Which worker this is, for the Health tab. `number` is the one that pm2 gave it, and missing without a cluster. */
+  function identity() {
+    return { pid: process.pid, number: process.env.NODE_APP_INSTANCE ?? null, heapUsed: process.memoryUsage().heapUsed };
+  }
+
   function record(entry) {
     const time = now();
     add(getBucket(steps, Math.floor(time / STEP_MS)), entry);
@@ -122,7 +127,7 @@ function createTraffic({ now = Date.now, getDb = getTrafficDb, sampleLoad = crea
         db.prepare('INSERT OR REPLACE INTO traffic_worker(worker,seen_at,data) VALUES(?,?,?)').run(
           workerId,
           time,
-          JSON.stringify({ ...load, openRequests, startedAt }),
+          JSON.stringify({ ...load, openRequests, startedAt, ...identity() }),
         );
         db.prepare('DELETE FROM traffic_live WHERE step<?').run(currentStep - LIVE_STEPS - 1);
         db.prepare('DELETE FROM traffic_worker WHERE seen_at<?').run(time - WORKER_TIMEOUT_MS);
@@ -211,9 +216,11 @@ function readServer(db, time) {
     .all(time - WORKER_TIMEOUT_MS)
     .map(({ data }) => JSON.parse(data));
   if (!workers.length) return { workers: 0, openRequests: 0 };
+  // What a worker saved about itself alone is for the Health tab, which reads every worker.
+  const { pid: _pid, number: _number, heapUsed: _heapUsed, loopMax: _loopMax, ...machine } = workers[0];
   const sum = (key) => workers.reduce((total, worker) => total + (worker[key] || 0), 0);
   return {
-    ...workers[0],
+    ...machine,
     workers: workers.length,
     openRequests: sum('openRequests'),
     processMemory: sum('processMemory'),
@@ -506,6 +513,8 @@ function createLoadSampler() {
     const cpu = total > 0 ? (1 - (current.idle - previous.idle) / total) * 100 : 0;
     previous = current;
     const loopDelay = loop.percentile(99) / 1e6;
+    // The 99th percentile leaves out a single long pause, which is what a visitor waits for.
+    const loopMax = loop.max / 1e6;
     loop.reset();
     const totalMemory = os.totalmem();
     const usedMemory = totalMemory - os.freemem();
@@ -516,6 +525,7 @@ function createLoadSampler() {
       totalMemory,
       processMemory: process.memoryUsage.rss(),
       loopDelay: Math.round(loopDelay * 10) / 10,
+      loopMax: Math.round(loopMax * 10) / 10,
       loadAverage: os.loadavg()[0],
       cores: os.cpus().length,
     };

@@ -131,39 +131,11 @@ function createSyncInsights(db, { getTrafficDb, limits, now = Date.now }) {
       .all(lastDayStart(), (today - DAYS + 1) * DAY, `%${ROUTE}%`, MAX_LISTED);
   }
 
-  /**
-   * When the server didn't run. Workers save every minute, also without any requests, so a missing minute means that
-   * none was running. What they can't write they save later, so a locked database leaves no gap.
-   */
-  function uptime(traffic) {
-    const from = Math.floor(daysAgo(DAYS) / 1000 / MINUTE) * MINUTE;
-    const { first, last } = traffic.prepare('SELECT MIN(minute) AS first, MAX(minute) AS last FROM traffic_minute WHERE minute >= ?').get(from);
-    if (first === null) return { since: null, share: null, down: 0, count: 0, outages: [] };
-    // An outage may have started before. Only its part from there on counts.
-    const before = traffic.prepare('SELECT MAX(minute) FROM traffic_minute WHERE minute < ?').pluck().get(from);
-    const start = before === null ? first : from;
-    const outages = traffic
-      .prepare(
-        `SELECT MAX(previous + ${MINUTE}, @start) AS start, minute - MAX(previous + ${MINUTE}, @start) AS seconds
-         FROM (SELECT minute, LAG(minute) OVER (ORDER BY minute) AS previous FROM traffic_minute WHERE minute >= @read)
-         WHERE minute - previous > ${MINUTE} AND minute > @start ORDER BY minute DESC`,
-      )
-      .all({ start, read: before ?? first });
-    const down = outages.reduce((total, { seconds }) => total + seconds, 0);
-    return {
-      since: start * 1000,
-      share: 1 - down / (last + MINUTE - start),
-      down: down * 1000,
-      count: outages.length,
-      outages: outages.slice(0, MAX_LISTED).map((outage) => ({ start: outage.start * 1000, duration: outage.seconds * 1000 })),
-    };
-  }
-
   /** What is stored must be shown even if the traffic history can't be read. */
   function health() {
     try {
       const traffic = getTrafficDb();
-      return { daily: daily(traffic), lastDay: lastDay(traffic), problems: problems(traffic), uptime: uptime(traffic) };
+      return { daily: daily(traffic), lastDay: lastDay(traffic), problems: problems(traffic) };
     } catch (error) {
       log.error('Traffic of settings sync not loaded', { error });
       return null;

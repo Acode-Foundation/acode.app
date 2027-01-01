@@ -1,18 +1,13 @@
 import alert from 'components/dialogs/alert';
 import Input from 'components/input';
 import createRefreshButton from 'components/refreshButton';
-import { Button, Facts, Panel, Toggle } from 'components/ui';
-import createBoard from 'components/ui/board';
-import Card from 'components/ui/card';
-import { BOARDS } from 'components/ui/skeleton';
+import { Button, Panel, Toggle } from 'components/ui';
 import Ref from 'html-tag-js/ref';
 import { formatRupees } from 'lib/formatNumber';
 
 const developers = (count) => `${count} developer${count === 1 ? '' : 's'}`;
 
 export default function AppSettings({ signal }) {
-  const cards = createBoard({ signal, skeleton: BOARDS.settings });
-  let insightsLoaded = false;
   const price = createNumberSetting({
     key: 'acode_pro_price',
     id: 'admin-pro-price',
@@ -36,10 +31,8 @@ export default function AppSettings({ signal }) {
   const paypal = <Toggle label='PayPal payouts' disabled={true} onchange={onPayPalToggle} />;
   const paypalStatus = <span className='setting-status' role='status' />;
   const paypalNote = <p className='panel-note' />;
-  const system = <Panel title='Server' icon='settings' />;
   const root = (
     <div className='settings'>
-      {cards.root}
       <div className='app-settings'>
         {price.root}
         {threshold.root}
@@ -47,7 +40,6 @@ export default function AppSettings({ signal }) {
           {paypalNote}
           {paypalStatus}
         </Panel>
-        {system}
       </div>
     </div>
   );
@@ -85,73 +77,13 @@ export default function AppSettings({ signal }) {
   }
 
   async function loadInsights() {
-    try {
-      showInsights(await getJson('/api/admin/insights/settings'));
-      insightsLoaded = true;
-    } catch (error) {
-      if (!insightsLoaded && !signal.aborted) cards.showError('Failed to load the statistics. Refresh to try again.');
-      throw error;
-    }
+    showInsights(await getJson('/api/admin/insights/settings'));
   }
 
-  function showInsights({ pro, payouts, system: info }) {
-    cards.update([
-      { id: 'pro', node: <Card title='Pro users' value={pro.users} icon='star' tab='subscriptions' /> },
-      {
-        id: 'sales',
-        node: (
-          <Card
-            title='Pro sales, website'
-            value={pro.revenue}
-            currency={true}
-            icon='shopping_cart'
-            tab='subscriptions'
-            note={`${pro.orders} orders`}
-          />
-        ),
-      },
-      {
-        id: 'due',
-        node: (
-          <Card
-            title='Above the minimum payout'
-            value={payouts.due.amount}
-            currency={true}
-            icon='account_balance'
-            tab='payments'
-            note={developers(payouts.due.developers)}
-          />
-        ),
-      },
-      {
-        id: 'waiting',
-        node: (
-          <Card
-            title='Not paid out yet'
-            value={payouts.waiting.amount}
-            currency={true}
-            icon='payment'
-            tab='payments'
-            note={developers(payouts.waiting.developers)}
-          />
-        ),
-      },
-    ]);
+  /** Whom a setting concerns, as a note below it. The numbers themselves are in the tabs Pro users and Payouts. */
+  function showInsights({ payouts }) {
     threshold.note.textContent = `${developers(payouts.due.developers)} of ${payouts.waiting.developers} with a balance reach it now.`;
     paypalNote.textContent = `${developers(payouts.paypal)} chose PayPal as the way to be paid.`;
-    system.querySelector('.facts')?.remove();
-    system.append(
-      <Facts
-        items={[
-          ['Database', formatSize(info.database)],
-          ['Traffic history', formatSize(info.traffic)],
-          ['Database version', info.migration],
-          ['Running for', formatUptime(info.uptime)],
-          ['Node.js', info.node],
-          ['Environment', info.environment],
-        ].map(([name, value]) => ({ name, value: value ?? '—' }))}
-      />,
-    );
   }
 
   async function onPayPalToggle() {
@@ -243,16 +175,4 @@ function flash(status, text) {
   setTimeout(() => {
     if (status.textContent === text) status.textContent = '';
   }, 2000);
-}
-
-function formatSize(bytes) {
-  if (bytes === null) return '—';
-  const megabytes = bytes / 1024 ** 2;
-  return megabytes < 1024 ? `${megabytes.toFixed(megabytes < 10 ? 1 : 0)} MB` : `${(megabytes / 1024).toFixed(1)} GB`;
-}
-
-function formatUptime(seconds) {
-  const [days, hours, minutes] = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60];
-  if (days) return `${days}d ${hours}h`;
-  return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 }

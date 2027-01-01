@@ -23,7 +23,6 @@ const compile = (file, dependencies, globals = {}) => {
   return module.exports;
 };
 
-const DAY = 86400000;
 const answer = () => ({
   accounts: { pro: 40, syncing: 10, withoutPro: 1, deleted: 2, changed: { day: 3, week: 7, month: 9 } },
   storage: {
@@ -38,9 +37,8 @@ const answer = () => ({
     daily: [{ day: '2026-12-25', saves: 1, checks: 2 }],
     lastDay: { requests: 50, errors: 2 },
     problems: [{ status: 500, reason: '<b>Broken</b>', day: 2, month: 3 }],
-    uptime: { since: Date.now() - 10 * DAY, share: 0.99999, down: 120000, count: 1, outages: [{ start: Date.now() - DAY, duration: 120000 }] },
   },
-  system: { database: 160000, disk: { free: 4e9, total: 1e11 } },
+  system: { database: 160000 },
 });
 
 let items;
@@ -102,12 +100,11 @@ it('shows usage, storage and health, and marks what needs attention', async () =
   expect(await open()).toBe(true);
   expect(items.accounts.textContent).toBe('Accounts syncing: 10 – 25% of 40 Pro accounts');
   expect(items.used.textContent).toBe('Space used by sync: 16 KB – 10% of the database');
-  expect([items.disk.dataset.tone, items.errors.dataset.tone]).toEqual(['bad', 'bad']);
-  // Never rounded up to 100% after a downtime.
-  expect(items.uptime.textContent).toBe('Server uptime: 99.99% – Down 1 time, 2 min in 10 days');
+  expect(items.errors.dataset.tone).toBe('bad');
+  // The server itself is in the Health tab.
+  expect(Object.keys(items)).not.toEqual(expect.arrayContaining(['disk', 'uptime', 'downtime']));
   expect(items['saves-daily'].config()).toEqual([{ day: '2026-12-25', count: 1 }]);
   expect(items.storage.textContent).toContain('900 B (90% of the limit)');
-  expect(items.downtime.textContent).toContain('2 min');
 });
 
 it('shows names and reasons as text', async () => {
@@ -124,7 +121,7 @@ it('still shows the storage without the traffic history, and an error if nothing
   await open();
   expect(items.errors.textContent).toBe('Sync server errors: — – Traffic history unavailable');
   expect(items.errors.dataset.tone).toBeUndefined();
-  expect(Object.keys(items)).toEqual(['accounts', 'changed', 'used', 'disk', 'errors', 'uptime', 'storage', 'largest']);
+  expect(Object.keys(items)).toEqual(['accounts', 'changed', 'used', 'errors', 'storage', 'largest']);
 
   response = { ok: false, status: 500 };
   expect(await open()).toBe(false);

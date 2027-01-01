@@ -1,0 +1,156 @@
+// The checks of the Health tab: one line each, in two columns where there is room.
+#admin .health-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 0 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1px 10px;
+    align-items: center;
+    padding: 9px 0;
+    border-top: 1px solid var(--page-line);
+    font-size: 0.88rem;
+    line-height: 1.4;
+  }
+
+  .icon {
+    grid-row: 1 / span 2;
+    color: var(--tone);
+    font-size: 1.15rem;
+  }
+
+  span {
+    grid-column: 2;
+    color: var(--page-muted);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+
+  // What needs a look stands out, and what is well steps back.
+  [data-tone='good'] strong {
+    font-weight: 500;
+  }
+}
+
+// The workers of the Health tab: a row each, with a bar for its memory and its longest pause as a number.
+#admin .health-workers {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(110px, auto);
+    gap: 10px 32px;
+    align-items: center;
+    padding: 12px 0;
+    border-top: 1px solid var(--page-line);
+
+    &:last-child {
+      padding-bottom: 0;
+    }
+
+    // On phones the name, then one bar below the other.
+    @media (max-width: 700px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  // The id of its process, then the rest in the same line.
+  .health-worker-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    font-size: 0.9rem;
+
+    strong {
+      font-variant-numeric: tabular-nums;
+    }
+
+    span {
+      color: var(--page-muted);
+      font-size: 0.8rem;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.4;
+    }
+
+    // A dot marks the worker that answered this request.
+    &[data-current] strong::after {
+      content: '';
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin-left: 7px;
+      border-radius: 50%;
+      background: var(--page-accent);
+      vertical-align: middle;
+    }
+  }
+
+  // Its name at the left, its value at the right, and the bar below both.
+  .health-worker-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    align-items: baseline;
+    font-size: 0.8rem;
+
+    > span {
+      color: var(--page-muted);
+    }
+
+    strong {
+      font-size: 0.86rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &[data-tone='warning'] strong {
+      color: var(--tone);
+    }
+
+    // Without a bar: the name above the value, at the end of the row. On phones they share a line, as those of a bar do.
+    &.health-worker-number {
+      @media (min-width: 700.02px) {
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: end;
+        gap: 2px;
+      }
+    }
+
+    // A part of the value, such as the heap, in the color of the names, and then the value itself.
+    .health-worker-value {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+
+      small {
+        color: var(--page-muted);
+        font-size: 0.78rem;
+        font-variant-numeric: tabular-nums;
+      }
+    }
+
+    .meter {
+      position: relative;
+      grid-column: 1 / -1;
+      height: 6px;
+    }
+
+    // The whole is lighter where a part of it is marked, and the part has the full color.
+    .meter:has(.health-worker-part) > span:first-child {
+      opacity: 0.4;
+    }
+
+    .health-worker-part {
+      position: absolute;
+      inset: 0 auto 0 0;
+    }
+  }
+}

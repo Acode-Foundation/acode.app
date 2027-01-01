@@ -100,7 +100,11 @@ function mount(name) {
 it('replaces the loading text of the settings and the verification tab after an error', async () => {
   fetch.mockResolvedValue({ ok: false, status: 500, json: async () => ({ error: 'Database is locked' }) });
   const settings = mount('settings');
-  await vi.waitFor(() => expect(settings.cards.showError).toHaveBeenCalledWith('Failed to load the statistics. Refresh to try again.'));
+  // It has no statistics of its own, only the values of the settings.
+  await vi.waitFor(() => expect(settings.root.querySelector('.setting-status').textContent).toBe('Failed to load. Refresh to try again.'));
+  expect([...settings.root.querySelectorAll('.setting-status')].map((status) => status.textContent)).toEqual(
+    Array(3).fill('Failed to load. Refresh to try again.'),
+  );
   const verification = mount('verification');
   await vi.waitFor(() => expect(verification.root.querySelector('.status-text').textContent).toBe('Database is locked'));
   expect(verification.cards.update).toHaveBeenCalledWith([]);
