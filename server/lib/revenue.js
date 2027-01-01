@@ -1,4 +1,4 @@
-const { APPLE, GOOGLE, addMonths, monthOf } = require('./storeSales');
+const { APPLE, GOOGLE, NEXT_LOAD, addMonths, isNewMonth, monthOf } = require('./storeSales');
 const rates = require('./revenueRates');
 
 /**
@@ -344,8 +344,8 @@ function createRevenue(db, { sponsorAmount, now = Date.now }) {
         loading: all("SELECT 1 FROM work_lock WHERE name = 'cron:store-sales' AND seen_at > ?", now() - 300_000).length > 0,
         google: {
           syncedAt: google.at(-1)?.syncedAt || null,
-          // Each month is loaded by itself, the newest first.
-          hasThisMonth: google.some(({ period }) => period === thisMonth),
+          // Each month is loaded by itself, the newest first. One that just began is not missing: see `isNewMonth`.
+          hasThisMonth: isNewMonth(now(), NEXT_LOAD) || google.some(({ period }) => period === thisMonth),
           hasOlderMonths,
           estimated: google.filter(({ source }) => source === 'sales').map(({ period }) => period),
         },

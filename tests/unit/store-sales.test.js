@@ -33,7 +33,10 @@ beforeEach(() => {
   db = new Database(':memory:');
   migration.up(db);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  vi.restoreAllMocks();
+  db.close();
+});
 
 describe('reports of Google Play', () => {
   it('adds up charges, fees and refunds per day and product, and shares withheld tax by revenue', () => {
@@ -207,6 +210,39 @@ describe('sync', () => {
     january = [];
     await run();
     expect(days()).toEqual([{ day: '2026-12-05', revenue: 120 }]);
+  });
+
+  it('warns about months without a sales report, but not about one that began in the last 24 hours', async () => {
+    // The log of the server is loaded with `require`, which the mock above doesn't reach, so it prints.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let december = [sale('2026-12-05T12:00:00Z', 100)];
+    const run = (time) =>
+      syncStoreSales(
+        services({
+          now: Date.parse(time),
+          downloadReport: async (year, month, type) => {
+            if (type === 'earnings') return year === 2026 && month === 12 ? missing : [earning('Charge', 10)];
+            return year === 2027 ? missing : december;
+          },
+        }),
+      );
+    const warnings = () => warn.mock.calls.splice(0).map(([line]) => line.split('  ').slice(-2).join('  '));
+    // January begins at 08:00 UTC, which is midnight in Pacific time.
+    await run('2027-01-01T09:20:00Z');
+    await run('2027-01-02T07:59:00Z');
+    expect(warnings()).toEqual([]);
+    await run('2027-01-02T08:00:00Z');
+    expect(warnings()).toEqual(['Sales reports of Google Play are missing  months=2027-01']);
+    expect(periods('google_play')).toMatchObject({ '2026-12': 'sales', '2026-11': 'earnings' });
+    expect(periods('google_play')['2027-01']).toBeUndefined();
+    // An older month should have one at any time.
+    december = missing;
+    await run('2027-01-01T09:20:00Z');
+    expect(warnings()).toEqual(['Sales reports of Google Play are missing  months=2026-12']);
+    await run('2027-01-02T09:20:00Z');
+    expect(warnings()).toEqual(['Sales reports of Google Play are missing  months="2027-01, 2026-12"']);
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('counts purchases of Pro in the App Store and their refunds once, and nothing else', async () => {

@@ -28,6 +28,15 @@ const SPONSOR_PRODUCTS = [...TIER_ORDER, 'basic'];
 const pacificMonth = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' });
 const monthOf = (time) => pacificMonth.format(time).slice(0, 7);
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
+/** A load comes every three hours and takes a minute or two. */
+const NEXT_LOAD = 4 * 3_600_000;
+/**
+ * Google has no sales report of a month when it begins, so in its first 24 hours nothing is missing. After that a load warns
+ * about a month without one. The Revenue tab waits for that load (`wait`), or it would point to a log that has nothing yet.
+ * @param {number} now
+ * @param {number} [wait]
+ */
+const isNewMonth = (now, wait = 0) => monthOf(now - DAY - wait) !== monthOf(now);
 
 function addMonths(month, count) {
   const [year, number] = month.split('-').map(Number);
@@ -140,6 +149,7 @@ async function syncGooglePlay({ db, now, downloadReport, getRates }) {
     return sales.get(month);
   };
   const current = monthOf(now);
+  const unpublished = [];
   let problem;
   for (let month = current; month >= FIRST_MONTH; month = addMonths(month, -1)) {
     if (exact.has(month)) continue;
@@ -152,8 +162,11 @@ async function syncGooglePlay({ db, now, downloadReport, getRates }) {
     }
     try {
       const reports = [await loadSales(month), await loadSales(addMonths(month, 1))];
-      // Not there on the first day of a month.
-      if (reports[0].missing) continue;
+      if (reports[0].missing) {
+        // Later the Revenue tab calls the month missing, and points to the log.
+        if (month < current || !isNewMonth(now)) unpublished.push(month);
+        continue;
+      }
       // The last hours of the month are in the report of the next one. If that is missing, what it had before stays.
       const until = reports[1].missing ? `${addMonths(month, 1)}-01` : undefined;
       const rates = (await getRates())?.rates;
@@ -163,6 +176,7 @@ async function syncGooglePlay({ db, now, downloadReport, getRates }) {
       problem ||= error;
     }
   }
+  if (unpublished.length) log.warn('Sales reports of Google Play are missing', { months: unpublished.join(', ') });
   if (problem) throw problem;
 }
 
@@ -284,4 +298,4 @@ async function syncStoreSales(services = {}) {
   if (problems.length) throw new Error(problems.join(' '));
 }
 
-module.exports = { APPLE, GOOGLE, addMonths, monthOf, readEarnings, readSales, syncStoreSales };
+module.exports = { APPLE, GOOGLE, NEXT_LOAD, addMonths, isNewMonth, monthOf, readEarnings, readSales, syncStoreSales };
