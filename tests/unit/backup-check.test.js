@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,6 +59,46 @@ it('fails when the backup stopped getting changes, and says since when', async (
   const old = path.join(dir, 'old.sqlite3');
   await db.backup(old);
   await expect(check((_file, target) => fs.promises.copyFile(old, target))).rejects.toThrow(`its last change that was checked is from ${checkedAt}Z`);
+  expect(leftovers()).toEqual([]);
+});
+
+it('passes when another check wrote the row meanwhile, because a copy with that one has this one’s change too', async () => {
+  // As the check that is repeated after a deploy and the daily one, half a minute apart.
+  const overlapping = () => createBackupCheck({ db, file, restore: current, wait: 150, tmpdir: dir })();
+  const first = overlapping();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  const second = overlapping();
+  await expect(Promise.all([first, second])).resolves.toHaveLength(2);
+
+  // A copy from before both is still behind for both.
+  const before = path.join(dir, 'before.sqlite3');
+  await db.backup(before);
+  const stale = (_file, target) => fs.promises.copyFile(before, target);
+  const behind = () => createBackupCheck({ db, file, restore: stale, wait: 150, tmpdir: dir })();
+  const third = behind();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  const results = await Promise.allSettled([third, behind()]);
+  expect(results.map((result) => result.reason?.message)).toEqual([
+    expect.stringContaining('The backup is behind'),
+    expect.stringContaining('The backup is behind'),
+  ]);
+  expect(leftovers()).toEqual([]);
+});
+
+it('checks the copy in a process of its own, and fails when that gives no answer', async () => {
+  const copy = path.join(dir, 'copy.sqlite3');
+  await check(current);
+  await db.backup(copy);
+  const marker = db.prepare('SELECT value FROM app_config WHERE key = ?').pluck().get(MARKER);
+  // The file answers when it is run, which is how a worker asks it.
+  const run = (expected) =>
+    JSON.parse(execFileSync(process.execPath, [path.resolve('server/lib/backupCheck.js'), copy, JSON.stringify(expected)], { encoding: 'utf8' }));
+  expect(run({ marker, version: 26, wait: 0 })).toEqual({ problem: null });
+  expect(run({ marker, version: 27, wait: 0 }).problem).toMatch(/schema version 26, and this one has 27/);
+
+  const inspect = vi.fn(async () => 'The restored database could not be checked: no answer');
+  await expect(createBackupCheck({ db, file, restore: current, inspect, wait: 0, tmpdir: dir })()).rejects.toThrow('could not be checked: no answer');
+  expect(inspect).toHaveBeenCalledWith(expect.stringMatching(/restored\.sqlite3$/), { marker: expect.any(String), version: 26, wait: 0 });
   expect(leftovers()).toEqual([]);
 });
 
