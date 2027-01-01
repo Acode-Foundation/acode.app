@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { createRevenue } from '../../server/lib/revenue';
+import { isNewMonth } from '../../server/lib/storeSales';
 import migration from '../../server/migrations/025_add_store_sales';
 
 const NOW = Date.parse('2026-12-31T12:00:00Z');
@@ -313,6 +314,25 @@ it('takes the time of the last update from the newest month', () => {
   expect(google()).toMatchObject({ syncedAt: '2026-12-31T09:20:00.000Z', hasThisMonth: true });
   db.exec("DELETE FROM store_sales_period WHERE period = '2026-12'");
   expect(google()).toMatchObject({ syncedAt: '2026-12-31T11:00:00.000Z', hasThisMonth: false });
+});
+
+it('does not call a month of Google Play missing when it begins, until a load could look for its report again', () => {
+  covered('2026-12', 'sales');
+  const hasThisMonth = (time) =>
+    createRevenue(db, { sponsorAmount: () => ({ amount: 100 }), now: () => Date.parse(time) }).overview().stores.google.hasThisMonth;
+  // A month of Google begins at midnight in Pacific time: 08:00 UTC in winter and 07:00 in summer.
+  expect(hasThisMonth('2027-01-01T07:59:00Z')).toBe(true);
+  expect(hasThisMonth('2027-01-01T08:00:00Z')).toBe(true);
+  // A load may warn about the report after 24 hours. The next one is up to three hours later, and the tab waits for it.
+  expect(isNewMonth(Date.parse('2027-01-02T07:59:00Z'))).toBe(true);
+  expect(isNewMonth(Date.parse('2027-01-02T08:00:00Z'))).toBe(false);
+  expect(hasThisMonth('2027-01-02T11:20:00Z')).toBe(true);
+  expect(hasThisMonth('2027-01-02T11:59:00Z')).toBe(true);
+  expect(hasThisMonth('2027-01-02T12:00:00Z')).toBe(false);
+  expect(hasThisMonth('2027-07-02T10:59:00Z')).toBe(true);
+  expect(hasThisMonth('2027-07-02T11:00:00Z')).toBe(false);
+  covered('2027-01', 'sales');
+  expect(hasThisMonth('2027-01-02T12:00:00Z')).toBe(true);
 });
 
 it('compares each period with the one right before it', () => {
