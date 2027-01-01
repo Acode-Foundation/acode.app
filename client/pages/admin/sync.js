@@ -5,18 +5,17 @@ import Card from 'components/ui/card';
 import { dailyCountConfig } from 'components/ui/charts';
 import { emptyState } from 'components/ui/empty';
 import { BOARDS } from 'components/ui/skeleton';
-import { formatBytes, formatDuration } from './trafficFormat';
+import { formatBytes } from './trafficFormat';
 
-/** Storage and health of settings sync, from server/lib/adminSync.js. */
+/** Who syncs settings, what is stored and which requests fail, from server/lib/adminSync.js. The server itself is in the Health tab. */
 export default function Sync({ signal }) {
   const board = createBoard({ signal, skeleton: BOARDS.sync });
   const { root } = board;
   let ready = false;
-  const refresh = createRefreshButton({ label: 'Refresh settings sync', onRefresh: load, signal });
+  const refresh = createRefreshButton({ label: 'Refresh app sync', onRefresh: load, signal });
   root.refreshButton = refresh.button;
   root.help = [
     'An account syncs once its app has saved a copy of its settings. Checks are apps that asked for newer settings, usually when they start. Requests are counted without accounts, and days are in UTC.',
-    'Uptime is that of the whole server. It counts every full minute in which the server was not running, also during a deploy, but it does not notice if only the network or the proxy in front of it fails. History is kept for a month.',
     'Refused requests are often normal, such as when another device was faster or a sign-in expired. Server errors are not. The Traffic tab has examples of each.',
   ];
   refresh.run(false);
@@ -33,8 +32,8 @@ export default function Sync({ signal }) {
       return true;
     } catch (error) {
       if (signal.aborted) return false;
-      console.error('Failed to load settings sync', error);
-      if (!ready) board.showError('Failed to load settings sync. Refresh to try again.');
+      console.error('Failed to load app sync', error);
+      if (!ready) board.showError('Failed to load app sync. Refresh to try again.');
       return false;
     }
   }
@@ -62,16 +61,14 @@ function createItems({ accounts, storage, largest, health, system }) {
       }),
     },
   ];
-  if (health)
-    items.push({ id: 'problems', node: <Problems rows={health.problems} /> }, { id: 'downtime', node: <Downtime uptime={health.uptime} /> });
+  if (health) items.push({ id: 'problems', node: <Problems rows={health.problems} /> });
   return items;
 }
 
 function createCards({ accounts, storage, health, system }) {
   const { pro, syncing, changed } = accounts;
-  const { disk, database } = system;
+  const { database } = system;
   const lastDay = health?.lastDay;
-  const uptime = health?.uptime;
   const unknown = 'Traffic history unavailable';
   return [
     {
@@ -102,19 +99,6 @@ function createCards({ accounts, storage, health, system }) {
       ),
     },
     {
-      id: 'disk',
-      node: (
-        <Card
-          title='Free disk space'
-          value={0}
-          text={disk ? formatBytes(disk.free) : '—'}
-          icon='dashboard'
-          note={disk ? `Of ${formatBytes(disk.total)}, whole server` : ''}
-          tone={disk ? diskTone(disk) : undefined}
-        />
-      ),
-    },
-    {
       id: 'errors',
       node: (
         <Card
@@ -124,18 +108,6 @@ function createCards({ accounts, storage, health, system }) {
           icon='warning'
           note={lastDay ? `Of ${lastDay.requests.toLocaleString()} requests in 24 hours` : unknown}
           tone={lastDay?.errors ? 'bad' : undefined}
-        />
-      ),
-    },
-    {
-      id: 'uptime',
-      node: (
-        <Card
-          title='Server uptime'
-          value={0}
-          text={uptime?.since ? uptimeText(uptime.share) : '—'}
-          icon='access_time'
-          note={uptime ? periodText(uptime) : unknown}
         />
       ),
     },
@@ -216,41 +188,6 @@ function Problems({ rows }) {
       note: `${day.toLocaleString()} in 24 hours`,
     })),
   });
-}
-
-function Downtime({ uptime }) {
-  const { outages, count: total, down } = uptime;
-  return (
-    <Panel title='Server downtime' text={periodText(uptime)}>
-      {outages.length ? (
-        <Facts items={outages.map(({ start, duration }) => ({ name: new Date(start).toLocaleString(), value: formatDuration(duration) }))} />
-      ) : (
-        emptyState({
-          icon: 'check_circle',
-          title: 'No downtime',
-          text: 'Times when the server was not running appear here, also restarts of a minute or more.',
-        })
-      )}
-      {total > outages.length && <p className='panel-note'>{`The latest ${outages.length} of ${total}, ${formatDuration(down)} in total`}</p>}
-    </Panel>
-  );
-}
-
-/** The history starts with the first request that was counted, which can be less than 30 days ago. */
-function periodText({ since, count: total, down }) {
-  if (!since) return 'Nothing recorded yet';
-  const days = Math.max(1, Math.round((Date.now() - since) / 86400000));
-  return `${total ? `Down ${count(total, 'time')}, ${formatDuration(down)}` : 'No downtime'} in ${count(days, 'day')}`;
-}
-
-/** Rounded down, so that it only says 100% without any downtime. */
-function uptimeText(share) {
-  return `${(Math.floor(share * 10000) / 100).toLocaleString()}%`;
-}
-
-function diskTone({ free, total }) {
-  if (free < total * 0.05) return 'bad';
-  return free < total * 0.15 ? 'warning' : undefined;
 }
 
 function percent(part, whole) {

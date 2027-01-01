@@ -44,5 +44,7 @@ module.exports = async () => {
   } catch (error) {
     notifyByEmail('me@ajitkumar.dev', 'Ajit Kumar', 'Daily cron job failed', `Cron job failed, ${error.message}`);
     log.error('Daily order sync failed', { error });
+    // Passed on, so that the run is saved as failed and the admin panel doesn't call it good.
+    throw error;
   }
 };

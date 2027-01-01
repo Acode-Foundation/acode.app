@@ -115,7 +115,16 @@ it('still acknowledges the sales in a report that is too old, and reports both p
 });
 
 describe('the daily job', () => {
-  const daily = () => loaded.load('crons/updateOrders.js')();
+  /** The job, and the error that it ended with: it fails after its email, so that its run is saved as failed. */
+  let failure;
+  const daily = async () => {
+    failure = undefined;
+    await loaded
+      .load('crons/updateOrders.js')()
+      .catch((error) => {
+        failure = error;
+      });
+  };
   const subjects = () => sendEmail.mock.calls.map(([, , subject, text]) => [subject, text]);
 
   it('acknowledges sales although the order sync failed, and reports both', async () => {
@@ -141,6 +150,7 @@ describe('the daily job', () => {
     listRefunds.mockRejectedValueOnce(new Error('No refunds.'));
     await daily();
     expect(subjects()).toEqual([['Daily cron job failed', 'Cron job failed, The refunds of com.foxdebug.acode can’t be listed.']]);
+    expect(failure.message).toBe('The refunds of com.foxdebug.acode can’t be listed.');
     // The other app is still asked.
     expect(listRefunds.mock.calls.map(([{ packageName }]) => packageName)).toEqual(['com.foxdebug.acode', 'com.foxdebug.acodefree']);
   });
@@ -149,6 +159,7 @@ describe('the daily job', () => {
     reports['sales 2027-1'] = [sale('good', 5)];
     await daily();
     expect(subjects()[0][0]).toBe('Daily cron job completed');
+    expect(failure).toBeUndefined();
   });
 
   it.each([

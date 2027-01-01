@@ -121,6 +121,21 @@ describe('schedule', () => {
     expect(onTime).toHaveBeenCalledOnce();
     expect(late).not.toHaveBeenCalled();
   });
+
+  it('lists its jobs with their next time, also those that were not started', async () => {
+    const { schedule, stopAll, listJobs } = worker();
+    jobs.push(schedule('sync', '*/15 * * * *', async () => {}));
+    await stopAll();
+    jobs.push(schedule('daily', '0 1 * * *', async () => {}));
+    expect(listJobs().map(({ name, cronTime }) => [name, cronTime])).toEqual([
+      ['sync', '*/15 * * * *'],
+      ['daily', '0 1 * * *'],
+    ]);
+    const [{ next }] = listJobs();
+    expect(new Date(next).toISOString()).toBe('2026-12-16T00:15:00.000Z');
+    vi.setSystemTime(new Date('2026-12-16T00:16:00Z'));
+    expect(new Date(listJobs()[0].next).toISOString()).toBe('2026-12-16T00:30:00.000Z');
+  });
 });
 
 describe('runMissed', () => {

@@ -116,7 +116,7 @@ it.each([
 it('emails the admin and pays nobody in the next month without the held one', async () => {
   reports['2025-10'] = undefined;
   const updateEarnings = load('lib/updateEarnings.js');
-  await load('crons/updateEarnings.js')(updateEarnings.begin(2025, 9));
+  await expect(load('crons/updateEarnings.js')(updateEarnings.begin(2025, 9))).rejects.toThrow('earnings report of 2025-10 is missing');
   expect(sendEmail).toHaveBeenCalledOnce();
   expect(sendEmail.mock.calls[0][2]).toBe('Monthly cron job failed');
   expect(sendEmail.mock.calls[0][3]).toMatch(/earnings report of 2025-10 is missing.*2 developers/);

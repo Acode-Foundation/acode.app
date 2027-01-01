@@ -37,6 +37,11 @@ const earningsHoldDetails = require('../lib/earningsHoldDetails');
 const recalculateEarnings = require('../lib/recalculateEarnings');
 const { createInsights } = require('../lib/adminInsights');
 const { createSyncInsights } = require('../lib/adminSync');
+const { createCronInsights } = require('../lib/adminCron');
+const { createBackupInsights } = require('../lib/adminBackups');
+const { createHealth } = require('../lib/adminHealth');
+const { createStorage } = require('../lib/storage');
+const { listJobs } = require('../crons/schedule');
 const { getTrafficDb } = require('../lib/trafficDb');
 const UserSettingsHistory = require('../entities/userSettingsHistory');
 const { LIMITS } = require('../lib/settingsDocument');
@@ -49,6 +54,11 @@ const DATA_DIR = path.resolve(__dirname, '../../data');
 
 const insights = createInsights(db, { tiers: Sponsor.SPONSOR_TIERS });
 const sync = createSyncInsights(db, { getTrafficDb, limits: { copy: LIMITS.storedBytes, versions: UserSettingsHistory.MAX_VERSIONS } });
+
+const storage = createStorage(DATA_DIR);
+const cron = createCronInsights(db, { jobs: listJobs });
+const backups = createBackupInsights(db, { jobs: listJobs, dataDir: DATA_DIR });
+const health = createHealth(db, { getTrafficDb, getLogDb, jobs: listJobs, dataDir: DATA_DIR, storage });
 
 const router = Router();
 
@@ -77,6 +87,9 @@ const INSIGHTS = {
   payments: insights.payments,
   modes: getModePlugins,
   sync: getSyncInsights,
+  cron: cron.summary,
+  backups: backups.summary,
+  health: health.summary,
   settings: getSettingsInsights,
 };
 
@@ -95,35 +108,13 @@ router.get('/insights/:section', async (req, res, next) => {
 const statData = (name) => fs.stat(path.join(DATA_DIR, name)).catch(() => null);
 
 async function getSyncInsights() {
-  const [dbFile, disk] = await Promise.all([statData('db.sqlite3'), fs.statfs(DATA_DIR).catch(() => null)]);
-  return {
-    ...sync.summary(),
-    system: {
-      database: dbFile?.size ?? null,
-      // What is left for this process, without the part that only root may use.
-      disk: disk && { free: disk.bavail * disk.bsize, total: disk.blocks * disk.bsize },
-    },
-  };
+  const dbFile = await statData('db.sqlite3');
+  return { ...sync.summary(), system: { database: dbFile?.size ?? null } };
 }
 
 async function getSettingsInsights() {
-  const [threshold, dbFile, trafficFile] = await Promise.all([
-    AppConfig.getValue('payment_threshold'),
-    ...['db.sqlite3', 'traffic.sqlite3'].map(statData),
-  ]);
-  const { pro, proOrders } = insights.revenue();
-  return {
-    pro: { users: insights.users().pro, orders: proOrders, revenue: pro },
-    payouts: insights.payouts(threshold),
-    system: {
-      database: dbFile?.size ?? null,
-      traffic: trafficFile?.size ?? null,
-      node: process.version,
-      uptime: Math.round(process.uptime()),
-      environment: process.env.NODE_ENV || 'development',
-      migration: db.prepare('SELECT MAX(version) AS version FROM schema_version').get().version,
-    },
-  };
+  const threshold = await AppConfig.getValue('payment_threshold');
+  return { payouts: insights.payouts(threshold) };
 }
 
 /** Name and status of every plugin that a mode recommends. */

@@ -86,6 +86,10 @@ describe('GET /api/admin/reports/:year/:month', () => {
       '../lib/log': () => ({}),
       '../lib/adminInsights': { createInsights: () => ({}) },
       '../lib/adminSync': { createSyncInsights: () => ({}) },
+      '../lib/adminCron': { createCronInsights: () => ({}) },
+      '../lib/adminBackups': { createBackupInsights: () => ({}) },
+      '../lib/adminHealth': { createHealth: () => ({}) },
+      '../lib/storage': { createStorage: () => ({}) },
       '../lib/settingsDocument': { LIMITS: {} },
       '../lib/downloadSalesCsv': exportCsv,
     });

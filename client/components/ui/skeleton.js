@@ -35,8 +35,10 @@ export const BOARDS = {
   modes: { cards: 4 },
   users: [{ cards: 6 }, { charts: 1, text: true }],
   verification: { cards: 4, note: false },
-  sync: [{ cards: 6 }, { charts: 2, text: true }, { panels: [8, 5, 5, 4], text: true }],
-  settings: { cards: 4 },
+  health: [{ cards: 6 }, { charts: 1, text: true }, { panels: [4, 11, 6, 3], text: true }, { charts: 1, text: true }],
+  cron: { cards: 4 },
+  backups: [{ cards: 6 }, { charts: 2, text: true }, { panels: [4, 8], text: true }],
+  sync: [{ cards: 4 }, { charts: 2, text: true }, { panels: [8, 5, 5], text: true }],
   profile: [{ cards: 4 }, { charts: 2 }, { panels: [10, 10] }],
 };
 

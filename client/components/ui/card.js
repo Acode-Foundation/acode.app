@@ -62,6 +62,7 @@ export default function Card({
       </a>
     );
     if (tab) link.dataset.openTab = tab;
+    if (tone) link.dataset.tone = tone;
     return link;
   }
   if (onclick) {

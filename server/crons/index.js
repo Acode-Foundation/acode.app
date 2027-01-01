@@ -11,13 +11,18 @@ const log = require('../lib/log')('cron');
 
 // Loaded by every cluster worker. Add jobs with `schedule`, which runs each of them in only one worker.
 schedule('daily', '0 1 * * *', async () => {
-  await updateOrders();
+  // Orders that can't be synced must not stop the rest, but the run ends with their error, so that it is saved as failed.
+  let failure;
+  await updateOrders().catch((error) => {
+    failure = error;
+  });
   await cleanDb();
   await updateSponsors();
   // Required lazily: the plugin API loads entities and routes the cron process doesn't otherwise need at start.
   await require('../apis/plugin')
     .sweepStagedFiles()
     .catch((error) => log.error('Staged plugin files not cleaned up', { error }));
+  if (failure) throw failure;
 });
 
 // Marked as active together with the claim, so that a run that stops at any point is found and its developers are held.

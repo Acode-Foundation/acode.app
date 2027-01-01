@@ -37,9 +37,6 @@ const route = (block, name, requests, errors = 0, duration = 0) =>
   traffic.prepare('INSERT INTO traffic_route(block,route,requests,errors,duration) VALUES(?,?,?,?,?)').run(block, name, requests, errors, duration);
 const failure = (block, status, name, reason, count) =>
   traffic.prepare("INSERT INTO traffic_failure VALUES(?,?,?,?,?,?,'[]')").run(block, status, name, reason, count, block * 1000);
-const minutes = (...values) => {
-  for (const minute of values) traffic.prepare("INSERT INTO traffic_minute(minute,latency) VALUES(?,'[]')").run(minute);
-};
 
 it('counts who syncs, apart from copies that were deleted or are kept without Pro', () => {
   user(1, 'Ann', 1);
@@ -110,39 +107,6 @@ it('lists why requests failed, with server errors first', () => {
   expect(lastDay.errors).toBe(1);
 });
 
-it('finds the minutes in which the server did not run', () => {
-  const start = TODAY;
-  minutes(start, start + 60, start + 240, start + 300, start + 480, start + 540);
-  expect(sync.summary().health.uptime).toEqual({
-    since: start * 1000,
-    share: 0.6,
-    down: 240000,
-    count: 2,
-    outages: [
-      { start: (start + 360) * 1000, duration: 120000 },
-      { start: (start + 120) * 1000, duration: 120000 },
-    ],
-  });
-});
-
-it('counts an outage that started before the last 30 days from there on', () => {
-  const from = Math.floor(SECONDS / 60) * 60 - 30 * DAY;
-  minutes(from - 600, from - 540, from + 300, from + 360, from + 420, from + 480, from + 540);
-  expect(sync.summary().health.uptime).toEqual({
-    since: from * 1000,
-    share: 0.5,
-    down: 300000,
-    count: 1,
-    outages: [{ start: from * 1000, duration: 300000 }],
-  });
-});
-
-it('does not count an outage that ended before the last 30 days', () => {
-  const from = Math.floor(SECONDS / 60) * 60 - 30 * DAY;
-  minutes(from - 600, from - 60, from, from + 60);
-  expect(sync.summary().health.uptime).toMatchObject({ since: from * 1000, share: 1, count: 0, outages: [] });
-});
-
 it('counts the last 24 hours from the start of a block', () => {
   // It is 10:00:30, so the block of yesterday at 10:00 is still running into the last 24 hours.
   const block = TODAY - DAY + 10 * HOUR;
@@ -160,7 +124,7 @@ it('gives zeros without any data, and the storage also without the traffic histo
   expect(accounts).toEqual({ pro: 0, syncing: 0, withoutPro: 0, deleted: 0, changed: { day: 0, week: 0, month: 0 } });
   expect(storage).toMatchObject({ copies: { count: 0, bytes: 0, largest: 0 }, nearLimit: 0 });
   expect(largest).toEqual([]);
-  expect(health).toMatchObject({ lastDay: { requests: 0, errors: 0 }, problems: [], uptime: { since: null, share: null, outages: [] } });
+  expect(health).toMatchObject({ lastDay: { requests: 0, errors: 0 }, problems: [] });
 
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const broken = () => {

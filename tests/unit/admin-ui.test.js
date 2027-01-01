@@ -3,7 +3,20 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { transformSync } from '@babel/core';
 import tag from 'html-tag-js';
-import { Badge, Button, createPagination, Disclosure, Facts, IconButton, Legend, Notice, Panel, Toggle, Toolbar } from '../../client/components/ui';
+import {
+  Badge,
+  Button,
+  createPagination,
+  Disclosure,
+  Facts,
+  IconButton,
+  Legend,
+  Meter,
+  Notice,
+  Panel,
+  Toggle,
+  Toolbar,
+} from '../../client/components/ui';
 
 it('gives a panel its heading, controls, tone and content', () => {
   const control = document.createElement('button');
@@ -35,6 +48,7 @@ it('treats every text as text', () => {
     Badge({ text }),
     Notice({ text }),
     Facts({ items: [{ name: text, value: text, note: text }] }),
+    Facts({ rows: true, items: [{ name: text, value: text, note: text }] }),
     Disclosure({ summary: text }),
     Legend({ series: [{ label: text, color: '#fff' }] }),
     Toolbar({}, [text]),
@@ -65,10 +79,24 @@ it('makes a badge a button only if it opens a menu', () => {
 });
 
 it('shows names with their values, also when a value is zero', () => {
+  expect([Facts({ items: [] }).className, Facts({ rows: true, items: [] }).className]).toEqual(['facts', 'facts facts--rows']);
   const facts = Facts({ boxed: true, items: [{ name: 'Open', value: 0, tone: 'warning', hint: 'Now' }] });
   expect(facts.querySelector('dd').textContent).toBe('0');
   expect(facts.firstElementChild.title).toBe('Now');
   expect(facts.firstElementChild.dataset.tone).toBe('warning');
+});
+
+it('shows how much is used as a bar that never leaves its track', () => {
+  const meter = Meter({ value: 41, max: 82, label: 'Disk space used', text: '41 GB used of 82 GB', tone: 'warning' });
+  expect([
+    meter.getAttribute('role'),
+    meter.getAttribute('aria-label'),
+    meter.getAttribute('aria-valuenow'),
+    meter.getAttribute('aria-valuetext'),
+  ]).toEqual(['meter', 'Disk space used', '50', '41 GB used of 82 GB']);
+  expect([meter.dataset.tone, meter.firstElementChild.style.width]).toEqual(['warning', '50%']);
+  expect(Meter({ value: 9, max: 3, label: 'Over' }).firstElementChild.style.width).toBe('100%');
+  expect(Meter({ value: 1, max: 0, label: 'Unknown' }).firstElementChild.style.width).toBe('0%');
 });
 
 it('names a switch for screen readers', () => {

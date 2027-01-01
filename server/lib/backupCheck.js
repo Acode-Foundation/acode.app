@@ -44,7 +44,7 @@ function createBackupCheck({ db, file, restore = litestreamRestore, inspect = ve
       await restore(file, copy);
       const problem = await inspect(copy, { marker, version, wait });
       if (problem) throw new Error(problem);
-      return { bytes: fs.statSync(copy).size, seconds: Math.round((Date.now() - startedAt) / 1000) };
+      return { bytes: fs.statSync(copy).size, seconds: Math.max(1, Math.round((Date.now() - startedAt) / 1000)) };
     } finally {
       await fs.promises.rm(folder, { recursive: true, force: true });
     }

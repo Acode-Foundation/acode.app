@@ -72,11 +72,12 @@ export function Badge({ text, tone, icon, menu, tagName = menu ? 'button' : 'spa
  * @param {object} props
  * @param {{ name: string, value: string | number, note?: string, hint?: string, tone?: Tone, className?: string }[]} props.items
  * @param {boolean} [props.boxed] Each in a box of its own
+ * @param {boolean} [props.rows] One per line, the name at the left and the value at the right
  */
-export function Facts({ items, boxed, className }) {
+export function Facts({ items, boxed, rows, className }) {
   return create(
     'dl',
-    ['facts', boxed && 'facts--boxed', className],
+    ['facts', boxed && 'facts--boxed', rows && 'facts--rows', className],
     {},
     items.map(({ name, value, note, hint, tone, className: itemClass }) =>
       create('div', [boxed && 'inset', itemClass], { title: hint, dataset: { tone } }, [
@@ -96,6 +97,35 @@ export function Notice({ text, tone = 'warning', className, ...props }) {
 /** More about something, closed at first. */
 export function Disclosure({ summary, className, ...props }, children = []) {
   return create('details', ['disclosure', className], props, [create('summary', '', {}, [summary]), children]);
+}
+
+/**
+ * How much of something is used, as a bar.
+ * @param {object} props
+ * @param {number} props.value
+ * @param {number} props.max
+ * @param {string} props.label What is measured, for screen readers
+ * @param {string} [props.text] The value in words, such as "41 GB of 80 GB"
+ * @param {Tone} [props.tone]
+ */
+export function Meter({ value, max, label, text, tone, className }) {
+  const share = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  const bar = create('span');
+  bar.style.width = `${share * 100}%`;
+  return create(
+    'div',
+    ['meter', className],
+    {
+      role: 'meter',
+      'aria-label': label,
+      'aria-valuemin': 0,
+      'aria-valuemax': 100,
+      'aria-valuenow': Math.round(share * 100),
+      'aria-valuetext': text,
+      dataset: { tone },
+    },
+    [bar],
+  );
 }
 
 /** An on and off switch. */

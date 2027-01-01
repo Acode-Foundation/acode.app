@@ -33,7 +33,10 @@ export const ADMIN_TABS = {
   users: { id: 'users', group: 'People', icon: 'person', label: 'Users' },
   verification: { id: 'verification', group: 'People', icon: 'verified', label: 'Verification' },
   email: { id: 'email', group: 'People', icon: 'mail', label: 'Email' },
-  sync: { id: 'sync', group: 'System', icon: 'sync', label: 'Settings sync' },
+  sync: { id: 'sync', group: 'People', icon: 'sync', label: 'App sync' },
+  health: { id: 'health', group: 'System', icon: 'check_circle', label: 'Health', heading: 'Server health' },
+  cron: { id: 'cron', group: 'System', icon: 'access_time', label: 'Cron jobs' },
+  backups: { id: 'backups', group: 'System', icon: 'save', label: 'Backups' },
   logs: { id: 'logs', group: 'System', icon: 'terminal', label: 'Logs' },
   settings: { id: 'settings', group: 'System', icon: 'settings', label: 'Settings' },
 };
