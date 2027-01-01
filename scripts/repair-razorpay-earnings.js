@@ -96,10 +96,17 @@ if (!apply) {
 
 const stamp = new Date().toISOString().replaceAll(':', '-');
 const backupPath = `${dbPath}.before-razorpay-earnings-${stamp}-${process.pid}`;
+// Through SQLite, never a copy of the file: in WAL mode the latest rows are in `db.sqlite3-wal`, not in the file.
+// It refuses a path that exists.
+db.prepare('VACUUM INTO ?').run(backupPath);
 db.close();
-fs.copyFileSync(dbPath, backupPath, fs.constants.COPYFILE_EXCL);
+const backup = fs.openSync(backupPath, 'r');
+fs.fsyncSync(backup);
+fs.closeSync(backup);
 
 const writableDb = new Database(dbPath, { fileMustExist: true });
+// As `server/lib/db.js`: a commit is synced to disk.
+writableDb.pragma('synchronous = FULL');
 writableDb.pragma('foreign_keys = ON');
 const deletedPayments = [];
 const manualCorrections = [];
@@ -160,7 +167,8 @@ const repair = writableDb.transaction(() => {
   }
 });
 
-repair();
+// With the write lock from the start: one that reads first is refused, not made to wait, if the site writes meanwhile.
+repair.immediate();
 writableDb.close();
 
 const applied = corrections.length - manualCorrections.length;

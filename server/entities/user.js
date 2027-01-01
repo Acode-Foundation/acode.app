@@ -257,8 +257,10 @@ class User extends Entity {
       return logos;
     });
 
+    // With the write lock from its start: it reads first, and SQLite refuses such a transaction at once, without waiting,
+    // when another worker writes in between.
     // Only once the account is gone, so that a failed deletion keeps the logos. Anyone with the address of one could open it.
-    for (const logo of anonymize()) {
+    for (const logo of anonymize.immediate()) {
       await removeSponsorImage(logo).catch((error) => log.warn('Logo of a deleted account not deleted', { error }));
     }
     return [];

@@ -1,4 +1,7 @@
+const fs = require('node:fs');
 const Module = require('node:module');
+const os = require('node:os');
+const path = require('node:path');
 const Database = require('better-sqlite3');
 const { NO_PASSWORD, hashPassword } = require('../../server/password');
 const migration = require('../../server/migrations/016_add_apple_auth');
@@ -31,8 +34,8 @@ function loadUser(db) {
   }
 }
 
-function createDatabase() {
-  const db = new Database(':memory:');
+function createDatabase(file = ':memory:') {
+  const db = new Database(file);
   db.pragma('foreign_keys = ON');
   const User = loadUser(db);
 
@@ -245,6 +248,48 @@ describe('User.delete anonymization', () => {
     expect(removeSponsorImage).toHaveBeenCalledTimes(2);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Logo of a deleted account not deleted'));
     expect(db.prepare('SELECT role FROM user WHERE id = 2').get().role).toBe('deleted');
+  });
+
+  it('deletes the account while another worker writes, which would refuse a transaction that reads first', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acode-delete-user-'));
+    const file = path.join(dir, 'db.sqlite3');
+    const shared = createDatabase(file);
+    shared.db.pragma('journal_mode = WAL');
+    // Another worker, which does not wait.
+    const other = new Database(file, { timeout: 0 });
+    const write = () => other.prepare("UPDATE plugin SET name = 'Renamed' WHERE id = 'plugin.one'").run();
+    try {
+      // It writes right after the first statement of the deletion, which reads the logos.
+      let refused;
+      const prepare = shared.db.prepare.bind(shared.db);
+      vi.spyOn(shared.db, 'prepare').mockImplementation((sql) => {
+        const statement = prepare(sql);
+        if (!sql.startsWith('SELECT image FROM sponsor')) return statement;
+        const all = (...args) => {
+          const rows = statement.pluck().all(...args);
+          try {
+            write();
+            refused = false;
+          } catch (error) {
+            refused = error.code;
+          }
+          return rows;
+        };
+        return { pluck: () => ({ all }) };
+      });
+
+      await expect(shared.User.delete([shared.User.ID, 2])).resolves.toEqual([]);
+      // The deletion had the write lock from its start, so the other worker had to wait for it. Without the lock the
+      // other one writes, and SQLite then refuses the deletion, which began with what it read before.
+      expect(refused).toBe('SQLITE_BUSY');
+      expect(shared.db.prepare('SELECT role FROM user WHERE id = 2').get().role).toBe('deleted');
+      expect(removeSponsorImage.mock.calls).toEqual([['identity.png']]);
+      expect(write().changes).toBe(1);
+    } finally {
+      other.close();
+      shared.db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('rejects broad deletion conditions without changing matching users', async () => {

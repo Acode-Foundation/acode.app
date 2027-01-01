@@ -107,6 +107,29 @@ describe('repair Razorpay earnings', () => {
     db.close();
   });
 
+  it('backs up what is still in the write-ahead log, as it is while the site runs', () => {
+    const dbPath = createDatabase();
+    // A worker of the site: it keeps the file open, so its rows stay in `db.sqlite3-wal`.
+    const site = new Database(dbPath);
+    try {
+      site.pragma('journal_mode = WAL');
+      site.pragma('wal_autocheckpoint = 0');
+      site.prepare('INSERT INTO user VALUES (?, ?)').run(8, 'Joined a moment ago');
+
+      const result = runRepair(dbPath);
+      expect(result.status, result.stderr).toBe(0);
+      const [name] = fs.readdirSync(tempDir).filter((file) => file.includes('.before-razorpay-earnings-'));
+      const backup = new Database(path.join(tempDir, name), { readonly: true });
+      expect(backup.prepare('SELECT name FROM user ORDER BY id').pluck().all()).toEqual(['Test Developer', 'Joined a moment ago']);
+      // From before the repair.
+      expect(backup.prepare('SELECT amount FROM user_earnings').pluck().all()).toEqual([1.4]);
+      expect(backup.pragma('integrity_check', { simple: true })).toBe('ok');
+      backup.close();
+    } finally {
+      site.close();
+    }
+  });
+
   it('does not restore the amount of a canceled order', () => {
     const dbPath = createDatabase({ state: 1 });
 
