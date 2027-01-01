@@ -1,3 +1,4 @@
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -152,6 +153,43 @@ describe('a build beside the folder that is served', () => {
     await deploy('three');
     expect(builds()).toEqual(['one', 'three']);
     expect(() => serve(directory, path.join(directory, 'elsewhere'))).toThrow('is not in public-builds');
+  });
+
+  it('goes on when tidying up after the switch fails, and the deploy script never removes the build that is served', async () => {
+    await deploy('one');
+    output = prepare(directory, 'two');
+    await build('two', Date.now());
+    // As a full disk: the list of served builds can't be written.
+    const write = fs.writeFileSync;
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...rest) => {
+      if (path.basename(String(file)) === SERVED) throw new Error('ENOSPC: no space left on device');
+      return write(file, ...rest);
+    });
+    try {
+      expect(() => serve(directory, output)).not.toThrow();
+      expect(stderr.mock.calls.flat().join('')).toContain('Earlier builds not removed: ENOSPC');
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(fs.readlinkSync(live)).toBe(path.join(BUILDS, 'two'));
+    expect(fs.existsSync(path.join(live, 'main.min.js'))).toBe(true);
+
+    // What scripts/deploy.sh does when it ends: it removes the build of a deploy that failed, but not this one.
+    const script = fs.readFileSync(path.resolve(__dirname, '../../scripts/deploy.sh'), 'utf8');
+    const discard = script.slice(script.indexOf('discard() {'), script.indexOf('trap discard EXIT'));
+    const run = (folder) =>
+      spawnSync('bash', ['-c', `set -euo pipefail; build="$1"; ${discard} discard`, 'bash', folder], { cwd: directory, encoding: 'utf8' });
+    expect(run(path.join(directory, BUILDS, 'two')).status).toBe(0);
+    expect(fs.existsSync(path.join(live, 'main.min.js'))).toBe(true);
+    const failed = prepare(directory, 'failed');
+    expect(run(failed).status).toBe(0);
+    expect(fs.existsSync(failed)).toBe(false);
+    expect(run('').status).toBe(0);
+
+    // The next deploy tidies up, and keeps what was served.
+    await deploy('three');
+    expect(builds()).toEqual(['one', 'three', 'two']);
   });
 
   it('refuses a folder without a build, and a name that was used', () => {

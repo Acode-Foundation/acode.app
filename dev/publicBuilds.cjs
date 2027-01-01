@@ -28,7 +28,8 @@ function prepare(root, name) {
 /**
  * Serves a build: `public` becomes a link to it. A link replaces another one in a single step, so no request finds the
  * folder missing or half of the files. Then it removes every build but the latest that were served, also those of deploys
- * that failed before this step.
+ * that failed before this step. Once the build is served, nothing here fails anymore: the deploy must go on to the
+ * workers, and its cleanup after a failure would remove the folder that the site needs.
  * @param {string} root of the project
  * @param {string} target a folder from `prepare`
  */
@@ -43,18 +44,34 @@ function serve(root, target) {
   fs.rmSync(link, { recursive: true, force: true });
   fs.symlinkSync(path.join(BUILDS, name), link);
   const now = fs.lstatSync(live, { throwIfNoEntry: false });
-  if (now?.isSymbolicLink()) {
-    // Also if the list was lost: the build that is served until now is never removed here.
-    const previous = path.basename(fs.readlinkSync(live));
-    if (!served.includes(previous)) served.push(previous);
-  } else if (now) {
+  if (now && !now.isSymbolicLink()) {
     // Only the first time: a link can't replace a folder, so the folder is moved away, and is missing for an instant.
-    const before = `before-${name}`;
-    fs.renameSync(live, path.join(folder, before));
-    served.push(before);
+    const before = path.join(folder, `before-${name}`);
+    fs.renameSync(live, before);
+    try {
+      fs.renameSync(link, live);
+    } catch (error) {
+      // Back to where it was, or the site has no files at all.
+      fs.renameSync(before, live);
+      throw error;
+    }
+    served.push(path.basename(before));
+  } else {
+    // Also if the list was lost: the build that is served until now is never removed here.
+    const previous = now && path.basename(fs.readlinkSync(live));
+    if (previous && !served.includes(previous)) served.push(previous);
+    fs.renameSync(link, live);
   }
-  fs.renameSync(link, live);
-  const kept = [...served.filter((build) => build !== name), name].slice(-KEEP);
+  try {
+    tidy(folder, [...served.filter((build) => build !== name), name].slice(-KEEP));
+  } catch (error) {
+    // The next deploy tidies up: it never removes the build that is served, also without the list.
+    process.stderr.write(`Earlier builds not removed: ${error.message}\n`);
+  }
+}
+
+/** Writes down which builds were served, and removes all others. */
+function tidy(folder, kept) {
   fs.writeFileSync(path.join(folder, SERVED), JSON.stringify(kept));
   for (const build of fs.readdirSync(folder)) {
     if (build !== SERVED && !kept.includes(build)) fs.rmSync(path.join(folder, build), { recursive: true, force: true, maxRetries: 3 });

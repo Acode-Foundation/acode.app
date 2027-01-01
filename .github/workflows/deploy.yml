@@ -22,8 +22,9 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           passphrase: ${{ secrets.SSH_PASSPHRASE }}
-          # The deploy waits up to 10 minutes for the monthly earnings run.
-          command_timeout: 30m
+          # The deploy waits up to 25 minutes for the monthly earnings run: while it is going, and from 10 minutes before
+          # its start (server/lib/earningsRunWait.js).
+          command_timeout: 45m
           script: |
             set -e
             export PATH="/home/${{ secrets.SSH_USER }}/.nvm/versions/node/v24.16.0/bin/:$PATH"

@@ -62,7 +62,6 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 /** `node server/main --check`: starts as a worker does, without serving or running jobs. A deploy asks this first. */
 const CHECK = process.argv.includes('--check');
-const EARNINGS_WAIT_MS = 10 * 60 * 1000;
 const shutdown = createShutdown();
 
 const ALLOWED_ORIGINS = new Set(['https://localhost', 'https://acode.app', 'acode://localhost']);
@@ -615,17 +614,20 @@ async function check() {
   process.exit(0);
 }
 
-/** A deploy would end the monthly earnings run, which takes minutes and is not repeated. */
+/**
+ * A deploy would end the monthly earnings run, which takes minutes and is not repeated. So it waits for one that is
+ * going, and also for one that is about to start: a worker that is not replaced yet would claim it and be stopped.
+ */
 async function waitForEarningsRun() {
   const updateEarnings = require('./lib/updateEarnings');
-  const giveUpAt = Date.now() + EARNINGS_WAIT_MS;
-  while (updateEarnings.isRunning()) {
-    if (Date.now() > giveUpAt) {
-      log.error('Start not checked, the monthly earnings run is still going');
-      process.exit(1);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 15_000));
-  }
+  const wait = require('./lib/earningsRunWait').waitForEarningsRun;
+  const free = await wait({
+    isRunning: () => updateEarnings.isRunning(),
+    onWait: () => log.info('Waiting for the monthly earnings run before the start is checked'),
+  });
+  if (free) return;
+  log.error('Start not checked, the monthly earnings run is still going');
+  process.exit(1);
 }
 
 /**

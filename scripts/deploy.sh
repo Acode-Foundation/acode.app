@@ -12,7 +12,10 @@ step() { printf '\n==> %s\n' "$1"; }
 # A build that is never served, because a later step failed, is removed again.
 build=""
 discard() {
-  case "$build" in */public-builds/*) rm -rf "$build" ;; esac
+  case "$build" in */public-builds/*) ;; *) return 0 ;; esac
+  # Never the one that is served, whatever failed after the switch.
+  if [ public -ef "$build" ]; then return 0; fi
+  rm -rf "$build"
 }
 trap discard EXIT
 
@@ -42,7 +45,8 @@ build=$(node dev/publicBuilds.cjs prepare "$(date -u +%Y%m%d-%H%M%S)-$(git rev-p
 npm run build -- --env outputDir="$build"
 
 step "Check"
-# Runs the migrations and loads all that a worker loads, and waits for the monthly earnings run. pm2 would replace the
+# Waits while the monthly earnings run is going or about to start, then runs the migrations and loads all that a worker
+# loads. pm2 would replace the
 # workers even if the new ones could not start.
 node server/main --check
 
