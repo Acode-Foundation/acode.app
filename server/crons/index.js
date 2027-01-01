@@ -37,3 +37,12 @@ runMissed('store-sales', STORE_SALES_TIME, updateStoreSales);
 schedule('razorpay-sync', '*/15 * * * *', async () => {
   await updateRazorpayOrders();
 });
+
+// Only on a server where Litestream copies the database to a bucket (docs/backups.md).
+// A check that a deploy or a restart of the server interrupted or skipped is repeated, or nobody would notice a day
+// without one.
+if (process.env.BACKUP_CHECK === 'true') {
+  const BACKUP_CHECK_TIME = '40 4 * * *';
+  schedule('backup-check', BACKUP_CHECK_TIME, require('./backupCheck'));
+  runMissed('backup-check', BACKUP_CHECK_TIME, require('./backupCheck'));
+}

@@ -1,0 +1,22 @@
+# Copies data/db.sqlite3 to a private bucket as it changes. See docs/backups.md.
+# On the server: ~/.config/litestream.yml, readable by its owner only (chmod 600), with the key of the bucket filled in.
+# Never commit a copy that has the key.
+access-key-id: KEY_OF_THE_BUCKET
+secret-access-key: SECRET_OF_THE_BUCKET
+
+# How long the history is kept, so how far back a restore can go. Days are not understood: 720h is 30 days.
+snapshot:
+  interval: 24h
+  retention: 720h
+
+dbs:
+  # Exactly the path that the server opens, because the daily check asks for the database by it.
+  - path: /home/USER/sites/acode.app/data/db.sqlite3
+    replica:
+      type: s3
+      bucket: NAME_OF_THE_BUCKET
+      # Give a restored database a new path (db-2), so that its history does not mix with the one before, and move
+      # `data/.db.sqlite3-litestream` away first. See "Restoring the database" in docs/backups.md.
+      path: db
+      endpoint: REGION.digitaloceanspaces.com
+      region: REGION
